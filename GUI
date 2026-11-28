@@ -1,7 +1,7 @@
 --[[
 	WARNING: Heads up! This script has not been verified by ScriptBlox. Use at your own risk!
 ]]
--- DARK MOON V 1.2 (UI + Search + Settings Base)
+-- KERR HUB V 1.2 (UI + Search + Settings Base)
 -- By biyxznd
 -- Discord: https://discord.gg/QxRKp9wNeE
 
@@ -22,14 +22,14 @@ local function Main()
     local function notify(msg)
         pcall(function()
             game:GetService("StarterGui"):SetCore("SendNotification", {
-                Title = "DARK MOON V 1.2",
+                Title = "Kerr Hub V 1.2",
                 Text = msg,
                 Duration = 4
             })
         end)
     end
 
-    notify("Loading DARK MOON V 1.2 UI...")
+    notify("Loading Kerr Hub V 1.2 UI...")
 
     local function getParent()
         local ok, hui = pcall(function()
@@ -41,7 +41,7 @@ local function Main()
 
     local parent = getParent()
     pcall(function()
-        local old = parent:FindFirstChild("DarkMoonScripts")
+        local old = parent:FindFirstChild("KerrHubScripts")
         if old then old:Destroy() end
     end)
 
@@ -89,7 +89,7 @@ local function Main()
     end
 
     local gui = make("ScreenGui", {
-        Name="DarkMoonScripts",
+        Name="KerrHubScripts",
         ResetOnSpawn=false,
         DisplayOrder=999,
         ZIndexBehavior=Enum.ZIndexBehavior.Sibling
@@ -199,7 +199,7 @@ local function Main()
         Size=UDim2.fromScale(1,1),
         Position=UDim2.fromOffset(1,2),
         BackgroundTransparency=1,
-        Text="D",
+        Text="K",
         Font=Enum.Font.GothamBlack,
         TextSize=28,
         TextColor3=Color3.fromRGB(89,52,112),
@@ -212,7 +212,7 @@ local function Main()
         Name="LogoLetter",
         Size=UDim2.fromScale(1,1),
         BackgroundTransparency=1,
-        Text="D",
+        Text="K",
         Font=Enum.Font.GothamBlack,
         TextSize=28,
         TextColor3=Color3.fromRGB(255,250,255),
@@ -239,7 +239,7 @@ local function Main()
         Size=UDim2.fromOffset(240,18),
         Position=UDim2.fromOffset(120,15),
         BackgroundTransparency=1,
-        Text="DARK MOON",
+        Text="Kerr Hub",
         Font=Enum.Font.GothamBold,
         TextSize=16,
         TextColor3=C.text,
@@ -886,7 +886,7 @@ local function Main()
                     if ext ~= "png" and ext ~= "jpg" and ext ~= "jpeg" and ext ~= "webp" then
                         ext = "jpg"
                     end
-                    local fileName = "DarkMoon_CustomBG." .. ext
+                    local fileName = "KerrHub_CustomBG." .. ext
                     writefile(fileName, data)
                     local assetId = getcustomasset(fileName)
                     bgImage.Image = assetId
@@ -949,7 +949,7 @@ local function Main()
                     if ext ~= "png" and ext ~= "jpg" and ext ~= "jpeg" and ext ~= "webp" then
                         ext = "jpg"
                     end
-                    local fileName = "DarkMoon_CustomLogo." .. ext
+                    local fileName = "KerrHub_CustomLogo." .. ext
                     writefile(fileName, data)
                     local assetId = getcustomasset(fileName)
                     logoImage.Image = assetId
@@ -1007,7 +1007,7 @@ local function Main()
                     if ext ~= "png" and ext ~= "jpg" and ext ~= "jpeg" and ext ~= "webp" then
                         ext = "jpg"
                     end
-                    local fileName = "DarkMoon_CustomToggleLogo." .. ext
+                    local fileName = "KerrHub_CustomToggleLogo." .. ext
                     writefile(fileName, data)
                     local assetId = getcustomasset(fileName)
                     toggleLogoImage.Image = assetId
@@ -1052,7 +1052,7 @@ local function Main()
             pcall(setclipboard,DISCORD_INVITE)
             setStatus("DISCORD INVITE COPIED")
         else
-            print("DARK MOON Discord: "..DISCORD_INVITE)
+            print("Kerr Hub Discord: "..DISCORD_INVITE)
             setStatus("DISCORD PRINTED TO CONSOLE",C.sub)
         end
     end)
@@ -1110,11 +1110,11 @@ local function Main()
 
     -- BIG FLOATING TOGGLE BUTTON (64x64 + CUSTOM LOGO + DRAGGABLE + CLICK TO OPEN/CLOSE)
     toggleBtn = make("TextButton", {
-        Name="DarkMoonToggle",
+        Name="KerrHubToggle",
         Size=UDim2.fromOffset(64,64),
         Position=UDim2.new(0,18,0.5,-32),
         BackgroundColor3=C.row,
-        Text="DM",
+        Text="KH",
         Font=Enum.Font.GothamBlack,
         TextSize=18,
         TextColor3=C.ACCENT,
@@ -1200,11 +1200,11 @@ local function Main()
     applyLogoImage(DEFAULT_LOGO_IMAGE)
     applyToggleLogoImage(DEFAULT_TOGGLE_LOGO_IMAGE)
     showPage("Settings")
-    setStatus("READY | RIGHT SHIFT / DM TOGGLE")
-    notify("DARK MOON V 1.2 UI Loaded!")
+    setStatus("READY | RIGHT SHIFT / KH TOGGLE")
+    notify("Kerr Hub V 1.2 UI Loaded!")
 end
 
 local ok,err=pcall(Main)
 if not ok then
-    warn("[DARK MOON V 1.2] Failed to load: "..tostring(err))
+    warn("[Kerr Hub V 1.2] Failed to load: "..tostring(err))
 end
