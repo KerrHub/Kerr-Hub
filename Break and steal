@@ -1,30 +1,30 @@
--- PREMIUM YUTAHUB v35.2 — DARK MOON V 1.2 UI + FULL FEATURE SUITE
--- By biyxznd | Discord: https://discord.gg/QxRKp9wNeE
--- RIGHT SHIFT / DM BUTTON = Open / Close Menu
+-- KERR HUB v35.2 (Kerr Hub V 1.2 UI + Unique Feature Switches + Full Feature Suite)
+-- RIGHT SHIFT / KH BUTTON = Open / Close Menu
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
 local GuiService = game:GetService("GuiService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local StarterGui = game:GetService("StarterGui")
 local Stats = game:GetService("Stats")
 local VirtualUser = game:GetService("VirtualUser")
-local TweenService = game:GetService("TweenService")
-local MarketplaceService = game:GetService("MarketplaceService")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
 local SCRIPT_VERSION = "v35.2"
-local SAVE_FILE_NAME = "PremiumYutaHub_AutoSave_v35.json"
-local SCRIPT_SOURCE_URL = "https://raw.githubusercontent.com/darkmoonofficial40-cloud/yutahub/main/main.lua"
-local DISCORD_INVITE = "https://discord.gg/QxRKp9wNeE"
-local DEFAULT_BG_IMAGE = "https://raw.githubusercontent.com/realdarkmoon/Mm2/refs/heads/main/_.jpeg"
-local DEFAULT_LOGO_IMAGE = "https://raw.githubusercontent.com/realdarkmoon/DarkMoon-b/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
-local DEFAULT_TOGGLE_LOGO_IMAGE = "https://raw.githubusercontent.com/realdarkmoon/DarkMoon-b/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
+local SAVE_FILE_NAME = "KerrHub_AutoSave_v35.json"
+local SCRIPT_SOURCE_URL = "https://raw.githubusercontent.com/KerrHub/KerrHub/main/main.lua"
+
+local DEFAULT_BG_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/oha.jpeg"
+local DEFAULT_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
+local DEFAULT_TOGGLE_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
 
 -- ==========================================
 -- CHANGELOG DATA (WHAT'S NEW / WHAT'S FIXED)
@@ -32,14 +32,14 @@ local DEFAULT_TOGGLE_LOGO_IMAGE = "https://raw.githubusercontent.com/realdarkmoo
 local CHANGELOG = {
 	Version = SCRIPT_VERSION,
 	WhatsNew = {
-		"DARK MOON V 1.2 UI Integration: Custom dark theme, live search filter, player profile card, theme color hex editor, and GitHub image/logo support.",
-		"Unified Incremental World Scanner: Replaces multiple full-map descendant sweeps with small batched steps to cut mobile CPU spikes.",
-		"500 FPS Cap + Break & Steal Guards: Smooth movement intent pacing, loot/unlock/claim triggers, and carry speed guard."
+		"Kerr Hub V 1.2 UI: Custom window, live search filter, hex color editor & themes, and custom background/logo loaders.",
+		"Unique Feature ON/OFF Switches: Dual-state capsule switches with live ON/OFF labels and smooth spring thumb motion.",
+		"Unified Incremental World Scanner: Batched low-CPU world scanning with 500 FPS cap and full protection/utility guards."
 	},
 	WhatsFixed = {
-		"Removed duplicate Under Map / floating button declarations so toggle sync and platform cleanup never conflict.",
-		"Fixed state restoration on toggle-off and Unload for Fullbright, Potato Map, Mobile FX, and Instant Interact.",
-		"Kept Under Map void safety, Escape/Base waypoints, and Noclip edge-sliding clean and bug-free."
+		"Replaced all legacy hub names, folders, and save files with clean Kerr Hub naming.",
+		"Fixed variable shadowing during saved-feature loading so toggles and sliders restore reliably.",
+		"Ensured clean state cleanup when toggling features off or unloading Kerr Hub."
 	}
 }
 
@@ -155,7 +155,6 @@ local Cached = {
 
 local UIRefs = {}
 local VisitedServers = {}
-local unloadAll
 
 local sharedRayParams = RaycastParams.new()
 sharedRayParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -182,6 +181,16 @@ local function disconnectList(list)
 		end
 	end
 	table.clear(list)
+end
+
+local function notifyCore(msg, duration)
+	pcall(function()
+		StarterGui:SetCore("SendNotification", {
+			Title = "KERR HUB",
+			Text = tostring(msg),
+			Duration = duration or 4
+		})
+	end)
 end
 
 -- ==========================================
@@ -635,7 +644,7 @@ local function runUnifiedWorldScanStep(now)
 					end
 				end
 			elseif desc:IsA("BasePart") then
-				if State.PotatoMapMode and desc.Name ~= "YutaHub_UnderPlatform" and Cached.PotatoOrigParts[desc] == nil then
+				if State.PotatoMapMode and desc.Name ~= "KerrHub_UnderPlatform" and Cached.PotatoOrigParts[desc] == nil then
 					Cached.PotatoOrigParts[desc] = {
 						Material = desc.Material,
 						CastShadow = desc.CastShadow
@@ -806,6 +815,15 @@ local function loadSavedData()
 	return decoded, shouldShowChangelog
 end
 
+local function setControlValueSafe(key, val)
+	local ctrl = UIRefs[key]
+	if ctrl and typeof(ctrl.Set) == "function" then
+		pcall(function()
+			ctrl:Set(val)
+		end)
+	end
+end
+
 local function resetSavedFeatures()
 	State.LoadingSaved = true
 	State.NoclipStepPower = 1.25
@@ -868,12 +886,7 @@ local function resetSavedFeatures()
 	}
 
 	for key, val in pairs(defaults) do
-		local ctrl = UIRefs[key]
-		if ctrl and ctrl.Set then
-			pcall(function()
-				ctrl:Set(val)
-			end)
-		end
+		setControlValueSafe(key, val)
 	end
 
 	State.LoadingSaved = false
@@ -902,7 +915,9 @@ end
 
 local function closeChangelogScreen()
 	if changelogGui then
-		changelogGui:Destroy()
+		pcall(function()
+			changelogGui:Destroy()
+		end)
 		changelogGui = nil
 	end
 end
@@ -912,7 +927,7 @@ local function showChangelogScreen()
 	closeChangelogScreen()
 
 	local gui = Instance.new("ScreenGui")
-	gui.Name = "YutaHub_ChangelogScreen"
+	gui.Name = "KerrHub_ChangelogScreen"
 	gui.ResetOnSpawn = false
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Global
 	gui.DisplayOrder = 1005
@@ -957,7 +972,7 @@ local function showChangelogScreen()
 	header.Size = UDim2.new(1, -36, 0, 54)
 	header.Position = UDim2.fromOffset(18, 16)
 	header.BackgroundTransparency = 1
-	header.Text = "PREMIUM YUTAHUB  •  " .. CHANGELOG.Version
+	header.Text = "KERR HUB  •  " .. CHANGELOG.Version
 	header.TextColor3 = Color3.fromRGB(245, 248, 255)
 	header.Font = Enum.Font.GothamBold
 	header.TextSize = 24
@@ -1116,7 +1131,7 @@ end
 -- SHARED UNDER MAP & WAYPOINT REFERENCES
 -- ==========================================
 local underPlatform = Instance.new("Part")
-underPlatform.Name = "YutaHub_UnderPlatform"
+underPlatform.Name = "KerrHub_UnderPlatform"
 underPlatform.Size = Vector3.new(36, 1, 36)
 underPlatform.Anchored = true
 underPlatform.CanCollide = true
@@ -1596,7 +1611,7 @@ end
 -- FRONT BIG FLOATING MOBILE BUTTONS & LIVE FPS/PING PILL
 -- ==========================================
 local floatGui = Instance.new("ScreenGui")
-floatGui.Name = "YutaHub_FloatingUnderGui"
+floatGui.Name = "KerrHub_FloatingGui"
 floatGui.ResetOnSpawn = false
 floatGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
 floatGui.DisplayOrder = 250
@@ -2267,14 +2282,7 @@ if game.JobId and game.JobId ~= "" then
 end
 
 local function setInstantKickToggleUI(value)
-	local ctrl = UIRefs.InstantKickEnabled
-	if ctrl and ctrl.Set then
-		State.SyncingToggle = true
-		pcall(function()
-			ctrl:Set(value)
-		end)
-		State.SyncingToggle = false
-	end
+	setControlValueSafe("InstantKickEnabled", value)
 	if refreshFloatingButtonVisual then
 		refreshFloatingButtonVisual()
 	end
@@ -2293,13 +2301,15 @@ local function triggerInstantKickServer(reasonText)
 	end
 	closeChangelogScreen()
 	if floatGui then
-		pcall(floatGui.Destroy, floatGui)
+		pcall(function()
+			floatGui:Destroy()
+		end)
 		floatGui = nil
 	end
 
 	local kickMsg = (typeof(reasonText) == "string" and reasonText ~= "")
 		and reasonText
-		or "PREMIUM YUTAHUB: Instant Server Kick"
+		or "KERR HUB: Instant Server Kick"
 
 	local kicked = pcall(LocalPlayer.Kick, LocalPlayer, kickMsg)
 
@@ -2317,20 +2327,16 @@ local function setInstantKickEnabled(enabled)
 		refreshFloatingButtonVisual()
 	end
 	if enabled and not State.Unloaded then
-		triggerInstantKickServer("PREMIUM YUTAHUB: Instant Server Kick")
+		triggerInstantKickServer("KERR HUB: Instant Server Kick")
 	end
 end
 
 bindDraggableButton(kickFloatBtn, function()
 	local nextState = not State.InstantKickEnabled
 	setInstantKickEnabled(nextState)
-	if UIRefs.InstantKickEnabled and UIRefs.InstantKickEnabled.Set then
-		State.SyncingToggle = true
-		pcall(function()
-			UIRefs.InstantKickEnabled:Set(nextState)
-		end)
-		State.SyncingToggle = false
-	end
+	State.SyncingToggle = true
+	setControlValueSafe("InstantKickEnabled", nextState)
+	State.SyncingToggle = false
 end)
 
 local function copyCurrentJobId()
@@ -2491,11 +2497,11 @@ end
 -- LIFECYCLE, ANTI-AFK, AUTO-RECONNECT & LOOPS
 -- ==========================================
 local lifecycleConnections = {}
+local mainUiGui = nil
 local frameCounter = 0
 local lastStatsUpdateClock = os.clock()
 local lastPingVal = nil
 local lastPingSampleClock = 0
-local mainUiGui = nil
 
 local function getPingMsSafe(now)
 	if (now - lastPingSampleClock) < 1.5 then
@@ -2515,7 +2521,7 @@ if LocalPlayer.Character then
 	rebuildCharacterCache(LocalPlayer.Character)
 end
 
-unloadAll = function()
+local function unloadAll()
 	if State.Unloaded then return end
 	State.Unloaded = true
 
@@ -2577,12 +2583,16 @@ unloadAll = function()
 	disconnectList(lifecycleConnections)
 
 	if underPlatform then
-		underPlatform:Destroy()
+		pcall(function()
+			underPlatform:Destroy()
+		end)
 		underPlatform = nil
 	end
 
 	if floatGui then
-		floatGui:Destroy()
+		pcall(function()
+			floatGui:Destroy()
+		end)
 		floatGui = nil
 	end
 
@@ -2783,22 +2793,12 @@ table.insert(lifecycleConnections, LocalPlayer.CharacterAdded:Connect(function(c
 end))
 
 -- ==========================================
--- DARK MOON V 1.2 UI + ALL FEATURE CONTROLS
+-- KERR HUB V 1.2 UI + UNIQUE SWITCHES + FULL FEATURES
 -- ==========================================
-local function buildDarkMoonUI()
-	local function notify(msg)
-		pcall(function()
-			game:GetService("StarterGui"):SetCore("SendNotification", {
-				Title = "DARK MOON V 1.2",
-				Text = msg,
-				Duration = 4
-			})
-		end)
-	end
+local function buildKerrHubUI()
+	notifyCore("Loading KERR HUB UI...", 4)
 
-	notify("Loading DARK MOON V 1.2 UI...")
-
-	local function getParent()
+	local function getUiParent()
 		local ok, hui = pcall(function()
 			return gethui and gethui()
 		end)
@@ -2806,9 +2806,9 @@ local function buildDarkMoonUI()
 		return game:GetService("CoreGui")
 	end
 
-	local parent = getParent()
+	local parent = getUiParent()
 	pcall(function()
-		local old = parent:FindFirstChild("DarkMoonScripts")
+		local old = parent:FindFirstChild("KerrHubScripts")
 		if old then old:Destroy() end
 	end)
 
@@ -2843,8 +2843,8 @@ local function buildDarkMoonUI()
 		make("UICorner", { CornerRadius = UDim.new(0, radius) }, obj)
 	end
 
-	local function outline(obj)
-		make("UIStroke", { Color = C.stroke, Thickness = 1 }, obj)
+	local function outline(obj, thickness)
+		return make("UIStroke", { Color = C.stroke, Thickness = thickness or 1 }, obj)
 	end
 
 	local function tween(obj, duration, props)
@@ -2856,7 +2856,7 @@ local function buildDarkMoonUI()
 	end
 
 	local gui = make("ScreenGui", {
-		Name = "DarkMoonScripts",
+		Name = "KerrHubScripts",
 		ResetOnSpawn = false,
 		DisplayOrder = 999,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -2892,7 +2892,7 @@ local function buildDarkMoonUI()
 	local scale = make("UIScale", { Scale = 1 }, window)
 	local baseScale = 1
 	pcall(function()
-		local size = workspace.CurrentCamera.ViewportSize
+		local size = Workspace.CurrentCamera.ViewportSize
 		baseScale = math.clamp(math.min((size.X - 280) / WIN_W, (size.Y - 40) / WIN_H), 0.5, 1)
 	end)
 	scale.Scale = baseScale
@@ -2942,7 +2942,7 @@ local function buildDarkMoonUI()
 		Position = UDim2.fromOffset(29, 0),
 		BackgroundTransparency = 1,
 		Text = "",
-		PlaceholderText = "Search features",
+		PlaceholderText = "Search settings",
 		PlaceholderColor3 = C.sub,
 		TextColor3 = C.text,
 		Font = Enum.Font.Gotham,
@@ -2971,7 +2971,7 @@ local function buildDarkMoonUI()
 		Size = UDim2.fromScale(1, 1),
 		Position = UDim2.fromOffset(1, 2),
 		BackgroundTransparency = 1,
-		Text = "D",
+		Text = "K",
 		Font = Enum.Font.GothamBlack,
 		TextSize = 28,
 		TextColor3 = Color3.fromRGB(89, 52, 112),
@@ -2984,7 +2984,7 @@ local function buildDarkMoonUI()
 		Name = "LogoLetter",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
-		Text = "D",
+		Text = "K",
 		Font = Enum.Font.GothamBlack,
 		TextSize = 28,
 		TextColor3 = Color3.fromRGB(255, 250, 255),
@@ -3011,9 +3011,9 @@ local function buildDarkMoonUI()
 		Size = UDim2.fromOffset(260, 18),
 		Position = UDim2.fromOffset(120, 15),
 		BackgroundTransparency = 1,
-		Text = "DARK MOON · PREMIUM YUTAHUB",
+		Text = "KERR HUB",
 		Font = Enum.Font.GothamBold,
-		TextSize = 15,
+		TextSize = 16,
 		TextColor3 = C.text,
 		TextXAlignment = Enum.TextXAlignment.Left
 	}, header)
@@ -3023,7 +3023,7 @@ local function buildDarkMoonUI()
 		Size = UDim2.fromOffset(280, 14),
 		Position = UDim2.fromOffset(120, 35),
 		BackgroundTransparency = 1,
-		Text = SCRIPT_VERSION .. " · by biyxznd · " .. DISCORD_INVITE,
+		Text = SCRIPT_VERSION .. " · Kerr Hub V 1.2 · " .. game.Name,
 		Font = Enum.Font.Gotham,
 		TextSize = 10,
 		TextColor3 = C.sub,
@@ -3086,6 +3086,7 @@ local function buildDarkMoonUI()
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 2,
+		ScrollBarImageColor3 = C.off,
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		CanvasSize = UDim2.new()
 	}, sidebar)
@@ -3178,7 +3179,7 @@ local function buildDarkMoonUI()
 				profileGameLabel.Text = info.Name
 			end
 			if gameTitleLabel and gameTitleLabel.Parent then
-				gameTitleLabel.Text = SCRIPT_VERSION .. " · by biyxznd · " .. info.Name
+				gameTitleLabel.Text = SCRIPT_VERSION .. " · Kerr Hub V 1.2 · " .. info.Name
 			end
 		end
 	end)
@@ -3194,7 +3195,7 @@ local function buildDarkMoonUI()
 		Size = UDim2.new(1, -126, 0, 24),
 		Position = UDim2.new(0, 114, 1, -36),
 		BackgroundTransparency = 1,
-		Text = "READY",
+		Text = "● READY",
 		Font = Enum.Font.GothamBold,
 		TextSize = 11,
 		TextColor3 = C.good,
@@ -3212,19 +3213,11 @@ local function buildDarkMoonUI()
 	local pages, tabs = {}, {}
 	local tabIcons = {
 		Movement = "M",
-		Heist = "H",
+		["Break & Steal"] = "H",
 		Protection = "P",
 		Visuals = "V",
 		Utility = "U",
 		Settings = "S"
-	}
-	local tabLabels = {
-		Movement = "Movement",
-		Heist = "Break & Steal",
-		Protection = "Protection",
-		Visuals = "Visuals",
-		Utility = "Utility",
-		Settings = "Settings"
 	}
 	local activePage = "Movement"
 	local searchableRows = {}
@@ -3277,6 +3270,7 @@ local function buildDarkMoonUI()
 	end
 
 	local function showPage(name)
+		if not pages[name] then return end
 		activePage = name
 		local q = searchBox.Text:lower():match("^%s*(.-)%s*$")
 		if q ~= "" then
@@ -3286,7 +3280,7 @@ local function buildDarkMoonUI()
 
 		for n, p in pairs(pages) do p.Visible = (n == name) end
 		for n, t in pairs(tabs) do
-			local active = (n == name)
+			local active = n == name
 			t.btn.BackgroundColor3 = active and C.row or C.side
 			t.btn.TextColor3 = active and C.text or C.sub
 			t.bar.Visible = active
@@ -3294,20 +3288,20 @@ local function buildDarkMoonUI()
 	end
 
 	local function newTab(name, order)
-		local displayName = tabLabels[name] or name
 		local b = make("TextButton", {
-			Size = UDim2.new(1, -8, 0, 46),
+			Size = UDim2.new(1, -8, 0, 48),
 			BackgroundColor3 = C.side,
-			Text = (tabIcons[name] or "•") .. "\n" .. displayName,
+			Text = (tabIcons[name] or "•") .. "\n" .. name,
 			Font = Enum.Font.GothamBold,
 			TextSize = 10,
 			TextColor3 = C.sub,
 			TextXAlignment = Enum.TextXAlignment.Center,
+			TextWrapped = true,
 			AutoButtonColor = false,
 			LayoutOrder = order,
 			BorderSizePixel = 0
 		}, tabList)
-		corner(b, 8)
+		corner(b, 9)
 
 		local bar = make("Frame", {
 			Size = UDim2.fromOffset(3, 18),
@@ -3349,14 +3343,14 @@ local function buildDarkMoonUI()
 			BackgroundTransparency = 1,
 			Text = title,
 			Font = Enum.Font.GothamBold,
-			TextSize = 11,
+			TextSize = 12,
 			TextColor3 = C.text,
 			TextXAlignment = Enum.TextXAlignment.Left
 		}, page)
 
 		local col = make("ScrollingFrame", {
-			Size = UDim2.new(w, -8, 1, -24),
-			Position = UDim2.new(x, 0, 0, 24),
+			Size = UDim2.new(w, -8, 1, -26),
+			Position = UDim2.new(x, 0, 0, 26),
 			BackgroundColor3 = C.side,
 			BackgroundTransparency = 0,
 			BorderSizePixel = 0,
@@ -3375,16 +3369,18 @@ local function buildDarkMoonUI()
 			PaddingBottom = UDim.new(0, 8)
 		}, col)
 		make("UIListLayout", {
-			Padding = UDim.new(0, 7),
+			Padding = UDim.new(0, 8),
 			SortOrder = Enum.SortOrder.LayoutOrder
 		}, col)
 
 		return col
 	end
 
+	-- UNIQUE FEATURE ON/OFF SWITCH STYLE (Dual-state capsule + live ON/OFF tag + glowing border)
 	local function toggleRow(col, order, title, desc, default, callback)
+		local hasDesc = desc and desc ~= ""
 		local row = make("Frame", {
-			Size = UDim2.new(1, 0, 0, 48),
+			Size = UDim2.new(1, 0, 0, hasDesc and 54 or 42),
 			BackgroundColor3 = C.row,
 			BorderSizePixel = 0,
 			LayoutOrder = order
@@ -3392,8 +3388,8 @@ local function buildDarkMoonUI()
 		corner(row, 9)
 
 		make("TextLabel", {
-			Size = UDim2.new(1, -66, 0, 16),
-			Position = UDim2.fromOffset(12, 7),
+			Size = UDim2.new(1, -80, 0, 16),
+			Position = UDim2.fromOffset(12, hasDesc and 7 or 13),
 			BackgroundTransparency = 1,
 			Text = title,
 			Font = Enum.Font.GothamBold,
@@ -3403,60 +3399,93 @@ local function buildDarkMoonUI()
 			TextTruncate = Enum.TextTruncate.AtEnd
 		}, row)
 
-		make("TextLabel", {
-			Size = UDim2.new(1, -66, 0, 15),
-			Position = UDim2.fromOffset(12, 24),
-			BackgroundTransparency = 1,
-			Text = desc or "",
-			Font = Enum.Font.Gotham,
-			TextSize = 9,
-			TextColor3 = C.sub,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			TextTruncate = Enum.TextTruncate.AtEnd
-		}, row)
+		if hasDesc then
+			make("TextLabel", {
+				Size = UDim2.new(1, -80, 0, 22),
+				Position = UDim2.fromOffset(12, 24),
+				BackgroundTransparency = 1,
+				Text = desc,
+				Font = Enum.Font.Gotham,
+				TextSize = 9,
+				TextColor3 = C.sub,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextWrapped = true
+			}, row)
+		end
 
 		local pill = make("TextButton", {
-			Size = UDim2.fromOffset(42, 22),
-			Position = UDim2.new(1, -52, 0.5, -11),
+			Name = "UniqueSwitch",
+			Size = UDim2.fromOffset(54, 24),
+			Position = UDim2.new(1, -64, 0.5, -12),
 			BackgroundColor3 = default and C.ACCENT or C.off,
-			Text = default and "ON" or "OFF",
-			Font = Enum.Font.GothamBold,
-			TextSize = 10,
-			TextColor3 = default and C.bg or C.text,
+			Text = "",
 			AutoButtonColor = false,
 			BorderSizePixel = 0
 		}, row)
-		corner(pill, 11)
+		corner(pill, 12)
+		local pillStroke = make("UIStroke", {
+			Color = default and C.ACCENT or C.stroke,
+			Thickness = 1.4
+		}, pill)
 
-		local current = default and true or false
-		local function applyState(val, silent)
-			current = val and true or false
-			pill.BackgroundColor3 = current and C.ACCENT or C.off
-			pill.Text = current and "ON" or "OFF"
-			pill.TextColor3 = current and C.bg or C.text
+		local stateTag = make("TextLabel", {
+			Size = UDim2.new(0, 26, 1, 0),
+			Position = default and UDim2.fromOffset(4, 0) or UDim2.fromOffset(24, 0),
+			BackgroundTransparency = 1,
+			Text = default and "ON" or "OFF",
+			Font = Enum.Font.GothamBlack,
+			TextSize = 8,
+			TextColor3 = default and C.bg or C.sub,
+			TextXAlignment = Enum.TextXAlignment.Center
+		}, pill)
+
+		local knob = make("Frame", {
+			Size = UDim2.fromOffset(18, 18),
+			Position = default and UDim2.fromOffset(33, 3) or UDim2.fromOffset(3, 3),
+			BackgroundColor3 = C.text,
+			BorderSizePixel = 0
+		}, pill)
+		corner(knob, 9)
+		make("Frame", {
+			Size = UDim2.fromOffset(6, 6),
+			Position = UDim2.fromOffset(6, 6),
+			BackgroundColor3 = default and C.ACCENT or C.off,
+			BorderSizePixel = 0
+		}, knob)
+
+		local currentVal = default and true or false
+
+		local function applyToggleState(val, silent)
+			currentVal = val and true or false
+			tween(pill, 0.14, { BackgroundColor3 = currentVal and C.ACCENT or C.off })
+			tween(knob, 0.16, { Position = currentVal and UDim2.fromOffset(33, 3) or UDim2.fromOffset(3, 3) })
+			pillStroke.Color = currentVal and C.ACCENT or C.stroke
+			stateTag.Text = currentVal and "ON" or "OFF"
+			stateTag.Position = currentVal and UDim2.fromOffset(4, 0) or UDim2.fromOffset(24, 0)
+			stateTag.TextColor3 = currentVal and C.bg or C.sub
 			if not silent and callback then
-				callback(current)
+				callback(currentVal)
 			end
 		end
 
 		pill.MouseButton1Click:Connect(function()
-			applyState(not current, false)
+			applyToggleState(not currentVal, false)
 		end)
 
 		registerSearchable(row, getPageName(col), { title, desc })
 
 		return {
 			Set = function(_, val)
-				applyState(val, false)
+				applyToggleState(val, false)
 			end,
 			Get = function()
-				return current
+				return currentVal
 			end
 		}
 	end
 
 	local function sliderRow(col, order, title, min, max, step, default, suffix, callback)
-		local stepVal = step or 1
+		local actualStep = step or 1
 		local row = make("Frame", {
 			Size = UDim2.new(1, 0, 0, 52),
 			BackgroundColor3 = C.row,
@@ -3466,8 +3495,8 @@ local function buildDarkMoonUI()
 		corner(row, 9)
 
 		make("TextLabel", {
-			Size = UDim2.new(0.65, 0, 0, 16),
-			Position = UDim2.fromOffset(12, 7),
+			Size = UDim2.new(0.62, 0, 0, 16),
+			Position = UDim2.fromOffset(14, 8),
 			BackgroundTransparency = 1,
 			Text = title,
 			Font = Enum.Font.GothamBold,
@@ -3478,19 +3507,19 @@ local function buildDarkMoonUI()
 		}, row)
 
 		local valueLabel = make("TextLabel", {
-			Size = UDim2.new(0.35, -12, 0, 16),
-			Position = UDim2.new(0.65, 0, 0, 7),
+			Size = UDim2.new(0.38, -14, 0, 16),
+			Position = UDim2.new(0.62, 0, 0, 8),
 			BackgroundTransparency = 1,
 			Text = "",
 			Font = Enum.Font.GothamBold,
 			TextSize = 11,
-			TextColor3 = C.ACCENT,
+			TextColor3 = C.text,
 			TextXAlignment = Enum.TextXAlignment.Right
 		}, row)
 
 		local track = make("Frame", {
-			Size = UDim2.new(1, -24, 0, 4),
-			Position = UDim2.fromOffset(12, 38),
+			Size = UDim2.new(1, -28, 0, 4),
+			Position = UDim2.fromOffset(14, 38),
 			BackgroundColor3 = C.off,
 			BorderSizePixel = 0
 		}, row)
@@ -3504,37 +3533,40 @@ local function buildDarkMoonUI()
 		corner(fill, 2)
 
 		local hit = make("TextButton", {
-			Size = UDim2.new(1, -24, 0, 24),
-			Position = UDim2.fromOffset(12, 28),
+			Size = UDim2.new(1, -28, 0, 24),
+			Position = UDim2.fromOffset(14, 28),
 			BackgroundTransparency = 1,
 			Text = ""
 		}, row)
 
-		local currentVal = default
-		local function formatNum(n)
-			if stepVal < 1 then
-				return string.format("%.2f", n)
+		local function roundToStep(v)
+			local stepped = math.floor((v / actualStep) + 0.5) * actualStep
+			local clamped = math.clamp(stepped, min, max)
+			return math.floor((clamped * 1000) + 0.5) / 1000
+		end
+
+		local function formatVal(v)
+			if actualStep >= 1 then
+				return tostring(math.floor(v + 0.5)) .. (suffix or "")
 			end
-			return tostring(math.floor(n + 0.5))
+			return string.format("%.2f", v) .. (suffix or "")
 		end
 
 		local function setValue(v, silent)
-			local snapped = min + math.floor(((v - min) / stepVal) + 0.5) * stepVal
-			snapped = math.clamp(snapped, min, max)
-			currentVal = snapped
-			local denom = (max - min)
-			local a = denom > 0 and ((snapped - min) / denom) or 0
-			fill.Size = UDim2.fromScale(math.clamp(a, 0, 1), 1)
-			valueLabel.Text = formatNum(snapped) .. (suffix or "")
+			local rounded = roundToStep(v)
+			local denom = math.max(0.0001, max - min)
+			local alpha = math.clamp((rounded - min) / denom, 0, 1)
+			fill.Size = UDim2.fromScale(alpha, 1)
+			valueLabel.Text = formatVal(rounded)
 			if not silent and callback then
-				callback(snapped)
+				callback(rounded)
 			end
 		end
 
 		local function fromX(x)
-			if track.AbsoluteSize.X <= 0 then return end
-			local ratio = math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
-			setValue(min + (max - min) * ratio, false)
+			local width = math.max(1, track.AbsoluteSize.X)
+			local raw = min + (max - min) * math.clamp((x - track.AbsolutePosition.X) / width, 0, 1)
+			setValue(raw, false)
 		end
 
 		local draggingSlider = false
@@ -3562,19 +3594,14 @@ local function buildDarkMoonUI()
 
 		return {
 			Set = function(_, val)
-				if typeof(val) == "number" then
-					setValue(val, false)
-				end
-			end,
-			Get = function()
-				return currentVal
+				setValue(val, false)
 			end
 		}
 	end
 
 	local function buttonRow(col, order, text, color, callback)
 		local b = make("TextButton", {
-			Size = UDim2.new(1, 0, 0, 36),
+			Size = UDim2.new(1, 0, 0, 38),
 			BackgroundColor3 = color or C.row,
 			Text = text,
 			Font = Enum.Font.GothamBold,
@@ -3585,76 +3612,75 @@ local function buildDarkMoonUI()
 			LayoutOrder = order
 		}, col)
 		corner(b, 9)
-		b.MouseButton1Click:Connect(function()
-			if callback then callback() end
-		end)
+		b.MouseButton1Click:Connect(callback)
 		registerSearchable(b, getPageName(col), { text })
 		return b
 	end
 
+	-- ==========================================
 	-- MOVEMENT TAB
+	-- ==========================================
 	local movementTab = newTab("Movement", 1)
-	local movLeft = column(movementTab, 0, 0.5, "NOCLIP & WALL BYPASS")
-	local movRight = column(movementTab, 0.5, 0.5, "UNDER MAP, SPEED & JUMP")
+	local moveLeft = column(movementTab, 0, 0.5, "NOCLIP & WALL BYPASS")
+	local moveRight = column(movementTab, 0.5, 0.5, "UNDER MAP, SPEED & JUMP")
 
-	UIRefs.Noclip = toggleRow(movLeft, 1, "Noclip (Ultra)", "Collision/touch/query lock + seat disable", false, function(value)
+	UIRefs.Noclip = toggleRow(moveLeft, 1, "Noclip (Ultra)", "Multi-loop CanCollide/CanTouch/CanQuery lock + seat disable", false, function(value)
 		setNoclip(value)
 		markFeatureUsed()
-		setStatus("Noclip: " .. (value and "ON" or "OFF"))
+		setStatus(value and "NOCLIP ENABLED" or "NOCLIP DISABLED")
 	end)
 
-	UIRefs.NoclipBetaUltra = toggleRow(movLeft, 2, "Noclip Ultra Edge-Slide", "6-angle slide vectors + 3-height wall check", true, function(value)
+	UIRefs.NoclipBetaUltra = toggleRow(moveLeft, 2, "Noclip Ultra Edge-Slide", "6-angle slide vectors + 3-height wall check so corners never snag", true, function(value)
 		State.NoclipBetaUltra = value
 		markFeatureUsed()
 	end)
 
-	UIRefs.WallMicroStep = toggleRow(movLeft, 3, "Wall Micro-Step Push", "Advances smoothly through wall faces", true, function(value)
+	UIRefs.WallMicroStep = toggleRow(moveLeft, 3, "Wall Micro-Step Push", "Smoothly advances through wall faces while noclipping", true, function(value)
 		State.WallMicroStep = value
 		markFeatureUsed()
 	end)
 
-	UIRefs.NoclipPhaseBoost = toggleRow(movLeft, 4, "Thick-Wall Phase Boost", "Extra penetration drive inside solid parts", true, function(value)
+	UIRefs.NoclipPhaseBoost = toggleRow(moveLeft, 4, "Thick-Wall Phase Boost", "Extra penetration drive when moving inside thick solid parts", true, function(value)
 		State.NoclipPhaseBoost = value
 		markFeatureUsed()
 	end)
 
-	UIRefs.NoclipStepPower = sliderRow(movLeft, 5, "Noclip Step Power", 0.2, 2.8, 0.05, 1.25, " st", function(value)
+	UIRefs.NoclipStepPower = sliderRow(moveLeft, 5, "Noclip Step Power", 0.2, 2.8, 0.05, 1.25, " st", function(value)
 		State.NoclipStepPower = value
 		markFeatureUsed()
 	end)
 
-	UIRefs.AutoWallBypass = toggleRow(movLeft, 6, "Auto Hard Wall Bypass", "Scans & phases past barriers automatically", false, function(value)
+	UIRefs.AutoWallBypass = toggleRow(moveLeft, 6, "Auto Hard Wall Bypass", "Automatically scans & jumps past solid barriers on contact", false, function(value)
 		State.AutoWallBypass = value
 		markFeatureUsed()
 	end)
 
-	UIRefs.BypassScanDistance = sliderRow(movLeft, 7, "Bypass Scan Distance", 5, 45, 1, 26, " st", function(value)
+	UIRefs.BypassScanDistance = sliderRow(moveLeft, 7, "Bypass Scan Distance", 5, 45, 1, 26, " st", function(value)
 		State.BypassScanDistance = value
 		markFeatureUsed()
 	end)
 
-	buttonRow(movLeft, 8, "HARD BYPASS WALL NOW", C.ACCENT, function()
-		if executeHardWallBypass(true) then
-			setStatus("BYPASSED WALL")
-		end
+	buttonRow(moveLeft, 8, "HARD BYPASS WALL NOW", C.row, function()
+		local okBypass = executeHardWallBypass(true)
+		setStatus(okBypass and "HARD WALL BYPASS TRIGGERED" or "NO ROOT / SCAN COMPLETE", okBypass and C.good or C.sub)
 	end)
 
-	underMapToggleRef = toggleRow(movRight, 1, "Under Map", "Drop below map onto 36x36 safety platform", false, function(value)
+	underMapToggleRef = toggleRow(moveRight, 1, "Under Map", "Drop below the map onto a wide 36x36 safety platform", false, function(value)
 		setUnderMap(value)
-		setStatus("Under Map: " .. (value and "ON" or "OFF"))
+		setStatus(value and "UNDER MAP ACTIVE" or "RETURNED TO SURFACE")
 	end)
 
-	buttonRow(movRight, 2, "RETURN TO SURFACE", C.row, function()
+	buttonRow(moveRight, 2, "RETURN TO SURFACE", C.row, function()
 		returnFromUnderMap()
 		setStatus("RETURNED TO SURFACE")
 	end)
 
-	UIRefs.UnderMapOffset = sliderRow(movRight, 3, "Under Map Depth", 5, 40, 1, 12, " st", function(value)
+	UIRefs.UnderMapOffset = sliderRow(moveRight, 3, "Under Map Depth", 5, 40, 1, 12, " st", function(value)
 		State.UnderMapOffset = value
 		markFeatureUsed()
 	end)
 
-	UIRefs.UnderMapLockY = toggleRow(movRight, 4, "Lock Under Map Height", "Steady Y level underground", true, function(value)
+	UIRefs.UnderMapLockY = toggleRow(moveRight, 4, "Lock Under Map Height", "Keeps a steady Y level underground to prevent sinking/bouncing", true, function(value)
 		State.UnderMapLockY = value
 		if value and State.UnderMap and Cached.Root then
 			State.UnderAnchorY = Cached.Root.Position.Y
@@ -3662,7 +3688,7 @@ local function buildDarkMoonUI()
 		markFeatureUsed()
 	end)
 
-	UIRefs.UnderMapClearPlatform = toggleRow(movRight, 5, "Stealth Platform Opacity", "Higher platform transparency (0.92)", false, function(value)
+	UIRefs.UnderMapClearPlatform = toggleRow(moveRight, 5, "Stealth Platform Opacity", "Makes the underground safety platform more transparent (0.92)", false, function(value)
 		State.UnderMapClearPlatform = value
 		if underPlatform then
 			underPlatform.Transparency = getPlatformTransparency()
@@ -3670,22 +3696,22 @@ local function buildDarkMoonUI()
 		markFeatureUsed()
 	end)
 
-	UIRefs.SpeedEnabled = toggleRow(movRight, 6, "Speed Boost", "Smooth step movement boost", false, function(value)
+	UIRefs.SpeedEnabled = toggleRow(moveRight, 6, "Speed Boost", "Smooth step movement boost while walking", false, function(value)
 		State.SpeedEnabled = value
 		markFeatureUsed()
 	end)
 
-	UIRefs.ExtraSpeed = sliderRow(movRight, 7, "Bonus Speed", 4, 60, 1, 16, " st/s", function(value)
+	UIRefs.ExtraSpeed = sliderRow(moveRight, 7, "Bonus Speed", 4, 60, 1, 16, " s/s", function(value)
 		State.ExtraSpeed = value
 		markFeatureUsed()
 	end)
 
-	UIRefs.JumpEnabled = toggleRow(movRight, 8, "Jump Boost", "Adjust jump height/power", false, function(value)
+	UIRefs.JumpEnabled = toggleRow(moveRight, 8, "Jump Boost", "Adjust character jump height/power", false, function(value)
 		applyJumpBoost(value)
 		markFeatureUsed()
 	end)
 
-	UIRefs.JumpHeight = sliderRow(movRight, 9, "Jump Boost Amount", 8, 50, 1, 14, "", function(value)
+	UIRefs.JumpHeight = sliderRow(moveRight, 9, "Jump Boost Amount", 8, 50, 1, 14, "", function(value)
 		State.JumpHeight = value
 		State.JumpPower = value * 5
 		if State.JumpEnabled then
@@ -3694,49 +3720,81 @@ local function buildDarkMoonUI()
 		markFeatureUsed()
 	end)
 
+	UIRefs.ShowFloatingUnderBtn = toggleRow(moveRight, 10, "Floating Under Map Button", "Show draggable big Under Map / Return button on screen", true, function(value)
+		State.ShowFloatingUnderBtn = value
+		if refreshFloatingButtonVisual then
+			refreshFloatingButtonVisual()
+		end
+		markFeatureUsed()
+	end)
+
+	UIRefs.ShowFloatingBaseBtn = toggleRow(moveRight, 11, "Floating TP Base Button", "Show draggable big TP Base button on screen", true, function(value)
+		State.ShowFloatingBaseBtn = value
+		if refreshFloatingButtonVisual then
+			refreshFloatingButtonVisual()
+		end
+		markFeatureUsed()
+	end)
+
+	UIRefs.ShowFloatingKickBtn = toggleRow(moveRight, 12, "Floating Instant Kick Toggle", "Show draggable Instant Kick toggle button on screen", true, function(value)
+		State.ShowFloatingKickBtn = value
+		if refreshFloatingButtonVisual then
+			refreshFloatingButtonVisual()
+		end
+		markFeatureUsed()
+	end)
+
+	UIRefs.FloatingBtnWidth = sliderRow(moveRight, 13, "Floating Button Size", 120, 220, 4, 164, " px", function(value)
+		applyFloatingButtonSize(value)
+		markFeatureUsed()
+	end)
+
+	buttonRow(moveRight, 14, "RESET FLOATING BUTTON POSITIONS", C.row, function()
+		resetFloatingButtonPositions()
+		setStatus("FLOATING BUTTONS RESET")
+	end)
+
+	-- ==========================================
 	-- BREAK & STEAL TAB
-	local heistTab = newTab("Heist", 2)
-	local heistLeft = column(heistTab, 0, 0.5, "WAYPOINTS & ESCAPE")
-	local heistRight = column(heistTab, 0.5, 0.5, "LOOT, SAFES & CARRY")
+	-- ==========================================
+	local heistTab = newTab("Break & Steal", 2)
+	local heistLeft = column(heistTab, 0, 0.5, "BASE & ESCAPE WAYPOINTS")
+	local heistRight = column(heistTab, 0.5, 0.5, "LOOT, SAFES & INTERACT")
 
 	buttonRow(heistLeft, 1, "SAVE BASE POSITION", C.row, function()
-		if saveCurrentBaseSpot() then
-			setStatus("BASE SPOT SAVED")
-		end
+		local okSave = saveCurrentBaseSpot()
+		setStatus(okSave and "BASE POSITION SAVED" or "NO CHARACTER ROOT", okSave and C.good or C.bad)
 	end)
 
 	buttonRow(heistLeft, 2, "TELEPORT TO BASE", C.row, function()
-		if teleportToSavedBase() then
-			setStatus("TELEPORTED TO BASE")
-		end
+		local okTp = teleportToSavedBase()
+		setStatus(okTp and "TELEPORTED TO BASE" or "SAVE BASE FIRST", okTp and C.good or C.sub)
 	end)
 
 	buttonRow(heistLeft, 3, "SAVE ESCAPE SPOT", C.row, function()
-		if saveCurrentEscapeSpot() then
-			setStatus("ESCAPE SPOT SAVED")
-		end
+		local okSave = saveCurrentEscapeSpot()
+		setStatus(okSave and "ESCAPE SPOT SAVED" or "NO CHARACTER ROOT", okSave and C.good or C.bad)
 	end)
 
 	buttonRow(heistLeft, 4, "TELEPORT TO ESCAPE", C.row, function()
-		if teleportToSavedEscape() then
-			setStatus("TELEPORTED TO ESCAPE")
-		end
+		local okTp = teleportToSavedEscape()
+		setStatus(okTp and "TELEPORTED TO ESCAPE" or "SAVE ESCAPE FIRST", okTp and C.good or C.sub)
 	end)
 
 	buttonRow(heistLeft, 5, "PANIC ESCAPE (UNDER / BASE)", C.ACCENT, function()
-		triggerPanicEscape()
-		setStatus("PANIC ESCAPE TRIGGERED")
+		local okEsc = triggerPanicEscape()
+		setStatus(okEsc and "PANIC ESCAPE EXECUTED" or "NO WAYPOINT SET", okEsc and C.good or C.sub)
 	end)
 
 	buttonRow(heistLeft, 6, "UPGRADE BASE", C.row, function()
 		if not State.SavedBaseCFrame then
 			saveCurrentBaseSpot()
 		end
-		teleportToSavedBase()
-		setStatus("UPGRADE BASE WARP")
+		local okTp = teleportToSavedBase()
+		setStatus(okTp and "WARPED TO BASE / UPGRADE" or "NO CHARACTER ROOT", okTp and C.good or C.bad)
 	end)
 
-	UIRefs.AutoLootAura = toggleRow(heistRight, 1, "Auto Collect / Loot Aura", "Grabs nearby loot, cash & drops", false, function(value)
+	UIRefs.AutoLootAura = toggleRow(heistRight, 1, "Auto Collect / Loot Aura", "Automatically grabs nearby loot, cash, & drops within range", false, function(value)
 		State.AutoLootAura = value
 		if value then
 			Cached.WorldCacheDirty = true
@@ -3750,7 +3808,7 @@ local function buildDarkMoonUI()
 		markFeatureUsed()
 	end)
 
-	UIRefs.AutoUnlockSafes = toggleRow(heistRight, 3, "Auto Unlock Doors & Safes", "Triggers unlock/open/breach prompts", false, function(value)
+	UIRefs.AutoUnlockSafes = toggleRow(heistRight, 3, "Auto Unlock Doors & Safes", "Triggers nearby unlock, open, breach, & safe prompts/detectors", false, function(value)
 		State.AutoUnlockSafes = value
 		if value then
 			Cached.WorldCacheDirty = true
@@ -3759,7 +3817,7 @@ local function buildDarkMoonUI()
 		markFeatureUsed()
 	end)
 
-	UIRefs.AntiCarrySlowdown = toggleRow(heistRight, 4, "Carry Speed Guard", "Prevents WalkSpeed drops while carrying", false, function(value)
+	UIRefs.AntiCarrySlowdown = toggleRow(heistRight, 4, "Carry Speed Guard", "Prevents WalkSpeed drops while carrying loot or heavy items", false, function(value)
 		State.AntiCarrySlowdown = value
 		markFeatureUsed()
 	end)
@@ -3769,12 +3827,12 @@ local function buildDarkMoonUI()
 		markFeatureUsed()
 	end)
 
-	UIRefs.InstantInteract = toggleRow(heistRight, 6, "Instant ProximityPrompt (0s)", "Sets HoldDuration = 0 on prompts", false, function(value)
+	UIRefs.InstantInteract = toggleRow(heistRight, 6, "Instant ProximityPrompt (0s Hold)", "Sets HoldDuration = 0 on prompts for instant tap interactions", false, function(value)
 		setInstantInteract(value)
 		markFeatureUsed()
 	end)
 
-	UIRefs.AutoClaimIndex = toggleRow(heistRight, 7, "Auto Claim Index", "Auto-triggers claim/index/collect prompts", false, function(value)
+	UIRefs.AutoClaimIndex = toggleRow(heistRight, 7, "Auto Claim Index", "Automatically triggers nearby claim, index, collect, & unlock prompts", false, function(value)
 		State.AutoClaimIndex = value
 		if value then
 			Cached.WorldCacheDirty = true
@@ -3783,27 +3841,39 @@ local function buildDarkMoonUI()
 		markFeatureUsed()
 	end)
 
+	-- ==========================================
 	-- PROTECTION TAB
-	local protTab = newTab("Protection", 3)
-	local protLeft = column(protTab, 0, 0.5, "FALL & VOID SAFETY")
-	local protRight = column(protTab, 0.5, 0.5, "MOVEMENT & RAGDOLL GUARD")
+	-- ==========================================
+	local protectionTab = newTab("Protection", 3)
+	local protLeft = column(protectionTab, 0, 0.5, "FALL & VOID SAFETY")
+	local protRight = column(protectionTab, 0.5, 0.5, "RAGDOLL, KNOCKBACK & SNAP")
 
-	UIRefs.AntiFallDamage = toggleRow(protLeft, 1, "Anti Fall Damage", "Clamps fall velocity & blocks FallingDown", false, function(value)
+	UIRefs.AntiFallDamage = toggleRow(protLeft, 1, "Anti Fall Damage", "Clamps high fall velocity, blocks FallingDown state, & smooths landings", false, function(value)
 		setAntiFallDamage(value)
 		markFeatureUsed()
 	end)
 
-	UIRefs.MaxSafeFallSpeed = sliderRow(protLeft, 2, "Max Safe Fall Speed", 20, 75, 2, 38, " st/s", function(value)
+	UIRefs.MaxSafeFallSpeed = sliderRow(protLeft, 2, "Max Safe Fall Speed", 20, 75, 2, 38, " s/s", function(value)
 		State.MaxSafeFallSpeed = value
 		markFeatureUsed()
 	end)
 
-	UIRefs.VoidSafetyNet = toggleRow(protLeft, 3, "Void Safety Rescue", "Rescues from deep void drops", true, function(value)
+	UIRefs.VoidSafetyNet = toggleRow(protLeft, 3, "Void Safety Rescue", "Pulls you back to last clean spot if you fall deep into void", true, function(value)
 		State.VoidSafetyNet = value
 		markFeatureUsed()
 	end)
 
-	UIRefs.AntiUnusualMovement = toggleRow(protRight, 1, "Anti-Unusual Movement", "Stops abnormal velocity/spin bursts", false, function(value)
+	UIRefs.AntiRagdoll = toggleRow(protRight, 1, "Anti-Ragdoll", "Blocks Ragdoll/FallingDown states & restores joints", false, function(value)
+		setAntiRagdoll(value)
+		markFeatureUsed()
+	end)
+
+	UIRefs.AntiKnockback = toggleRow(protRight, 2, "Anti-Knockback / Fling Guard", "Clamps extreme velocity & angular spin spikes", false, function(value)
+		State.AntiKnockback = value
+		markFeatureUsed()
+	end)
+
+	UIRefs.AntiUnusualMovement = toggleRow(protRight, 3, "Anti-Unusual Movement", "Stops abnormal velocity/spin bursts & odd movement states", false, function(value)
 		State.AntiUnusualMovement = value
 		if value and Cached.Root and not State.UnderMap then
 			State.LastCleanCFrame = Cached.Root.CFrame
@@ -3811,32 +3881,24 @@ local function buildDarkMoonUI()
 		markFeatureUsed()
 	end)
 
-	UIRefs.SnapBackOnUnusual = toggleRow(protRight, 2, "Snap Back on Position Jump", "Restores clean position on jump", true, function(value)
+	UIRefs.SnapBackOnUnusual = toggleRow(protRight, 4, "Snap Back on Position Jump", "Restores last clean position if unexpectedly displaced", true, function(value)
 		State.SnapBackOnUnusual = value
 		markFeatureUsed()
 	end)
 
-	UIRefs.AntiRagdoll = toggleRow(protRight, 3, "Anti-Ragdoll", "Blocks Ragdoll/Physics & fixes joints", false, function(value)
-		setAntiRagdoll(value)
-		markFeatureUsed()
-	end)
-
-	UIRefs.AntiKnockback = toggleRow(protRight, 4, "Anti-Knockback / Fling Guard", "Clamps velocity & angular spikes", false, function(value)
-		State.AntiKnockback = value
-		markFeatureUsed()
-	end)
-
+	-- ==========================================
 	-- VISUALS TAB
-	local visTab = newTab("Visuals", 4)
-	local visLeft = column(visTab, 0, 0.5, "LIGHTING & ESP")
-	local visRight = column(visTab, 0.5, 0.5, "FLOATING BUTTONS")
+	-- ==========================================
+	local visualsTab = newTab("Visuals", 4)
+	local visLeft = column(visualsTab, 0, 0.5, "LIGHTING & WORLD")
+	local visRight = column(visualsTab, 0.5, 0.5, "PLAYER ESP")
 
-	UIRefs.FullbrightEnabled = toggleRow(visLeft, 1, "Fullbright & No Fog", "Bright lighting & clears fog", false, function(value)
+	UIRefs.FullbrightEnabled = toggleRow(visLeft, 1, "Fullbright & No Fog", "Removes dark shadows and thick fog for clear visibility", false, function(value)
 		setFullbrightEnabled(value)
 		markFeatureUsed()
 	end)
 
-	UIRefs.BoxESP = toggleRow(visLeft, 2, "Box ESP", "2D boxes around other players", false, function(value)
+	UIRefs.BoxESP = toggleRow(visRight, 1, "Box ESP", "2D boxes around other players", false, function(value)
 		State.BoxESP = value
 		if not value then
 			hideAllBoxes()
@@ -3844,7 +3906,7 @@ local function buildDarkMoonUI()
 		markFeatureUsed()
 	end)
 
-	UIRefs.PlayerInfoESP = toggleRow(visLeft, 3, "Player Name & Distance", "Show name & stud distance on ESP", true, function(value)
+	UIRefs.PlayerInfoESP = toggleRow(visRight, 2, "Player Name & Distance", "Show player name and stud distance above Box ESP", true, function(value)
 		State.PlayerInfoESP = value
 		if not value then
 			for _, lbl in pairs(espPlayerLabels) do
@@ -3856,92 +3918,56 @@ local function buildDarkMoonUI()
 		markFeatureUsed()
 	end)
 
-	UIRefs.ShowFloatingUnderBtn = toggleRow(visRight, 1, "Floating Under Map Button", "Draggable Under Map / Return button", true, function(value)
-		State.ShowFloatingUnderBtn = value
-		if refreshFloatingButtonVisual then refreshFloatingButtonVisual() end
-		markFeatureUsed()
-	end)
-
-	UIRefs.ShowFloatingBaseBtn = toggleRow(visRight, 2, "Floating TP Base Button", "Draggable TP Base button", true, function(value)
-		State.ShowFloatingBaseBtn = value
-		if refreshFloatingButtonVisual then refreshFloatingButtonVisual() end
-		markFeatureUsed()
-	end)
-
-	UIRefs.ShowFloatingKickBtn = toggleRow(visRight, 3, "Floating Instant Kick Toggle", "Draggable Instant Kick button", true, function(value)
-		State.ShowFloatingKickBtn = value
-		if refreshFloatingButtonVisual then refreshFloatingButtonVisual() end
-		markFeatureUsed()
-	end)
-
-	UIRefs.ShowStatsPill = toggleRow(visRight, 4, "Live FPS & Ping Pill", "Draggable FPS & Ping badge", true, function(value)
-		State.ShowStatsPill = value
-		if refreshFloatingButtonVisual then refreshFloatingButtonVisual() end
-		markFeatureUsed()
-	end)
-
-	UIRefs.FloatingBtnWidth = sliderRow(visRight, 5, "Floating Button Size", 120, 220, 4, 164, " px", function(value)
-		applyFloatingButtonSize(value)
-		markFeatureUsed()
-	end)
-
-	buttonRow(visRight, 6, "RESET FLOATING POSITIONS", C.row, function()
-		resetFloatingButtonPositions()
-		setStatus("FLOATING POSITIONS RESET")
-	end)
-
+	-- ==========================================
 	-- UTILITY TAB
-	local utilTab = newTab("Utility", 5)
-	local utilLeft = column(utilTab, 0, 0.5, "FPS & MOBILE OPTIMIZER")
-	local utilRight = column(utilTab, 0.5, 0.5, "SERVER, SAVE & SESSION")
+	-- ==========================================
+	local utilityTab = newTab("Utility", 5)
+	local utilLeft = column(utilityTab, 0, 0.5, "FPS, MOBILE LAG & SAVE")
+	local utilRight = column(utilityTab, 0.5, 0.5, "SERVER, AFK & UNLOAD")
 
-	UIRefs.FpsCapEnabled = toggleRow(utilLeft, 1, "FPS Cap Controller (Up to 500)", "Applies target FPS cap (25-500)", true, function(value)
+	UIRefs.ShowStatsPill = toggleRow(utilLeft, 1, "Live FPS & Ping Pill", "Shows draggable live FPS & Ping (ms) badge at top of screen", true, function(value)
+		State.ShowStatsPill = value
+		if refreshFloatingButtonVisual then
+			refreshFloatingButtonVisual()
+		end
+		markFeatureUsed()
+	end)
+
+	UIRefs.FpsCapEnabled = toggleRow(utilLeft, 2, "FPS Cap Controller (Up to 500)", "Applies your target FPS cap (25–500 FPS) cleanly", true, function(value)
 		State.FpsCapEnabled = value
 		applyTargetFpsCap(true)
 		markFeatureUsed()
 	end)
 
-	UIRefs.TargetFps = sliderRow(utilLeft, 2, "Target FPS Cap", 25, 500, 5, 120, " FPS", function(value)
+	UIRefs.TargetFps = sliderRow(utilLeft, 3, "Target FPS Cap", 25, 500, 5, 120, " FPS", function(value)
 		State.TargetFps = value
 		applyTargetFpsCap(true)
 		markFeatureUsed()
 	end)
 
-	UIRefs.OptimizeMobileLag = toggleRow(utilLeft, 3, "Optimize Mobile Lag", "Lower quality & trim heavy FX", true, function(value)
+	UIRefs.OptimizeMobileLag = toggleRow(utilLeft, 4, "Optimize Mobile Lag", "Lowers graphics quality & trims heavy FX with low CPU load", true, function(value)
 		setOptimizeMobileLag(value)
 		markFeatureUsed()
 	end)
 
-	UIRefs.UltraMobileLag = toggleRow(utilLeft, 4, "Ultra CPU & Lag Boost", "Throttles scans for lower CPU load", true, function(value)
+	UIRefs.UltraMobileLag = toggleRow(utilLeft, 5, "Ultra CPU & Lag Boost", "Throttles background scans & keeps loops light on CPU/mobile", true, function(value)
 		State.UltraMobileLag = value
 		markFeatureUsed()
 	end)
 
-	UIRefs.PotatoMapMode = toggleRow(utilLeft, 5, "Potato / Low-Detail Map", "Disable shadows & simplify parts", false, function(value)
+	UIRefs.PotatoMapMode = toggleRow(utilLeft, 6, "Potato / Low-Detail Map", "Disables shadows & simplifies part materials to ease lag", false, function(value)
 		setPotatoMapMode(value)
 		markFeatureUsed()
 	end)
 
-	UIRefs.AntiAfkEnabled = toggleRow(utilLeft, 6, "Anti-AFK (Zero CPU)", "Prevents idle kick", true, function(value)
-		State.AntiAfkEnabled = value
-		markFeatureUsed()
+	UIRefs.AutoSaveEnabled = toggleRow(utilLeft, 7, "Auto-Save Used Features", "Automatically saves & restores toggles and sliders you use", true, function(value)
+		State.AutoSaveEnabled = value
+		if value then
+			persistSaveNow()
+		end
 	end)
 
-	UIRefs.AutoReconnectEnabled = toggleRow(utilLeft, 7, "Auto Reconnect", "Rejoins on disconnect errors", true, function(value)
-		State.AutoReconnectEnabled = value
-		markFeatureUsed()
-	end)
-
-	UIRefs.InstantKickEnabled = toggleRow(utilRight, 1, "Instant Kick Server", "Immediately kick yourself from server", false, function(value)
-		setInstantKickEnabled(value)
-	end)
-
-	UIRefs.ServerHopLowPopMode = toggleRow(utilRight, 2, "Low-Player Server Hop", "Prefer quieter/low-player servers", false, function(value)
-		State.ServerHopLowPopMode = value
-		markFeatureUsed()
-	end)
-
-	UIRefs.AutoExecuteEnabled = toggleRow(utilRight, 3, "Auto Execute on Teleport", "Queue script on server hop/rejoin", true, function(value)
+	UIRefs.AutoExecuteEnabled = toggleRow(utilLeft, 8, "Auto Execute on Teleport", "Automatically queues script after server hops & rejoins", true, function(value)
 		State.AutoExecuteEnabled = value
 		if value then
 			armAutoExecuteForTeleport()
@@ -3951,42 +3977,56 @@ local function buildDarkMoonUI()
 		persistSaveNow()
 	end)
 
-	UIRefs.AutoSaveEnabled = toggleRow(utilRight, 4, "Auto-Save Used Features", "Save & restore toggles and sliders", true, function(value)
-		State.AutoSaveEnabled = value
-		if value then
-			persistSaveNow()
-		end
+	UIRefs.AntiAfkEnabled = toggleRow(utilRight, 1, "Anti-AFK (Zero CPU)", "Prevents getting kicked for idling", true, function(value)
+		State.AntiAfkEnabled = value
+		markFeatureUsed()
 	end)
 
-	buttonRow(utilRight, 5, "SERVER HOP (JOIN BEST)", C.row, function()
-		setStatus("HOPPING SERVER...", C.ACCENT)
+	UIRefs.AutoReconnectEnabled = toggleRow(utilRight, 2, "Auto Reconnect on Disconnect", "Automatically rejoins if your connection drops", true, function(value)
+		State.AutoReconnectEnabled = value
+		markFeatureUsed()
+	end)
+
+	UIRefs.ServerHopLowPopMode = toggleRow(utilRight, 3, "Low-Player Server Hop Mode", "Prefer quieter/low-player servers instead of best ping/FPS", false, function(value)
+		State.ServerHopLowPopMode = value
+		markFeatureUsed()
+	end)
+
+	UIRefs.InstantKickEnabled = toggleRow(utilRight, 4, "Instant Kick Server", "Immediately disconnect/kick yourself from the current server", false, function(value)
+		setInstantKickEnabled(value)
+	end)
+
+	buttonRow(utilRight, 5, "SERVER HOP (JOIN BEST SERVER)", C.row, function()
+		setStatus("SEARCHING SERVERS...", C.ACCENT)
 		joinBestServer()
 	end)
 
-	buttonRow(utilRight, 6, "COPY CURRENT JOB ID", C.row, function()
+	buttonRow(utilRight, 6, "COPY CURRENT SERVER JOBID", C.row, function()
 		copyCurrentJobId()
-		setStatus("JOB ID COPIED")
+		setStatus("JOBID COPIED")
 	end)
 
-	buttonRow(utilRight, 7, "RESET SAVED FEATURES", C.row, function()
+	buttonRow(utilRight, 7, "REJOIN SERVER", C.row, function()
+		setStatus("REJOINING SERVER...", C.ACCENT)
+		rejoinCurrentServer()
+	end)
+
+	buttonRow(utilRight, 8, "RESET SAVED FEATURES", C.row, function()
 		resetSavedFeatures()
 		setStatus("SAVED FEATURES RESET")
 	end)
 
-	buttonRow(utilRight, 8, "WHAT'S NEW & FIXED", C.row, function()
+	buttonRow(utilRight, 9, "WHAT'S NEW & FIXED", C.row, function()
 		showChangelogScreen()
 	end)
 
-	buttonRow(utilRight, 9, "REJOIN SERVER", C.row, function()
-		setStatus("REJOINING...", C.ACCENT)
-		rejoinCurrentServer()
-	end)
-
-	buttonRow(utilRight, 10, "UNLOAD SCRIPT", C.bad, function()
+	buttonRow(utilRight, 10, "UNLOAD SCRIPT", C.ACCENT, function()
 		unloadAll()
 	end)
 
-	-- SETTINGS TAB (DARK MOON V 1.2 COLOR & APPEARANCE SYSTEM)
+	-- ==========================================
+	-- SETTINGS TAB (KERR HUB CUSTOMIZE & APPEARANCE)
+	-- ==========================================
 	local settingsTab = newTab("Settings", 6)
 	local settingsLeft = column(settingsTab, 0, 0.5, "CUSTOMIZE COLOURS")
 	local settingsRight = column(settingsTab, 0.5, 0.5, "APPEARANCE")
@@ -4090,8 +4130,8 @@ local function buildDarkMoonUI()
 		end
 		for _, obj in ipairs(settingsLeft:GetDescendants()) do
 			if obj:IsA("TextBox") then
-				local lbl = obj.Parent:FindFirstChildWhichIsA("TextLabel")
-				if lbl and C[lbl.Text] then obj.Text = toHex(C[lbl.Text]) end
+				local keyLabel = obj.Parent and obj.Parent:FindFirstChildWhichIsA("TextLabel")
+				if keyLabel and C[keyLabel.Text] then obj.Text = toHex(C[keyLabel.Text]) end
 			end
 		end
 		setStatus("DEFAULT COLOURS RESTORED")
@@ -4130,20 +4170,22 @@ local function buildDarkMoonUI()
 		for k, v in pairs(theme) do applyThemeColor(k, v) end
 	end)
 
-	local toggleLogoImage
+	local function normalizeImageSource(source)
+		source = tostring(source or ""):match("^%s*(.-)%s*$")
+		source = source:gsub("^Https://", "https://"):gsub("^Http://", "http://")
+		if source:find("github.com") and source:find("/blob/") then
+			source = source:gsub("github.com", "raw.githubusercontent.com"):gsub("/blob/", "/")
+		end
+		return source
+	end
 
 	local function applyBackgroundImage(source)
-		source = tostring(source or ""):match("^%s*(.-)%s*$")
+		source = normalizeImageSource(source)
 		if source == "" then
 			bgImage.Image = ""
 			bgImage.Visible = false
 			setStatus("BACKGROUND IMAGE CLEARED")
 			return
-		end
-
-		source = source:gsub("^Https://", "https://"):gsub("^Http://", "http://")
-		if source:find("github.com") and source:find("/blob/") then
-			source = source:gsub("github.com", "raw.githubusercontent.com"):gsub("/blob/", "/")
 		end
 
 		if source:match("^%d+$") then
@@ -4174,7 +4216,7 @@ local function buildDarkMoonUI()
 					if ext ~= "png" and ext ~= "jpg" and ext ~= "jpeg" and ext ~= "webp" then
 						ext = "jpg"
 					end
-					local fileName = "DarkMoon_CustomBG." .. ext
+					local fileName = "KerrHub_CustomBG." .. ext
 					writefile(fileName, data)
 					local assetId = getcustomasset(fileName)
 					bgImage.Image = assetId
@@ -4193,18 +4235,13 @@ local function buildDarkMoonUI()
 	end
 
 	local function applyLogoImage(source)
-		source = tostring(source or ""):match("^%s*(.-)%s*$")
+		source = normalizeImageSource(source)
 		if source == "" then
 			logoImage.Image = ""
 			logoImage.Visible = false
 			logoLetter.Visible = true
 			logoLetterShadow.Visible = true
 			return
-		end
-
-		source = source:gsub("^Https://", "https://"):gsub("^Http://", "http://")
-		if source:find("github.com") and source:find("/blob/") then
-			source = source:gsub("github.com", "raw.githubusercontent.com"):gsub("/blob/", "/")
 		end
 
 		if source:match("^%d+$") then
@@ -4236,7 +4273,7 @@ local function buildDarkMoonUI()
 					if ext ~= "png" and ext ~= "jpg" and ext ~= "jpeg" and ext ~= "webp" then
 						ext = "jpg"
 					end
-					local fileName = "DarkMoon_CustomLogo." .. ext
+					local fileName = "KerrHub_CustomLogo." .. ext
 					writefile(fileName, data)
 					local assetId = getcustomasset(fileName)
 					logoImage.Image = assetId
@@ -4253,18 +4290,14 @@ local function buildDarkMoonUI()
 		end
 	end
 
+	local toggleLogoImage
 	local function applyToggleLogoImage(source)
 		if not toggleLogoImage then return end
-		source = tostring(source or ""):match("^%s*(.-)%s*$")
+		source = normalizeImageSource(source)
 		if source == "" then
 			toggleLogoImage.Image = ""
 			toggleLogoImage.Visible = false
 			return
-		end
-
-		source = source:gsub("^Https://", "https://"):gsub("^Http://", "http://")
-		if source:find("github.com") and source:find("/blob/") then
-			source = source:gsub("github.com", "raw.githubusercontent.com"):gsub("/blob/", "/")
 		end
 
 		if source:match("^%d+$") then
@@ -4292,7 +4325,7 @@ local function buildDarkMoonUI()
 					if ext ~= "png" and ext ~= "jpg" and ext ~= "jpeg" and ext ~= "webp" then
 						ext = "jpg"
 					end
-					local fileName = "DarkMoon_CustomToggleLogo." .. ext
+					local fileName = "KerrHub_CustomToggleLogo." .. ext
 					writefile(fileName, data)
 					local assetId = getcustomasset(fileName)
 					toggleLogoImage.Image = assetId
@@ -4332,17 +4365,7 @@ local function buildDarkMoonUI()
 		setStatus("APPEARANCE RESET")
 	end)
 
-	buttonRow(settingsRight, 7, "COPY DISCORD INVITE", C.row, function()
-		if setclipboard then
-			pcall(setclipboard, DISCORD_INVITE)
-			setStatus("DISCORD INVITE COPIED")
-		else
-			print("DARK MOON Discord: " .. DISCORD_INVITE)
-			setStatus("DISCORD PRINTED TO CONSOLE", C.sub)
-		end
-	end)
-
-	buttonRow(settingsRight, 8, "UNLOAD SCRIPT", C.ACCENT, function()
+	buttonRow(settingsRight, 7, "UNLOAD SCRIPT", C.ACCENT, function()
 		unloadAll()
 	end)
 
@@ -4350,36 +4373,11 @@ local function buildDarkMoonUI()
 	local isOpen = true
 	local minimized = false
 	local animToken = 0
-	local toggleBtn = make("TextButton", {
-		Name = "DarkMoonToggle",
-		Size = UDim2.fromOffset(64, 64),
-		Position = UDim2.new(0, 18, 0.5, -32),
-		BackgroundColor3 = C.row,
-		Text = "DM",
-		Font = Enum.Font.GothamBlack,
-		TextSize = 18,
-		TextColor3 = C.ACCENT,
-		BorderSizePixel = 0,
-		AutoButtonColor = false,
-		ClipsDescendants = true,
-		ZIndex = 50
-	}, gui)
-	corner(toggleBtn, 16)
-	local toggleStroke = make("UIStroke", { Color = C.ACCENT, Thickness = 1.5 }, toggleBtn)
-
-	toggleLogoImage = make("ImageLabel", {
-		Name = "CustomToggleLogo",
-		Size = UDim2.fromScale(1, 1),
-		Position = UDim2.fromScale(0, 0),
-		BackgroundTransparency = 1,
-		Image = "",
-		ScaleType = Enum.ScaleType.Crop,
-		ZIndex = 51,
-		Visible = false
-	}, toggleBtn)
-	corner(toggleLogoImage, 16)
+	local toggleBtn
+	local toggleStroke
 
 	local function setOpen(v)
+		if State.Unloaded or not window or not window.Parent then return end
 		isOpen = v and true or false
 		animToken = animToken + 1
 		local token = animToken
@@ -4418,6 +4416,35 @@ local function buildDarkMoonUI()
 			Size = v and UDim2.fromOffset(WIN_W, 64) or UDim2.fromOffset(WIN_W, WIN_H)
 		})
 	end
+
+	toggleBtn = make("TextButton", {
+		Name = "KerrHubToggle",
+		Size = UDim2.fromOffset(64, 64),
+		Position = UDim2.new(0, 18, 0.5, -32),
+		BackgroundColor3 = C.row,
+		Text = "KH",
+		Font = Enum.Font.GothamBlack,
+		TextSize = 18,
+		TextColor3 = C.ACCENT,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		ClipsDescendants = true,
+		ZIndex = 50
+	}, gui)
+	corner(toggleBtn, 16)
+	toggleStroke = make("UIStroke", { Color = C.ACCENT, Thickness = 1.5 }, toggleBtn)
+
+	toggleLogoImage = make("ImageLabel", {
+		Name = "CustomToggleLogo",
+		Size = UDim2.fromScale(1, 1),
+		Position = UDim2.fromScale(0, 0),
+		BackgroundTransparency = 1,
+		Image = "",
+		ScaleType = Enum.ScaleType.Crop,
+		ZIndex = 51,
+		Visible = false
+	}, toggleBtn)
+	corner(toggleLogoImage, 16)
 
 	local toggleDragging = false
 	local toggleMoved = false
@@ -4470,58 +4497,48 @@ local function buildDarkMoonUI()
 
 	searchBox:GetPropertyChangedSignal("Text"):Connect(applySearchFilter)
 
-	UserInputService.InputBegan:Connect(function(input, _)
+	table.insert(lifecycleConnections, UserInputService.InputBegan:Connect(function(input)
+		if State.Unloaded then return end
 		if input.KeyCode == Enum.KeyCode.RightShift then
 			setOpen(not isOpen)
 		end
-	end)
+	end))
 
 	applyBackgroundImage(DEFAULT_BG_IMAGE)
 	applyLogoImage(DEFAULT_LOGO_IMAGE)
 	applyToggleLogoImage(DEFAULT_TOGGLE_LOGO_IMAGE)
 	showPage("Movement")
-	setStatus("READY | RIGHT SHIFT / DM TOGGLE")
-	notify("DARK MOON V 1.2 UI Loaded!")
+	setStatus("READY | RIGHT SHIFT / KH TOGGLE")
+	notifyCore("KERR HUB UI Loaded!", 4)
 end
 
-local okUi, uiErr = pcall(buildDarkMoonUI)
+local okUi, errUi = pcall(buildKerrHubUI)
 if not okUi then
-	warn("[DARK MOON V 1.2] UI failed to load: " .. tostring(uiErr))
+	warn("[KERR HUB] Failed to build UI: " .. tostring(errUi))
 end
 
 -- ==========================================
 -- APPLY SAVED FEATURES, AUTO-EXEC & CHANGELOG
 -- ==========================================
 do
-	local savedData, shouldShowChangelog = loadSavedData()
+	local saveData, shouldShowChangelog = loadSavedData()
 	State.LoadingSaved = true
 
-	if typeof(savedData) == "table" then
-		if typeof(savedData.AutoSaveEnabled) == "boolean" then
-			State.AutoSaveEnabled = savedData.AutoSaveEnabled
-			if UIRefs.AutoSaveEnabled and UIRefs.AutoSaveEnabled.Set then
-				pcall(function()
-					UIRefs.AutoSaveEnabled:Set(State.AutoSaveEnabled)
-				end)
-			end
+	if typeof(saveData) == "table" then
+		if typeof(saveData.AutoSaveEnabled) == "boolean" then
+			State.AutoSaveEnabled = saveData.AutoSaveEnabled
+			setControlValueSafe("AutoSaveEnabled", State.AutoSaveEnabled)
 		end
 
-		if typeof(savedData.AutoExecuteEnabled) == "boolean" then
-			State.AutoExecuteEnabled = savedData.AutoExecuteEnabled
-			if UIRefs.AutoExecuteEnabled and UIRefs.AutoExecuteEnabled.Set then
-				pcall(function()
-					UIRefs.AutoExecuteEnabled:Set(State.AutoExecuteEnabled)
-				end)
-			end
+		if typeof(saveData.AutoExecuteEnabled) == "boolean" then
+			State.AutoExecuteEnabled = saveData.AutoExecuteEnabled
+			setControlValueSafe("AutoExecuteEnabled", State.AutoExecuteEnabled)
 		end
 
-		if typeof(savedData.Features) == "table" then
-			for key, val in pairs(savedData.Features) do
-				local ctrl = UIRefs[key]
-				if ctrl and ctrl.Set and val ~= nil then
-					pcall(function()
-						ctrl:Set(val)
-					end)
+		if typeof(saveData.Features) == "table" then
+			for key, val in pairs(saveData.Features) do
+				if val ~= nil then
+					setControlValueSafe(key, val)
 				end
 			end
 		end
