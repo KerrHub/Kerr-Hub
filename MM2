@@ -1,14 +1,14 @@
 --[[
 	WARNING: Heads up! This script has not been verified by ScriptBlox. Use at your own risk!
 ]]
--- DARK MOON V 1.2 · IDENTICAL MM2
+-- KERR HUB V 1.2 · IDENTICAL MM2
 -- By biyxznd
 -- Discord: https://discord.gg/QxRKp9wNeE
 
 -- RIGHT SHIFT = Open / Close Menu | END = Emergency Stop
 
-if getgenv and getgenv().IdenticalMM2Unload then
-    pcall(getgenv().IdenticalMM2Unload)
+if getgenv and getgenv().KerrHubUnload then
+    pcall(getgenv().KerrHubUnload)
 end
 
 local Players = game:GetService("Players")
@@ -27,6 +27,9 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 local DISCORD_INVITE = "https://discord.gg/QxRKp9wNeE"
+local DEFAULT_BG_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/oha.jpeg"
+local DEFAULT_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
+local DEFAULT_TOGGLE_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
 
 local Config = {
     RoundTimer = true,
@@ -116,7 +119,8 @@ for k, v in pairs(Config) do
     DefaultConfig[k] = v
 end
 
-local CONFIG_FILE = "Identical/mm2_config.json"
+local CONFIG_FOLDER = "KerrHub"
+local CONFIG_FILE = CONFIG_FOLDER .. "/mm2_config.json"
 
 local function LoadSavedConfig()
     if isfile and isfile(CONFIG_FILE) then
@@ -147,8 +151,8 @@ local function AutoSaveConfig()
     task.delay(0.25, function()
         saveDebounce = false
         pcall(function()
-            if makefolder and not isfolder("Identical") then
-                makefolder("Identical")
+            if makefolder and not isfolder(CONFIG_FOLDER) then
+                makefolder(CONFIG_FOLDER)
             end
             local payload = {}
             for k, v in pairs(Config) do
@@ -206,10 +210,10 @@ local Colors = {
     AccentYellow = Color3.fromRGB(251, 191, 36)
 }
 
-local espFolder = CoreGui:FindFirstChild("Identical_MM2_ESP") or LocalPlayer.PlayerGui:FindFirstChild("Identical_MM2_ESP")
+local espFolder = CoreGui:FindFirstChild("KerrHub_MM2_ESP") or LocalPlayer.PlayerGui:FindFirstChild("KerrHub_MM2_ESP")
 if not espFolder then
     espFolder = Instance.new("Folder")
-    espFolder.Name = "Identical_MM2_ESP"
+    espFolder.Name = "KerrHub_MM2_ESP"
     pcall(function() espFolder.Parent = CoreGui end)
     if not espFolder.Parent then espFolder.Parent = LocalPlayer.PlayerGui end
 end
@@ -618,7 +622,7 @@ local ctrls = {}
 local SendNotification = function(title, text, duration)
     pcall(function()
         game:GetService("StarterGui"):SetCore("SendNotification", {
-            Title = title or "DARK MOON V 1.2",
+            Title = title or "Kerr Hub V 1.2",
             Text = text or "",
             Duration = duration or 3
         })
@@ -645,11 +649,11 @@ function Actions.ShootMurderer()
     local bp = LocalPlayer:FindFirstChild("Backpack")
     local gun = (bp and bp:FindFirstChild("Gun")) or (char and char:FindFirstChild("Gun"))
     if not gun then
-        SendNotification("Identical", "You do not have the Gun!", 2)
+        SendNotification("Kerr Hub", "You do not have the Gun!", 2)
         return
     end
     if not murderer or not murderer.Character then
-        SendNotification("Identical", "Murderer not found or deceased!", 2)
+        SendNotification("Kerr Hub", "Murderer not found or deceased!", 2)
         return
     end
 
@@ -666,7 +670,7 @@ function Actions.ShootMurderer()
         local origin = rayAtt and rayAtt.WorldCFrame or root.CFrame
         local targetCF = CFrame.new(mRoot.Position)
         gun.Shoot:FireServer(origin, targetCF)
-        SendNotification("Identical", "Shot fired at Murderer (" .. murderer.Name .. ")!", 2)
+        SendNotification("Kerr Hub", "Shot fired at Murderer (" .. murderer.Name .. ")!", 2)
     end
 end
 
@@ -676,20 +680,20 @@ function Actions.GrabGun()
     local char = LocalPlayer.Character
     local root = getRootPart(char)
     if not gunPart then
-        SendNotification("Identical", "No Gun is currently dropped on map!", 2)
+        SendNotification("Kerr Hub", "No Gun is currently dropped on map!", 2)
         return
     end
     if root then
         root.CFrame = gunPart.CFrame * CFrame.new(0, 1.5, 0)
         task.wait(0.05)
         interactWithGunDrop(gunPart, drop)
-        SendNotification("Identical", "Grabbed dropped gun!", 2)
+        SendNotification("Kerr Hub", "Grabbed dropped gun!", 2)
     end
 end
 
 function Actions.AnnounceRoles()
     local murderer, sheriff = getRolePlayers()
-    local msg = "[Identical] "
+    local msg = "[Kerr Hub] "
     if murderer then
         msg = msg .. "Murderer: " .. murderer.Name .. " | "
     else
@@ -714,43 +718,44 @@ function Actions.AnnounceRoles()
             end
         end)
     end
-    SendNotification("Identical", "Roles announced in chat!", 2)
+    SendNotification("Kerr Hub", "Roles announced in chat!", 2)
 end
 
 function Actions.CopyDeathList()
     if #deadPlayersList == 0 then
-        SendNotification("Identical", "No recorded deaths yet this round.", 2)
+        SendNotification("Kerr Hub", "No recorded deaths yet this round.", 2)
         return
     end
     local text = "MM2 Dead Players: " .. table.concat(deadPlayersList, ", ")
     if setclipboard then
         setclipboard(text)
-        SendNotification("Identical", "Death list copied to clipboard!", 2)
+        SendNotification("Kerr Hub", "Death list copied to clipboard!", 2)
     else
-        SendNotification("Identical", "Clipboard API not supported.", 2)
+        SendNotification("Kerr Hub", "Clipboard API not supported.", 2)
     end
 end
 
 function Actions.CopyDiscordInvite()
     if setclipboard then
-        setclipboard(DISCORD_INVITE)
+        pcall(setclipboard, DISCORD_INVITE)
         SendNotification("Discord", "Copied Discord invite: " .. DISCORD_INVITE, 3)
     else
+        print("Kerr Hub Discord: " .. DISCORD_INVITE)
         SendNotification("Discord", DISCORD_INVITE, 4)
     end
 end
 
 function Actions.SaveConfig()
     AutoSaveConfig()
-    SendNotification("Identical", "Configuration profile saved to disk!", 2)
+    SendNotification("Kerr Hub", "Configuration profile saved to disk!", 2)
 end
 
 function Actions.ReloadConfig()
     if LoadSavedConfig() then
         if SyncUIWithConfig then SyncUIWithConfig() end
-        SendNotification("Identical", "Configuration profile restored!", 2)
+        SendNotification("Kerr Hub", "Configuration profile restored!", 2)
     else
-        SendNotification("Identical", "No saved profile found.", 2)
+        SendNotification("Kerr Hub", "No saved profile found.", 2)
     end
 end
 
@@ -760,7 +765,7 @@ function Actions.ResetDefaults()
     end
     if SyncUIWithConfig then SyncUIWithConfig() end
     AutoSaveConfig()
-    SendNotification("Identical", "Settings reset to defaults!", 2)
+    SendNotification("Kerr Hub", "Settings reset to defaults!", 2)
 end
 
 function Actions.TeleportToMurderer()
@@ -776,10 +781,10 @@ function Actions.TeleportToMurderer()
         local mRoot = getRootPart(murderer.Character)
         if mRoot then
             root.CFrame = mRoot.CFrame * CFrame.new(0, 0, 4)
-            SendNotification("Identical", "Teleported to Murderer (" .. murderer.Name .. ")", 2)
+            SendNotification("Kerr Hub", "Teleported to Murderer (" .. murderer.Name .. ")", 2)
         end
     else
-        SendNotification("Identical", "Murderer not found or deceased.", 2)
+        SendNotification("Kerr Hub", "Murderer not found or deceased.", 2)
     end
 end
 
@@ -796,10 +801,10 @@ function Actions.TeleportToSheriff()
         local sRoot = getRootPart(sheriff.Character)
         if sRoot then
             root.CFrame = sRoot.CFrame * CFrame.new(0, 0, 4)
-            SendNotification("Identical", "Teleported to Sheriff (" .. sheriff.Name .. ")", 2)
+            SendNotification("Kerr Hub", "Teleported to Sheriff (" .. sheriff.Name .. ")", 2)
         end
     else
-        SendNotification("Identical", "Sheriff not found or deceased.", 2)
+        SendNotification("Kerr Hub", "Sheriff not found or deceased.", 2)
     end
 end
 
@@ -815,9 +820,9 @@ function Actions.TeleportToActiveMap()
             local p = map:FindFirstChildWhichIsA("BasePart")
             if p then root.CFrame = p.CFrame * CFrame.new(0, 5, 0) end
         end
-        SendNotification("Identical", "Teleported to " .. map.Name, 2)
+        SendNotification("Kerr Hub", "Teleported to " .. map.Name, 2)
     else
-        SendNotification("Identical", "No active map currently found.", 2)
+        SendNotification("Kerr Hub", "No active map currently found.", 2)
     end
 end
 
@@ -830,7 +835,7 @@ function Actions.TeleportToLobby()
             local targetPart = p:IsA("Model") and p:GetChildren()[1] or p
             if targetPart then root.CFrame = targetPart.CFrame * CFrame.new(0, 3, 0) end
         end
-        SendNotification("Identical", "Teleported to Lobby", 2)
+        SendNotification("Kerr Hub", "Teleported to Lobby", 2)
     end
 end
 
@@ -839,7 +844,7 @@ function Actions.SaveLocation1()
     if root then
         Config.SaveSlot1 = root.CFrame
         AutoSaveConfig()
-        SendNotification("Identical", "Saved Slot 1 position to disk.", 2)
+        SendNotification("Kerr Hub", "Saved Slot 1 position to disk.", 2)
     end
 end
 
@@ -847,9 +852,9 @@ function Actions.TeleportLocation1()
     local root = getRootPart(LocalPlayer.Character)
     if root and Config.SaveSlot1 then
         root.CFrame = Config.SaveSlot1
-        SendNotification("Identical", "Teleported to Slot 1.", 2)
+        SendNotification("Kerr Hub", "Teleported to Slot 1.", 2)
     else
-        SendNotification("Identical", "No location saved in Slot 1.", 2)
+        SendNotification("Kerr Hub", "No location saved in Slot 1.", 2)
     end
 end
 
@@ -858,7 +863,7 @@ function Actions.SaveLocation2()
     if root then
         Config.SaveSlot2 = root.CFrame
         AutoSaveConfig()
-        SendNotification("Identical", "Saved Slot 2 position to disk.", 2)
+        SendNotification("Kerr Hub", "Saved Slot 2 position to disk.", 2)
     end
 end
 
@@ -866,9 +871,9 @@ function Actions.TeleportLocation2()
     local root = getRootPart(LocalPlayer.Character)
     if root and Config.SaveSlot2 then
         root.CFrame = Config.SaveSlot2
-        SendNotification("Identical", "Teleported to Slot 2.", 2)
+        SendNotification("Kerr Hub", "Teleported to Slot 2.", 2)
     else
-        SendNotification("Identical", "No location saved in Slot 2.", 2)
+        SendNotification("Kerr Hub", "No location saved in Slot 2.", 2)
     end
 end
 
@@ -1158,12 +1163,12 @@ local function queueReinject()
             task.spawn(function()
                 repeat task.wait(0.5) until game:IsLoaded() and game:GetService("Players").LocalPlayer
                 task.wait(1)
-                if isfile and isfile("Identical_MM2.lua") then
-                    loadstring(readfile("Identical_MM2.lua"))()
-                elseif isfile and isfile("scripts/mm2.luau") then
-                    loadstring(readfile("scripts/mm2.luau"))()
-                elseif isfile and isfile("Identical.lua") then
-                    loadstring(readfile("Identical.lua"))()
+                if isfile and isfile("KerrHub.lua") then
+                    loadstring(readfile("KerrHub.lua"))()
+                elseif isfile and isfile("scripts/kerr_hub.luau") then
+                    loadstring(readfile("scripts/kerr_hub.luau"))()
+                elseif isfile and isfile("KerrHub/main.lua") then
+                    loadstring(readfile("KerrHub/main.lua"))()
                 end
             end)
         ]]
@@ -1173,7 +1178,7 @@ end
 
 function Actions.RejoinServer()
     queueReinject()
-    SendNotification("Identical", "Rejoining server...", 2)
+    SendNotification("Kerr Hub", "Rejoining server...", 2)
     task.wait(0.1)
     pcall(function()
         TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
@@ -1182,7 +1187,7 @@ end
 
 function Actions.ServerHopRandom()
     queueReinject()
-    SendNotification("Identical", "Searching for active server...", 2)
+    SendNotification("Kerr Hub", "Searching for active server...", 2)
     local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=Desc&excludeFullGames=true&limit=100"
     local ok, res = pcall(function() return game:HttpGet(url) end)
     if ok and res then
@@ -1204,7 +1209,7 @@ function Actions.ServerHopRandom()
             end
             if #validServers > 0 then
                 local chosen = validServers[math.random(1, #validServers)]
-                SendNotification("Identical", "Teleporting (" .. chosen.playing .. "/" .. chosen.maxPlayers .. ")...", 3)
+                SendNotification("Kerr Hub", "Teleporting (" .. chosen.playing .. "/" .. chosen.maxPlayers .. ")...", 3)
                 task.wait(0.1)
                 pcall(function()
                     TeleportService:TeleportToPlaceInstance(game.PlaceId, chosen.id, LocalPlayer)
@@ -1213,12 +1218,12 @@ function Actions.ServerHopRandom()
             end
         end
     end
-    SendNotification("Identical", "No alternative servers found.", 2)
+    SendNotification("Kerr Hub", "No alternative servers found.", 2)
 end
 
 function Actions.ServerHopLowPop()
     queueReinject()
-    SendNotification("Identical", "Searching for low-pop server...", 2)
+    SendNotification("Kerr Hub", "Searching for low-pop server...", 2)
     local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=Asc&limit=100"
     local ok, res = pcall(function() return game:HttpGet(url) end)
     if ok and res then
@@ -1240,7 +1245,7 @@ function Actions.ServerHopLowPop()
             end
             if #candidates > 0 then
                 local chosen = candidates[1]
-                SendNotification("Identical", "Joining low-pop (" .. chosen.playing .. "/" .. chosen.maxPlayers .. ")...", 3)
+                SendNotification("Kerr Hub", "Joining low-pop (" .. chosen.playing .. "/" .. chosen.maxPlayers .. ")...", 3)
                 task.wait(0.1)
                 pcall(function()
                     TeleportService:TeleportToPlaceInstance(game.PlaceId, chosen.id, LocalPlayer)
@@ -1249,12 +1254,12 @@ function Actions.ServerHopLowPop()
             end
         end
     end
-    SendNotification("Identical", "No low-population servers found.", 2)
+    SendNotification("Kerr Hub", "No low-population servers found.", 2)
 end
 
 function Actions.Unload()
-    if getgenv().IdenticalMM2Unload then
-        getgenv().IdenticalMM2Unload()
+    if getgenv().KerrHubUnload then
+        getgenv().KerrHubUnload()
     end
 end
 
@@ -1370,14 +1375,14 @@ local function Main()
     local function notify(msg)
         pcall(function()
             game:GetService("StarterGui"):SetCore("SendNotification", {
-                Title = "DARK MOON V 1.2",
+                Title = "Kerr Hub V 1.2",
                 Text = msg,
                 Duration = 4
             })
         end)
     end
 
-    notify("Loading DARK MOON V 1.2...")
+    notify("Loading Kerr Hub V 1.2 UI...")
 
     local function getParent()
         local ok, hui = pcall(function()
@@ -1389,10 +1394,8 @@ local function Main()
 
     local parent = getParent()
     pcall(function()
-        local old = parent:FindFirstChild("DarkMoonScripts")
+        local old = parent:FindFirstChild("KerrHubScripts")
         if old then old:Destroy() end
-        local oldAdrin = parent:FindFirstChild("AdrinsScripts")
-        if oldAdrin then oldAdrin:Destroy() end
     end)
 
     local function make(class, props, par)
@@ -1421,7 +1424,7 @@ local function Main()
     end
 
     local gui = make("ScreenGui", {
-        Name = "DarkMoonScripts",
+        Name = "KerrHubScripts",
         ResetOnSpawn = false,
         DisplayOrder = 999,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -1434,68 +1437,25 @@ local function Main()
         Position = UDim2.new(0.5, -90, 0.5, 0),
         AnchorPoint = Vector2.new(0.5, 0.5),
         BackgroundColor3 = C.bg,
-        BorderSizePixel = 0
+        BorderSizePixel = 0,
+        ClipsDescendants = true
     }, gui)
     corner(window, 12)
     outline(window)
 
-    local toggleButton = make("TextButton", {
-        Name = "ToggleButton",
-        Size = UDim2.fromOffset(40, 40),
-        Position = UDim2.new(0, 14, 0.5, -20),
-        BackgroundColor3 = C.ACCENT,
-        Text = "",
-        AutoButtonColor = false,
-        BorderSizePixel = 0,
-        ZIndex = 10
-    }, gui)
-    corner(toggleButton, 20)
-    make("UIStroke", {
-        Color = Color3.fromRGB(255, 245, 255),
-        Thickness = 1.2,
-        Transparency = 0.25
-    }, toggleButton)
-
-    local toggleGradient = make("UIGradient", {
-        Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(235, 196, 252)),
-            ColorSequenceKeypoint.new(0.55, C.ACCENT),
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(122, 76, 156))
-        }),
-        Rotation = 45
-    }, toggleButton)
-
-    local toggleShadow = make("TextLabel", {
-        Name = "ToggleShadow",
+    -- CUSTOM BACKGROUND IMAGE LAYER
+    local bgImage = make("ImageLabel", {
+        Name = "CustomBackground",
         Size = UDim2.fromScale(1, 1),
-        Position = UDim2.fromOffset(1.5, 2.5),
+        Position = UDim2.fromScale(0, 0),
         BackgroundTransparency = 1,
-        Text = "D",
-        Font = Enum.Font.GothamBlack,
-        TextSize = 22,
-        TextColor3 = Color3.fromRGB(64, 30, 88),
-        TextXAlignment = Enum.TextXAlignment.Center,
-        TextYAlignment = Enum.TextYAlignment.Center,
-        Rotation = -10,
-        ZIndex = 11
-    }, toggleButton)
-
-    local toggleLetter = make("TextLabel", {
-        Name = "ToggleLetter",
-        Size = UDim2.fromScale(1, 1),
-        Position = UDim2.fromOffset(0, -0.5),
-        BackgroundTransparency = 1,
-        Text = "D",
-        Font = Enum.Font.GothamBlack,
-        TextSize = 22,
-        TextColor3 = Color3.fromRGB(255, 252, 255),
-        TextStrokeColor3 = Color3.fromRGB(134, 78, 168),
-        TextStrokeTransparency = 0.25,
-        TextXAlignment = Enum.TextXAlignment.Center,
-        TextYAlignment = Enum.TextYAlignment.Center,
-        Rotation = -10,
-        ZIndex = 12
-    }, toggleButton)
+        Image = "",
+        ImageTransparency = 0.35,
+        ScaleType = Enum.ScaleType.Crop,
+        ZIndex = 0,
+        Visible = false
+    }, window)
+    corner(bgImage, 12)
 
     local scale = make("UIScale", {Scale = 1}, window)
     local baseScale = 1
@@ -1507,9 +1467,10 @@ local function Main()
 
     local header = make("Frame", {
         Size = UDim2.new(1, 0, 0, 64),
-        BackgroundTransparency = 1
+        BackgroundTransparency = 1,
+        ZIndex = 2
     }, window)
-    make("Frame", {Size = UDim2.new(0, 1, 1, 0), Position = UDim2.fromOffset(100, 0), BackgroundColor3 = C.stroke, BorderSizePixel = 0}, window)
+    make("Frame", {Size = UDim2.new(0, 1, 1, 0), Position = UDim2.fromOffset(100, 0), BackgroundColor3 = C.stroke, BorderSizePixel = 0, ZIndex = 2}, window)
 
     local searchFrame = make("Frame", {
         Name = "SearchContainer",
@@ -1553,40 +1514,42 @@ local function Main()
         BorderSizePixel = 0
     }, searchFrame)
 
+    -- BIG LOGO (44x44)
     local logo = make("Frame", {
-        Size = UDim2.fromOffset(32, 32),
-        Position = UDim2.fromOffset(36, 16),
+        Name = "Logo",
+        Size = UDim2.fromOffset(44, 44),
+        Position = UDim2.fromOffset(28, 10),
         BackgroundColor3 = C.ACCENT,
-        BorderSizePixel = 0
+        BorderSizePixel = 0,
+        ClipsDescendants = true
     }, header)
-    corner(logo, 9)
-
+    corner(logo, 12)
     local logoGradient = make("UIGradient", {
         Color = ColorSequence.new(C.ACCENT, Color3.fromRGB(157, 116, 190)),
         Rotation = 45
     }, logo)
 
-    make("TextLabel", {
+    local logoLetterShadow = make("TextLabel", {
         Name = "LogoLetterShadow",
         Size = UDim2.fromScale(1, 1),
         Position = UDim2.fromOffset(1, 2),
         BackgroundTransparency = 1,
-        Text = "D",
+        Text = "K",
         Font = Enum.Font.GothamBlack,
-        TextSize = 23,
+        TextSize = 28,
         TextColor3 = Color3.fromRGB(89, 52, 112),
         TextXAlignment = Enum.TextXAlignment.Center,
         TextYAlignment = Enum.TextYAlignment.Center,
         Rotation = -8
     }, logo)
 
-    make("TextLabel", {
+    local logoLetter = make("TextLabel", {
         Name = "LogoLetter",
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
-        Text = "D",
+        Text = "K",
         Font = Enum.Font.GothamBlack,
-        TextSize = 23,
+        TextSize = 28,
         TextColor3 = Color3.fromRGB(255, 250, 255),
         TextStrokeColor3 = Color3.fromRGB(142, 92, 170),
         TextStrokeTransparency = 0.55,
@@ -1595,13 +1558,25 @@ local function Main()
         Rotation = -8
     }, logo)
 
+    local logoImage = make("ImageLabel", {
+        Name = "CustomLogo",
+        Size = UDim2.fromScale(1, 1),
+        Position = UDim2.fromScale(0, 0),
+        BackgroundTransparency = 1,
+        Image = "",
+        ScaleType = Enum.ScaleType.Crop,
+        ZIndex = 3,
+        Visible = false
+    }, logo)
+    corner(logoImage, 12)
+
     make("TextLabel", {
         Size = UDim2.fromOffset(240, 18),
-        Position = UDim2.fromOffset(120, 17),
+        Position = UDim2.fromOffset(120, 15),
         BackgroundTransparency = 1,
-        Text = "DARK MOON",
+        Text = "Kerr Hub",
         Font = Enum.Font.GothamBold,
-        TextSize = 15,
+        TextSize = 16,
         TextColor3 = C.text,
         TextXAlignment = Enum.TextXAlignment.Left
     }, header)
@@ -1609,7 +1584,7 @@ local function Main()
     local gameTitleLabel = make("TextLabel", {
         Name = "ExperienceName",
         Size = UDim2.fromOffset(260, 14),
-        Position = UDim2.fromOffset(120, 36),
+        Position = UDim2.fromOffset(120, 35),
         BackgroundTransparency = 1,
         Text = "V 1.2 · by biyxznd · " .. DISCORD_INVITE,
         Font = Enum.Font.Gotham,
@@ -1661,41 +1636,11 @@ local function Main()
         end
     end)
 
-    local toggleDragging, toggleDragStart, toggleStartPos, toggleMoved = false, nil, nil, false
-    toggleButton.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            toggleDragging = true
-            toggleMoved = false
-            toggleDragStart = input.Position
-            toggleStartPos = toggleButton.Position
-        end
-    end)
-
-    UIS.InputChanged:Connect(function(input)
-        if toggleDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - toggleDragStart
-            if delta.Magnitude > 6 then
-                toggleMoved = true
-            end
-            toggleButton.Position = UDim2.new(
-                toggleStartPos.X.Scale,
-                toggleStartPos.X.Offset + delta.X,
-                toggleStartPos.Y.Scale,
-                toggleStartPos.Y.Offset + delta.Y
-            )
-        end
-    end)
-
-    UIS.InputEnded:Connect(function(input)
-        if toggleDragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-            toggleDragging = false
-        end
-    end)
-
     local sidebar = make("Frame", {
         Size = UDim2.new(0, 100, 1, 0),
         Position = UDim2.fromOffset(0, 0),
-        BackgroundTransparency = 1
+        BackgroundTransparency = 1,
+        ZIndex = 2
     }, window)
 
     local tabList = make("ScrollingFrame", {
@@ -1804,7 +1749,8 @@ local function Main()
     local content = make("Frame", {
         Size = UDim2.new(1, -126, 1, -112),
         Position = UDim2.fromOffset(114, 70),
-        BackgroundTransparency = 1
+        BackgroundTransparency = 1,
+        ZIndex = 2
     }, window)
 
     local status = make("TextLabel", {
@@ -1815,7 +1761,8 @@ local function Main()
         Font = Enum.Font.GothamBold,
         TextSize = 11,
         TextColor3 = C.good,
-        TextXAlignment = Enum.TextXAlignment.Left
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 2
     }, window)
 
     local function setStatus(txt, col)
@@ -2005,6 +1952,7 @@ local function Main()
 
     local binds, allToggles = {}, {}
 
+    -- UNIQUE CAPSULE SWITCH WITH LIVE ON / OFF STATUS BADGE
     local function toggleRow(col, order, title, desc, key, onChange, defaultState)
         local row = make("Frame", {
             Size = UDim2.new(1, 0, 0, desc and 50 or 40),
@@ -2015,7 +1963,7 @@ local function Main()
         corner(row, 9)
 
         make("TextLabel", {
-            Size = UDim2.new(1, -120, 0, 16),
+            Size = UDim2.new(1, -136, 0, 16),
             Position = UDim2.fromOffset(14, desc and 9 or 12),
             BackgroundTransparency = 1,
             Text = title,
@@ -2027,7 +1975,7 @@ local function Main()
 
         if desc then
             make("TextLabel", {
-                Size = UDim2.new(1, -120, 0, 14),
+                Size = UDim2.new(1, -136, 0, 14),
                 Position = UDim2.fromOffset(14, 26),
                 BackgroundTransparency = 1,
                 Text = desc,
@@ -2038,28 +1986,47 @@ local function Main()
             }, row)
         end
 
-        local pill = make("TextButton", {
-            Size = UDim2.fromOffset(36, 20),
-            Position = UDim2.new(1, -50, 0.5, -10),
-            BackgroundColor3 = C.off,
+        local switchBtn = make("TextButton", {
+            Name = "UniqueSwitch",
+            Size = UDim2.fromOffset(52, 22),
+            Position = UDim2.new(1, -62, 0.5, -11),
+            BackgroundColor3 = C.chip,
             Text = "",
             BorderSizePixel = 0,
             AutoButtonColor = false
         }, row)
-        corner(pill, 10)
+        corner(switchBtn, 11)
 
-        local knob = make("Frame", {
-            Size = UDim2.fromOffset(14, 14),
+        local switchStroke = make("UIStroke", {
+            Color = C.off,
+            Thickness = 1.4
+        }, switchBtn)
+
+        local stateTag = make("TextLabel", {
+            Name = "StateLabel",
+            Size = UDim2.new(1, -24, 1, 0),
+            Position = UDim2.fromOffset(21, 0),
+            BackgroundTransparency = 1,
+            Text = "OFF",
+            Font = Enum.Font.GothamBlack,
+            TextSize = 9,
+            TextColor3 = C.sub,
+            TextXAlignment = Enum.TextXAlignment.Center
+        }, switchBtn)
+
+        local thumb = make("Frame", {
+            Name = "Thumb",
+            Size = UDim2.fromOffset(16, 16),
             Position = UDim2.fromOffset(3, 3),
-            BackgroundColor3 = Color3.new(1, 1, 1),
+            BackgroundColor3 = C.sub,
             BorderSizePixel = 0
-        }, pill)
-        corner(knob, 7)
+        }, switchBtn)
+        corner(thumb, 8)
 
         if key then
             local chip = make("TextLabel", {
                 Size = UDim2.fromOffset(28, 20),
-                Position = UDim2.new(1, -86, 0.5, -10),
+                Position = UDim2.new(1, -96, 0.5, -10),
                 BackgroundColor3 = C.chip,
                 Text = key.Name,
                 Font = Enum.Font.GothamBold,
@@ -2070,23 +2037,66 @@ local function Main()
             corner(chip, 5)
         end
 
-        local obj = {state = false, indicators = {}, Row = row}
+        local obj = {
+            state = false,
+            indicators = {},
+            Row = row,
+            Switch = switchBtn,
+            Stroke = switchStroke
+        }
 
         function obj.Set(v, silent)
-            obj.state = v
-            tween(pill, 0.15, {BackgroundColor3 = v and C.ACCENT or C.off})
-            tween(knob, 0.15, {Position = v and UDim2.fromOffset(19, 3) or UDim2.fromOffset(3, 3)})
+            local active = v and true or false
+            obj.state = active
+
+            if active then
+                tween(switchBtn, 0.16, {BackgroundColor3 = C.ACCENT})
+                tween(switchStroke, 0.16, {Color = C.text})
+                tween(thumb, 0.16, {
+                    Position = UDim2.fromOffset(33, 3),
+                    BackgroundColor3 = C.bg
+                })
+                stateTag.Position = UDim2.fromOffset(3, 0)
+                stateTag.Size = UDim2.new(1, -24, 1, 0)
+                stateTag.Text = "ON"
+                stateTag.TextColor3 = C.bg
+            else
+                tween(switchBtn, 0.16, {BackgroundColor3 = C.chip})
+                tween(switchStroke, 0.16, {Color = C.off})
+                tween(thumb, 0.16, {
+                    Position = UDim2.fromOffset(3, 3),
+                    BackgroundColor3 = C.sub
+                })
+                stateTag.Position = UDim2.fromOffset(21, 0)
+                stateTag.Size = UDim2.new(1, -24, 1, 0)
+                stateTag.Text = "OFF"
+                stateTag.TextColor3 = C.sub
+            end
 
             for _, ind in ipairs(obj.indicators) do
-                ind.bg.BackgroundColor3 = v and C.ACCENT or C.off
-                ind.knob.Position = v and UDim2.fromOffset(15, 2) or UDim2.fromOffset(2, 2)
+                ind.bg.BackgroundColor3 = active and C.ACCENT or C.off
+                ind.knob.Position = active and UDim2.fromOffset(15, 2) or UDim2.fromOffset(2, 2)
             end
 
             if not silent and onChange then
-                onChange(v)
+                onChange(active)
             end
             if not isSyncingUI and AutoSaveConfig then
                 AutoSaveConfig()
+            end
+        end
+
+        function obj.RefreshTheme()
+            if obj.state then
+                switchBtn.BackgroundColor3 = C.ACCENT
+                switchStroke.Color = C.text
+                thumb.BackgroundColor3 = C.bg
+                stateTag.TextColor3 = C.bg
+            else
+                switchBtn.BackgroundColor3 = C.chip
+                switchStroke.Color = C.off
+                thumb.BackgroundColor3 = C.sub
+                stateTag.TextColor3 = C.sub
             end
         end
 
@@ -2097,13 +2107,15 @@ local function Main()
             obj.Set(not obj.state)
         end
 
-        pill.MouseButton1Click:Connect(obj.Toggle)
+        switchBtn.MouseButton1Click:Connect(obj.Toggle)
         if key then binds[key] = obj end
         table.insert(allToggles, obj)
         registerSearchable(row, getPageName(col), {title, desc})
 
         if defaultState then
             obj.Set(true, true)
+        else
+            obj.Set(false, true)
         end
 
         return obj
@@ -2593,9 +2605,9 @@ local function Main()
     buttonRow(miscRight, 5, "REJOIN SERVER", C.row, Actions.RejoinServer)
     buttonRow(miscRight, 6, "SERVER HOP (RANDOM)", C.row, Actions.ServerHopRandom)
     buttonRow(miscRight, 7, "SERVER HOP (LOW POP)", C.row, Actions.ServerHopLowPop)
-    buttonRow(miscRight, 8, "UNLOAD IDENTICAL", C.bad, Actions.Unload)
+    buttonRow(miscRight, 8, "UNLOAD KERR HUB", C.bad, Actions.Unload)
 
-    -- 9. SETTINGS TAB (DARK MOON THEME & APPEARANCE)
+    -- 9. SETTINGS TAB
     local settingsTab = newTab("Settings", 9)
     local settingsLeft = column(settingsTab, 0, 0.5, "CUSTOMIZE COLOURS")
     local settingsRight = column(settingsTab, 0.5, 0.5, "APPEARANCE")
@@ -2615,6 +2627,9 @@ local function Main()
         local b = tonumber(value:sub(5, 6), 16)
         return Color3.fromRGB(r, g, b)
     end
+
+    local toggleBtn
+    local toggleStroke
 
     local function applyThemeColor(key, newColor)
         local oldColor = C[key]
@@ -2637,9 +2652,20 @@ local function Main()
             end)
         end
 
+        for _, tObj in ipairs(allToggles) do
+            if tObj.RefreshTheme then
+                pcall(tObj.RefreshTheme)
+            end
+        end
+
         logo.BackgroundColor3 = C.ACCENT
         logoGradient.Color = ColorSequence.new(C.ACCENT, Color3.fromRGB(157, 116, 190))
-        toggleButton.BackgroundColor3 = C.ACCENT
+        if toggleBtn and toggleBtn.Parent then
+            toggleBtn.TextColor3 = C.ACCENT
+        end
+        if toggleStroke and toggleStroke.Parent then
+            toggleStroke.Color = C.ACCENT
+        end
         setStatus("UPDATED " .. key:upper() .. " COLOUR")
     end
 
@@ -2740,26 +2766,209 @@ local function Main()
         for k, v in pairs(theme) do applyThemeColor(k, v) end
     end)
 
+    local function applyBackgroundImage(source)
+        source = tostring(source or ""):match("^%s*(.-)%s*$")
+        if source == "" then
+            bgImage.Image = ""
+            bgImage.Visible = false
+            setStatus("BACKGROUND IMAGE CLEARED")
+            return
+        end
+
+        source = source:gsub("^Https://", "https://"):gsub("^Http://", "http://")
+        if source:find("github.com") and source:find("/blob/") then
+            source = source:gsub("github.com", "raw.githubusercontent.com"):gsub("/blob/", "/")
+        end
+
+        if source:match("^%d+$") then
+            bgImage.Image = "rbxassetid://" .. source
+            bgImage.Visible = true
+            setStatus("BACKGROUND IMAGE APPLIED")
+            return
+        elseif source:match("^rbxassetid://") then
+            bgImage.Image = source
+            bgImage.Visible = true
+            setStatus("BACKGROUND IMAGE APPLIED")
+            return
+        end
+
+        if source:match("^https?://") then
+            setStatus("LOADING GITHUB IMAGE...", C.ACCENT)
+            task.spawn(function()
+                local ok, err = pcall(function()
+                    if not (writefile and getcustomasset) then
+                        error("Executor missing writefile/getcustomasset")
+                    end
+                    local data = game:HttpGet(source)
+                    if not data or #data == 0 then
+                        error("Empty image response")
+                    end
+                    local ext = source:match("%.([a-zA-Z0-9]+)%??") or "jpg"
+                    ext = ext:lower()
+                    if ext ~= "png" and ext ~= "jpg" and ext ~= "jpeg" and ext ~= "webp" then
+                        ext = "jpg"
+                    end
+                    local fileName = "KerrHub_CustomBG." .. ext
+                    writefile(fileName, data)
+                    local assetId = getcustomasset(fileName)
+                    bgImage.Image = assetId
+                    bgImage.Visible = true
+                end)
+                if ok then
+                    setStatus("GITHUB BACKGROUND APPLIED")
+                else
+                    setStatus("FAILED TO LOAD IMAGE: " .. tostring(err), C.bad)
+                end
+            end)
+            return
+        end
+
+        setStatus("INVALID GITHUB URL OR ASSET ID", C.bad)
+    end
+
+    local function applyLogoImage(source)
+        source = tostring(source or ""):match("^%s*(.-)%s*$")
+        if source == "" then
+            logoImage.Image = ""
+            logoImage.Visible = false
+            logoLetter.Visible = true
+            logoLetterShadow.Visible = true
+            return
+        end
+
+        source = source:gsub("^Https://", "https://"):gsub("^Http://", "http://")
+        if source:find("github.com") and source:find("/blob/") then
+            source = source:gsub("github.com", "raw.githubusercontent.com"):gsub("/blob/", "/")
+        end
+
+        if source:match("^%d+$") then
+            logoImage.Image = "rbxassetid://" .. source
+            logoImage.Visible = true
+            logoLetter.Visible = false
+            logoLetterShadow.Visible = false
+            return
+        elseif source:match("^rbxassetid://") then
+            logoImage.Image = source
+            logoImage.Visible = true
+            logoLetter.Visible = false
+            logoLetterShadow.Visible = false
+            return
+        end
+
+        if source:match("^https?://") then
+            task.spawn(function()
+                local ok = pcall(function()
+                    if not (writefile and getcustomasset) then
+                        error("Executor missing writefile/getcustomasset")
+                    end
+                    local data = game:HttpGet(source)
+                    if not data or #data == 0 then
+                        error("Empty logo response")
+                    end
+                    local ext = source:match("%.([a-zA-Z0-9]+)%??") or "jpg"
+                    ext = ext:lower()
+                    if ext ~= "png" and ext ~= "jpg" and ext ~= "jpeg" and ext ~= "webp" then
+                        ext = "jpg"
+                    end
+                    local fileName = "KerrHub_CustomLogo." .. ext
+                    writefile(fileName, data)
+                    local assetId = getcustomasset(fileName)
+                    logoImage.Image = assetId
+                    logoImage.Visible = true
+                    logoLetter.Visible = false
+                    logoLetterShadow.Visible = false
+                end)
+                if not ok then
+                    logoImage.Visible = false
+                    logoLetter.Visible = true
+                    logoLetterShadow.Visible = true
+                end
+            end)
+        end
+    end
+
+    local toggleLogoImage
+    local function applyToggleLogoImage(source)
+        if not toggleLogoImage then return end
+        source = tostring(source or ""):match("^%s*(.-)%s*$")
+        if source == "" then
+            toggleLogoImage.Image = ""
+            toggleLogoImage.Visible = false
+            return
+        end
+
+        source = source:gsub("^Https://", "https://"):gsub("^Http://", "http://")
+        if source:find("github.com") and source:find("/blob/") then
+            source = source:gsub("github.com", "raw.githubusercontent.com"):gsub("/blob/", "/")
+        end
+
+        if source:match("^%d+$") then
+            toggleLogoImage.Image = "rbxassetid://" .. source
+            toggleLogoImage.Visible = true
+            return
+        elseif source:match("^rbxassetid://") then
+            toggleLogoImage.Image = source
+            toggleLogoImage.Visible = true
+            return
+        end
+
+        if source:match("^https?://") then
+            task.spawn(function()
+                local ok = pcall(function()
+                    if not (writefile and getcustomasset) then
+                        error("Executor missing writefile/getcustomasset")
+                    end
+                    local data = game:HttpGet(source)
+                    if not data or #data == 0 then
+                        error("Empty toggle logo response")
+                    end
+                    local ext = source:match("%.([a-zA-Z0-9]+)%??") or "jpg"
+                    ext = ext:lower()
+                    if ext ~= "png" and ext ~= "jpg" and ext ~= "jpeg" and ext ~= "webp" then
+                        ext = "jpg"
+                    end
+                    local fileName = "KerrHub_CustomToggleLogo." .. ext
+                    writefile(fileName, data)
+                    local assetId = getcustomasset(fileName)
+                    toggleLogoImage.Image = assetId
+                    toggleLogoImage.Visible = true
+                end)
+                if not ok then
+                    toggleLogoImage.Visible = false
+                end
+            end)
+        end
+    end
+
+    sliderRow(settingsRight, 1, "Background Image Opacity", 10, 100, 65, "%", function(v)
+        bgImage.ImageTransparency = 1 - (v / 100)
+    end)
+
     local transparency = 0
-    sliderRow(settingsRight, 1, "Window Transparency", 0, 50, 0, "%", function(v)
+    sliderRow(settingsRight, 2, "Window Transparency", 0, 50, 0, "%", function(v)
         transparency = v / 100
         window.BackgroundTransparency = transparency
     end)
 
-    sliderRow(settingsRight, 2, "UI Scale", 50, 125, 100, "%", function(v)
+    sliderRow(settingsRight, 3, "UI Scale", 50, 125, 100, "%", function(v)
         baseScale = v / 100
         scale.Scale = baseScale
     end)
 
-    buttonRow(settingsRight, 3, "RESET APPEARANCE", C.row, function()
+    buttonRow(settingsRight, 4, "RESET APPEARANCE", C.row, function()
         window.BackgroundTransparency = 0
         transparency = 0
         baseScale = 1
         scale.Scale = baseScale
+        applyBackgroundImage(DEFAULT_BG_IMAGE)
+        applyLogoImage(DEFAULT_LOGO_IMAGE)
+        applyToggleLogoImage(DEFAULT_TOGGLE_LOGO_IMAGE)
+        bgImage.ImageTransparency = 0.35
         setStatus("APPEARANCE RESET")
     end)
 
-    buttonRow(settingsRight, 4, "UNLOAD SCRIPT", C.ACCENT, Actions.Unload)
+    buttonRow(settingsRight, 5, "COPY DISCORD INVITE", C.row, Actions.CopyDiscordInvite)
+    buttonRow(settingsRight, 6, "UNLOAD SCRIPT", C.ACCENT, Actions.Unload)
 
     -- SYNC UI WITH CONFIG
     SyncUIWithConfig = function()
@@ -2786,21 +2995,31 @@ local function Main()
     local animToken = 0
 
     local function setOpen(v)
-        if isOpen == v then return end
-        isOpen = v
+        isOpen = v and true or false
         animToken = animToken + 1
         local token = animToken
 
-        if v then
+        if toggleBtn and toggleBtn.Parent then
+            toggleBtn.TextColor3 = isOpen and C.ACCENT or C.sub
+        end
+        if toggleStroke and toggleStroke.Parent then
+            toggleStroke.Color = isOpen and C.ACCENT or C.stroke
+        end
+
+        if isOpen then
             window.Visible = true
             scale.Scale = baseScale * 0.92
-            TweenService:Create(scale, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-                Scale = baseScale
-            }):Play()
+            TweenService:Create(
+                scale,
+                TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+                {Scale = baseScale}
+            ):Play()
         else
             tween(scale, 0.15, {Scale = baseScale * 0.92})
             task.delay(0.15, function()
-                if animToken == token then window.Visible = false end
+                if animToken == token and not isOpen then
+                    window.Visible = false
+                end
             end)
         end
     end
@@ -2815,18 +3034,83 @@ local function Main()
         })
     end
 
+    -- BIG FLOATING TOGGLE BUTTON (64x64 + CUSTOM LOGO + DRAGGABLE + CLICK TO OPEN/CLOSE)
+    toggleBtn = make("TextButton", {
+        Name = "KerrHubToggle",
+        Size = UDim2.fromOffset(64, 64),
+        Position = UDim2.new(0, 18, 0.5, -32),
+        BackgroundColor3 = C.row,
+        Text = "KH",
+        Font = Enum.Font.GothamBlack,
+        TextSize = 18,
+        TextColor3 = C.ACCENT,
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+        ClipsDescendants = true,
+        ZIndex = 50
+    }, gui)
+    corner(toggleBtn, 16)
+    toggleStroke = make("UIStroke", {Color = C.ACCENT, Thickness = 1.5}, toggleBtn)
+
+    toggleLogoImage = make("ImageLabel", {
+        Name = "CustomToggleLogo",
+        Size = UDim2.fromScale(1, 1),
+        Position = UDim2.fromScale(0, 0),
+        BackgroundTransparency = 1,
+        Image = "",
+        ScaleType = Enum.ScaleType.Crop,
+        ZIndex = 51,
+        Visible = false
+    }, toggleBtn)
+    corner(toggleLogoImage, 16)
+
+    local toggleDragging = false
+    local toggleMoved = false
+    local toggleDragStart, toggleStartPos
+
+    toggleBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            toggleDragging = true
+            toggleMoved = false
+            toggleDragStart = input.Position
+            toggleStartPos = toggleBtn.Position
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if toggleDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - toggleDragStart
+            if delta.Magnitude > 8 then
+                toggleMoved = true
+            end
+            toggleBtn.Position = UDim2.new(
+                toggleStartPos.X.Scale,
+                toggleStartPos.X.Offset + delta.X,
+                toggleStartPos.Y.Scale,
+                toggleStartPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            toggleDragging = false
+        end
+    end)
+
+    toggleBtn.MouseButton1Click:Connect(function()
+        if not toggleMoved then
+            setOpen(not isOpen)
+        end
+        toggleMoved = false
+    end)
+
     minBtn.MouseButton1Click:Connect(function()
         setMinimized(not minimized)
     end)
 
     closeBtn.MouseButton1Click:Connect(function()
         setOpen(false)
-    end)
-
-    toggleButton.MouseButton1Click:Connect(function()
-        if not toggleMoved then
-            setOpen(not isOpen)
-        end
     end)
 
     searchBox:GetPropertyChangedSignal("Text"):Connect(applySearchFilter)
@@ -2844,7 +3128,7 @@ local function Main()
             Config.AutoKill = false
             Config.AutoSilentKnife = false
             SyncUIWithConfig()
-            SendNotification("Identical", "EMERGENCY STOP: Features halted.", 2)
+            SendNotification("Kerr Hub", "EMERGENCY STOP: Features halted.", 2)
             return
         elseif input.KeyCode == Enum.KeyCode.Space and Config.InfiniteJump then
             local hum = getHumanoid(LocalPlayer.Character)
@@ -2854,10 +3138,13 @@ local function Main()
         if obj then obj.Toggle() end
     end))
 
+    applyBackgroundImage(DEFAULT_BG_IMAGE)
+    applyLogoImage(DEFAULT_LOGO_IMAGE)
+    applyToggleLogoImage(DEFAULT_TOGGLE_LOGO_IMAGE)
     showPage("Home")
-    setStatus("READY | RIGHT SHIFT: MENU")
-    notify("DARK MOON V 1.2 Loaded!")
-    print("DARK MOON V 1.2 LOADED | BY BIYXZND")
+    setStatus("READY | RIGHT SHIFT / KH TOGGLE")
+    notify("Kerr Hub V 1.2 Loaded!")
+    print("KERR HUB V 1.2 LOADED | BY BIYXZND")
     print("DISCORD: " .. DISCORD_INVITE)
     print("RIGHT SHIFT = MENU")
 
@@ -3111,7 +3398,7 @@ local function Main()
 
         if not auraRingPart or not auraRingPart.Parent then
             auraRingPart = Instance.new("Part")
-            auraRingPart.Name = "Identical_AuraRing"
+            auraRingPart.Name = "KerrHub_AuraRing"
             auraRingPart.Size = Vector3.new(diameter, 0.01, diameter)
             auraRingPart.Anchored = true
             auraRingPart.CanCollide = false
@@ -3513,7 +3800,7 @@ local function Main()
             if Config.BagFullStop and getCurrentCoinCount() >= Config.CoinBagCap then
                 Config.CoinFarm = false
                 if ctrls.CoinFarm then ctrls.CoinFarm.Set(false, true) end
-                SendNotification("Identical", "Coin bag limit reached! Farming stopped.", 3)
+                SendNotification("Kerr Hub", "Coin bag limit reached! Farming stopped.", 3)
             else
                 local coins = getAllActiveCoins()
                 local bestCoin = nil
@@ -3636,7 +3923,7 @@ local function Main()
         end
     end))
 
-    getgenv().IdenticalMM2Unload = function()
+    getgenv().KerrHubUnload = function()
         for _, conn in ipairs(activeConnections) do
             pcall(function() conn:Disconnect() end)
         end
@@ -3663,23 +3950,23 @@ local function Main()
             end
         end
         originalHitboxSizes = {}
-        if toggleButton and toggleButton.Parent then
-            pcall(function() toggleButton:Destroy() end)
+        if toggleBtn and toggleBtn.Parent then
+            pcall(function() toggleBtn:Destroy() end)
         end
         if gui and gui.Parent then
             pcall(function() gui:Destroy() end)
         end
-        getgenv().IdenticalMM2Unload = nil
+        getgenv().KerrHubUnload = nil
     end
 end
 
 local ok, err = pcall(Main)
 if not ok then
-    warn("[DARK MOON V 1.2] Failed to load: " .. tostring(err))
+    warn("[Kerr Hub V 1.2] Failed to load: " .. tostring(err))
     pcall(function()
         local p = game:GetService("Players").LocalPlayer
         local errGui = Instance.new("ScreenGui")
-        errGui.Name = "DarkMoonError"
+        errGui.Name = "KerrHubError"
         errGui.ResetOnSpawn = false
         errGui.Parent = p:WaitForChild("PlayerGui")
 
@@ -3692,7 +3979,7 @@ if not ok then
         box.TextWrapped = true
         box.TextSize = 14
         box.Font = Enum.Font.Gotham
-        box.Text = "DARK MOON V 1.2 failed to load:\n\n" .. tostring(err) .. "\n\nClick to close"
+        box.Text = "Kerr Hub V 1.2 failed to load:\n\n" .. tostring(err) .. "\n\nClick to close"
         box.Parent = errGui
         box.MouseButton1Click:Connect(function()
             errGui:Destroy()
