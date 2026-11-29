@@ -24,7 +24,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TextChatService = game:GetService("TextChatService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local SoundService = game:GetService("SoundService")
-local Stats = game:GetService("Stats")
+local CollectionService = game:GetService("CollectionService")
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
@@ -44,10 +44,10 @@ local Config = {
     AutoShoot = false,
     SilentAim = false,
     AimPrediction = true,
-    PingComp = true,
     SingleShot = false,
     FOVRadius = 160,
     ShowFOV = false,
+    AutoEquipGun = true,
     GrabGunAuto = false,
     GunGrabDist = 300,
 
@@ -56,7 +56,7 @@ local Config = {
     KillMode = "Legit",
     KnifeSilentAim = true,
     AutoSilentKnife = false,
-    AuraRange = 60,
+    AuraRange = 18,
     ShowAuraRing = false,
     AutoEquipKnife = true,
     ProximityKnife = true,
@@ -80,12 +80,12 @@ local Config = {
     CoinESP = true,
 
     CoinFarm = false,
-    FarmSpeed = 28,
+    FarmSpeed = 42,
     FarmMethod = "Glide",
     SafeCoinFarm = true,
     SafeFarmRadius = 35,
     BagFullStop = true,
-    QuickFarm = false,
+    QuickFarm = true,
     CoinBagCap = 40,
 
     FlingPower = 130,
@@ -242,7 +242,6 @@ local function fireTouch(part1, part2)
         local ft = firetouchinterest
         pcall(ft, part1, part2, true)
         pcall(ft, part1, part2, 0)
-        task.wait()
         pcall(ft, part1, part2, false)
         pcall(ft, part1, part2, 1)
     end
@@ -458,40 +457,7 @@ local function getKnifeOriginPart(knife, root)
     return root
 end
 
-local function getPingMs()
-    local ping = 0
-    pcall(function()
-        local net = Stats and Stats:FindFirstChild("Network")
-        local serverStats = net and net:FindFirstChild("ServerStatsItem")
-        local dataPing = serverStats and serverStats:FindFirstChild("Data Ping")
-        if dataPing and dataPing.GetValue then
-            ping = math.floor(dataPing:GetValue() + 0.5)
-        end
-    end)
-    if ping <= 0 then
-        pcall(function()
-            ping = math.floor((LocalPlayer:GetNetworkPing() * 1000) + 0.5)
-        end)
-    end
-    return math.clamp(ping, 0, 9999)
-end
-
-local function getPartVelocity(part)
-    if not part or not part:IsA("BasePart") then
-        return Vector3.zero
-    end
-    local ok, vel = pcall(function() return part.AssemblyLinearVelocity end)
-    if ok and typeof(vel) == "Vector3" and vel.Magnitude > 0.05 then
-        return vel
-    end
-    local ok2, vel2 = pcall(function() return part.Velocity end)
-    if ok2 and typeof(vel2) == "Vector3" then
-        return vel2
-    end
-    return Vector3.zero
-end
-
-local function computeAimPos(targetCharOrRoot, originPos)
+local function computeAimPos(targetCharOrRoot)
     if not targetCharOrRoot then return nil end
     local tRoot = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot or getRootPart(targetCharOrRoot)
     local tChar = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot.Parent or targetCharOrRoot
@@ -499,28 +465,7 @@ local function computeAimPos(targetCharOrRoot, originPos)
 
     local head = tChar and tChar:FindFirstChild("Head")
     local aimPart = (head and head:IsA("BasePart")) and head or tRoot
-    local pos = aimPart.Position
-
-    if Config.AimPrediction then
-        local vel = getPartVelocity(tRoot)
-        if vel.Magnitude < 0.1 and aimPart ~= tRoot then
-            vel = getPartVelocity(aimPart)
-        end
-        local flightTime = 0.08
-        if originPos and typeof(originPos) == "Vector3" then
-            local dist = (pos - originPos).Magnitude
-            flightTime = math.clamp(dist / 160, 0.03, 0.35)
-        end
-        local pingCompSec = Config.PingComp and math.clamp(getPingMs() / 1000, 0.015, 0.45) or 0
-        local totalLead = flightTime + pingCompSec
-        pos = pos + (vel * totalLead)
-    elseif Config.PingComp then
-        local vel = getPartVelocity(tRoot)
-        local pingCompSec = math.clamp(getPingMs() / 1000, 0.015, 0.45)
-        pos = pos + (vel * pingCompSec)
-    end
-
-    return pos
+    return aimPart.Position
 end
 
 local function fireKnifeThrowRemote(remote, originCF, targetPos)
@@ -566,7 +511,7 @@ local function executeKnifeStrikeOnTarget(knife, root, targetRoot)
     if throwRemote then
         local originPart = getKnifeOriginPart(knife, root)
         local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
-        local aimPos = computeAimPos(targetRoot, originCF.Position) or targetRoot.Position
+        local aimPos = computeAimPos(targetRoot) or targetRoot.Position
         if fireKnifeThrowRemote(throwRemote, originCF, aimPos) then
             fired = true
         end
@@ -645,6 +590,17 @@ local function getGunTool(char)
         end
     end
     return nil, nil
+end
+
+local function ensureGunEquipped(char, hum)
+    if not char or not hum or hum.Health <= 0 then return nil end
+    local gun, gunParent = getGunTool(char)
+    if not gun then return nil end
+    local bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+    if gunParent == bp and gun.Parent == bp then
+        pcall(function() hum:EquipTool(gun) end)
+    end
+    return gun
 end
 
 local function getGunShootRemote(gun)
@@ -783,7 +739,6 @@ end
 local function getAllActiveCoins()
     local coins = {}
     local seen = {}
-    local CollectionService = game:GetService("CollectionService")
 
     for _, tag in ipairs({"CoinVisual", "Coin"}) do
         for _, v in ipairs(CollectionService:GetTagged(tag)) do
@@ -819,6 +774,24 @@ local function getAllActiveCoins()
     end
 
     return coins
+end
+
+local function collectCoinFast(char, root, coin)
+    if not char or not root or not coin then return end
+    fireTouch(root, coin)
+    local rHand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
+    if rHand then
+        fireTouch(rHand, coin)
+    end
+    local lHand = char:FindFirstChild("LeftHand") or char:FindFirstChild("Left Arm")
+    if lHand then
+        fireTouch(lHand, coin)
+    end
+    local prompt = coin:FindFirstChildOfClass("ProximityPrompt")
+        or (coin.Parent and coin.Parent:FindFirstChildOfClass("ProximityPrompt"))
+    if prompt and fireproximityprompt then
+        pcall(fireproximityprompt, prompt)
+    end
 end
 
 local function getCurrentCoinCount()
@@ -1054,6 +1027,7 @@ end
 
 function Actions.ShootMurderer()
     local char = LocalPlayer.Character
+    local hum = getHumanoid(char)
     local root = getRootPart(char)
     local gun = getGunTool(char)
 
@@ -1068,8 +1042,12 @@ function Actions.ShootMurderer()
         return
     end
 
-    local originCF = getGunOriginCFrame(gun, root)
-    local aimPos = computeAimPos(target.Character, originCF.Position)
+    if Config.AutoEquipGun and hum then
+        gun = ensureGunEquipped(char, hum) or gun
+        task.wait(0.05)
+    end
+
+    local aimPos = computeAimPos(target.Character)
     if aimPos and fireGunAtPosition(gun, root, aimPos) then
         SendNotification("Sheriff", "Shot fired at " .. target.Name .. " [" .. getPlayerRole(target) .. "]!", 2)
     else
@@ -1284,7 +1262,7 @@ function Actions.TeleportLocation2()
     end
 end
 
--- INSTANT FLING ENGINE (Zero-Delay High-Impulse Strike + Clean Recovery)
+-- INSTANT FLING ENGINE
 local function cleanupFlingMovers(root)
     if not root then return end
     for _, obj in ipairs(root:GetChildren()) do
@@ -1437,7 +1415,7 @@ local function flingCharacter(targetPlayerOrChar)
             if bV.Parent ~= root then bV.Parent = root end
             refreshFlingOwnership()
 
-            local tVel = getPartVelocity(tRoot)
+            local tVel = tRoot.AssemblyLinearVelocity or Vector3.zero
             local predictedPos = tRoot.Position + (tVel * 0.12)
             local angle = stepIdx * 1.45
             local snapOffset = Vector3.new(
@@ -1642,6 +1620,7 @@ function Actions.Unload()
     end
 end
 
+-- SILENT AIM TARGET FINDER & NAMECALL HOOK
 local function getClosestKnifeTarget(maxRange)
     local char = LocalPlayer.Character
     local root = getRootPart(char)
@@ -1695,53 +1674,43 @@ if hookmetamethod and getnamecallmethod then
 
         if silentAimHookActive and not checkcaller() and (method == "FireServer" or method == "InvokeServer") then
             local remoteName = tostring(self.Name)
-            local lremote = string.lower(remoteName)
-            local isKnifeThrowRemote = (remoteName == "KnifeThrown") or string.find(lremote, "throw", 1, true)
-            local isGunShootRemote = (remoteName == "Shoot") or string.find(lremote, "shoot", 1, true)
-
-            if isKnifeThrowRemote and (Config.KnifeSilentAim or Config.AutoSilentKnife or Config.SilentAim) then
+            if (remoteName == "KnifeThrown" or string.find(string.lower(remoteName), "throw", 1, true)) and (Config.KnifeSilentAim or Config.AutoSilentKnife) then
                 local args = {...}
                 local target = getClosestKnifeTarget()
                 if target and target.Character then
-                    local originVec = (typeof(args[1]) == "CFrame" and args[1].Position)
-                        or (typeof(args[1]) == "Vector3" and args[1])
-                        or (Camera and Camera.CFrame.Position)
-                    local targetPos = computeAimPos(target.Character, originVec)
-                    if targetPos then
+                    local tRoot = getRootPart(target.Character)
+                    if tRoot then
                         if typeof(args[2]) == "CFrame" then
-                            args[2] = CFrame.new(targetPos)
+                            args[2] = CFrame.new(tRoot.Position)
                         elseif typeof(args[2]) == "Vector3" then
-                            args[2] = targetPos
+                            args[2] = tRoot.Position
                         elseif typeof(args[1]) == "CFrame" then
-                            args[1] = CFrame.new(targetPos)
+                            args[1] = CFrame.new(tRoot.Position)
                         elseif typeof(args[1]) == "Vector3" then
-                            args[1] = targetPos
+                            args[1] = tRoot.Position
                         else
-                            args[2] = CFrame.new(targetPos)
+                            args[2] = CFrame.new(tRoot.Position)
                         end
                         if setnamecallmethod then setnamecallmethod(method) end
                         return oldNamecall(self, unpack(args))
                     end
                 end
-            elseif isGunShootRemote and Config.SilentAim then
+            elseif (remoteName == "Shoot" or string.find(string.lower(remoteName), "shoot", 1, true)) and Config.SilentAim then
                 local args = {...}
                 local target = getClosestGunTarget(true)
                 if target and target.Character then
-                    local originVec = (typeof(args[1]) == "CFrame" and args[1].Position)
-                        or (typeof(args[1]) == "Vector3" and args[1])
-                        or (Camera and Camera.CFrame.Position)
-                    local targetPos = computeAimPos(target.Character, originVec)
-                    if targetPos then
+                    local tRoot = getRootPart(target.Character)
+                    if tRoot then
                         if typeof(args[2]) == "CFrame" then
-                            args[2] = CFrame.new(targetPos)
+                            args[2] = CFrame.new(tRoot.Position)
                         elseif typeof(args[2]) == "Vector3" then
-                            args[2] = targetPos
+                            args[2] = tRoot.Position
                         elseif typeof(args[1]) == "CFrame" then
-                            args[1] = CFrame.new(targetPos)
+                            args[1] = CFrame.new(tRoot.Position)
                         elseif typeof(args[1]) == "Vector3" then
-                            args[1] = targetPos
+                            args[1] = tRoot.Position
                         else
-                            args[2] = CFrame.new(targetPos)
+                            args[2] = CFrame.new(tRoot.Position)
                         end
                         if setnamecallmethod then setnamecallmethod(method) end
                         return oldNamecall(self, unpack(args))
@@ -2069,16 +2038,16 @@ local function Main()
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     }, parent)
 
-    -- TELEMETRY PILL ("Kerr hub" BIG BOLD WHITE TEXT | FPS | MS)
+    -- SMALL COMPACT TELEMETRY PILL (BIG BOLD WHITE "Kerr hub" | FPS)
     local pillGreen = Color3.fromRGB(74, 222, 128)
     local pillMuted = Color3.fromRGB(148, 163, 184)
-    local pillWhiteColor = Color3.fromRGB(255, 255, 255)
-    local pillTextStrokeColor = Color3.fromRGB(15, 17, 25)
+    local pillWhiteText = Color3.fromRGB(255, 255, 255)
+    local pillTextShadow = Color3.fromRGB(10, 10, 16)
 
     local telemetryPill = make("Frame", {
         Name = "KerrHubTelemetryPill",
-        Size = UDim2.fromOffset(348, 46),
-        Position = UDim2.new(0.5, 0, 0, 14),
+        Size = UDim2.fromOffset(204, 34),
+        Position = UDim2.new(0.5, 0, 0, 12),
         AnchorPoint = Vector2.new(0.5, 0),
         BackgroundColor3 = Color3.fromRGB(9, 11, 17),
         BackgroundTransparency = 0.1,
@@ -2086,44 +2055,59 @@ local function Main()
         ZIndex = 45,
         Visible = Config.ShowTelemetryPill
     }, gui)
-    corner(telemetryPill, 15)
+    corner(telemetryPill, 11)
 
     local pillGoalBorder = make("UIStroke", {
-        Color = Color3.fromRGB(62, 68, 86),
+        Color = Color3.fromRGB(95, 16, 26),
         Transparency = 0.1,
-        Thickness = 1.8
+        Thickness = 1.5
     }, telemetryPill)
 
     make("UIGradient", {
         Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 26, 36)),
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(32, 14, 20)),
             ColorSequenceKeypoint.new(0.5, Color3.fromRGB(12, 14, 22)),
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 22, 32))
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 10, 14))
         }),
         Rotation = 90
     }, telemetryPill)
 
     local pillAccentDot = make("Frame", {
         Name = "PillAccentDot",
-        Size = UDim2.fromOffset(8, 8),
-        Position = UDim2.fromOffset(14, 19),
-        BackgroundColor3 = pillWhiteColor,
+        Size = UDim2.fromOffset(6, 6),
+        Position = UDim2.fromOffset(10, 14),
+        BackgroundColor3 = pillWhiteText,
         BorderSizePixel = 0,
         ZIndex = 46
     }, telemetryPill)
-    corner(pillAccentDot, 4)
+    corner(pillAccentDot, 3)
 
-    local pillBrandLabel = make("TextLabel", {
-        Name = "PillBrandLabel",
-        Size = UDim2.fromOffset(112, 26),
-        Position = UDim2.fromOffset(28, 10),
+    local pillBrandShadow = make("TextLabel", {
+        Name = "PillBrandShadow",
+        Size = UDim2.fromOffset(92, 22),
+        Position = UDim2.fromOffset(22, 8),
         BackgroundTransparency = 1,
         Text = "Kerr hub",
         Font = Enum.Font.GothamBlack,
-        TextSize = 17,
-        TextColor3 = pillWhiteColor,
-        TextStrokeColor3 = pillTextStrokeColor,
-        TextStrokeTransparency = 0.2,
+        TextSize = 15,
+        TextColor3 = pillTextShadow,
+        TextTransparency = 0.25,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        ZIndex = 45
+    }, telemetryPill)
+
+    local pillBrandLabel = make("TextLabel", {
+        Name = "PillBrandLabel",
+        Size = UDim2.fromOffset(92, 22),
+        Position = UDim2.fromOffset(21, 6),
+        BackgroundTransparency = 1,
+        Text = "Kerr hub",
+        Font = Enum.Font.GothamBlack,
+        TextSize = 15,
+        TextColor3 = pillWhiteText,
+        TextStrokeColor3 = pillTextShadow,
+        TextStrokeTransparency = 0.35,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         ZIndex = 46
@@ -2131,21 +2115,21 @@ local function Main()
 
     local pillDivider = make("Frame", {
         Name = "PillDivider",
-        Size = UDim2.fromOffset(1, 20),
-        Position = UDim2.fromOffset(144, 13),
-        BackgroundColor3 = Color3.fromRGB(56, 62, 82),
+        Size = UDim2.fromOffset(1, 16),
+        Position = UDim2.fromOffset(116, 9),
+        BackgroundColor3 = Color3.fromRGB(72, 24, 34),
         BorderSizePixel = 0,
         ZIndex = 46
     }, telemetryPill)
 
     local pillFpsVal = make("TextLabel", {
         Name = "PillFpsVal",
-        Size = UDim2.fromOffset(32, 24),
-        Position = UDim2.fromOffset(153, 11),
+        Size = UDim2.fromOffset(32, 20),
+        Position = UDim2.fromOffset(123, 7),
         BackgroundTransparency = 1,
         Text = "60",
         Font = Enum.Font.GothamBold,
-        TextSize = 14,
+        TextSize = 12,
         TextColor3 = pillGreen,
         TextXAlignment = Enum.TextXAlignment.Right,
         ZIndex = 46
@@ -2153,38 +2137,12 @@ local function Main()
 
     local pillFpsUnit = make("TextLabel", {
         Name = "PillFpsUnit",
-        Size = UDim2.fromOffset(34, 24),
-        Position = UDim2.fromOffset(188, 11),
+        Size = UDim2.fromOffset(36, 20),
+        Position = UDim2.fromOffset(158, 7),
         BackgroundTransparency = 1,
         Text = "FPS",
         Font = Enum.Font.GothamBold,
-        TextSize = 12,
-        TextColor3 = pillMuted,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        ZIndex = 46
-    }, telemetryPill)
-
-    local pillPingVal = make("TextLabel", {
-        Name = "PillPingVal",
-        Size = UDim2.fromOffset(42, 24),
-        Position = UDim2.fromOffset(230, 11),
-        BackgroundTransparency = 1,
-        Text = "83",
-        Font = Enum.Font.GothamBold,
-        TextSize = 14,
-        TextColor3 = pillGreen,
-        TextXAlignment = Enum.TextXAlignment.Right,
-        ZIndex = 46
-    }, telemetryPill)
-
-    local pillPingUnit = make("TextLabel", {
-        Name = "PillPingUnit",
-        Size = UDim2.fromOffset(32, 24),
-        Position = UDim2.fromOffset(275, 11),
-        BackgroundTransparency = 1,
-        Text = "MS",
-        Font = Enum.Font.GothamBold,
-        TextSize = 12,
+        TextSize = 10,
         TextColor3 = pillMuted,
         TextXAlignment = Enum.TextXAlignment.Left,
         ZIndex = 46
@@ -2744,7 +2702,7 @@ local function Main()
 
     local binds, allToggles = {}, {}
 
-    -- UNIQUE AESTHETIC ON/OFF TOGGLE BUTTON WITH SOFT CLICK ("suk")
+    -- AESTHETIC ON/OFF TOGGLE BUTTON WITH SOFT CLICK ("suk")
     local function toggleRow(col, order, title, desc, key, onChange, defaultState)
         local row = make("Frame", {
             Size = UDim2.new(1, 0, 0, desc and 50 or 40),
@@ -3239,7 +3197,7 @@ local function Main()
     murdererRow = infoRow(homeLeft, 3, "Murderer", "Undetected", C.bad)
     sheriffRow = infoRow(homeLeft, 4, "Sheriff", "Undetected", Color3.fromRGB(96, 165, 250))
 
-    ctrls.ShowTelemetryPill = toggleRow(homeLeft, 5, "FPS / PING Pill", "Draggable glass telemetry pill on screen", nil, function(v)
+    ctrls.ShowTelemetryPill = toggleRow(homeLeft, 5, "Kerr Hub Pill", "Compact draggable pill on screen", nil, function(v)
         Config.ShowTelemetryPill = v
         telemetryPill.Visible = v
     end, Config.ShowTelemetryPill)
@@ -3266,10 +3224,10 @@ local function Main()
     local combatRight = column(combatTab, 0.5, 0.5, "MURDERER, KNIFE & HITBOX")
 
     ctrls.AutoShoot = toggleRow(combatLeft, 1, "Auto Shoot Murderer", "Auto-fires revolver with silent aim", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
-    ctrls.SilentAim = toggleRow(combatLeft, 2, "Sheriff Silent Aim", "Snaps gun shots to predicted target head", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
-    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Leads moving targets using velocity", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
-    ctrls.PingComp = toggleRow(combatLeft, 4, "Ping Compensation", "Scales lead distance by live ping", nil, function(v) Config.PingComp = v end, Config.PingComp)
-    ctrls.SingleShot = toggleRow(combatLeft, 5, "Single Shot Lock", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
+    ctrls.SilentAim = toggleRow(combatLeft, 2, "Sheriff Silent Aim", "Snaps gun shots to target root", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
+    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Toggles aim prediction option", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
+    ctrls.SingleShot = toggleRow(combatLeft, 4, "Single Shot Lock", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
+    ctrls.AutoEquipGun = toggleRow(combatLeft, 5, "Auto Equip Gun", "Pulls out revolver when needed", nil, function(v) Config.AutoEquipGun = v end, Config.AutoEquipGun)
     ctrls.GrabGunAuto = toggleRow(combatLeft, 6, "Full Gun Grabber", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
     ctrls.ShowFOV = toggleRow(combatLeft, 7, "Show FOV Circle", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
     ctrls.FOVRadius = sliderRow(combatLeft, 8, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
@@ -3286,7 +3244,7 @@ local function Main()
     ctrls.KillMode = dropdownRow(combatRight, 4, "Kill Mode", {"Legit", "Blatant", "Throw"}, Config.KillMode, function(v) Config.KillMode = v end)
     ctrls.KnifeSilentAim = toggleRow(combatRight, 5, "Knife Silent Aim", "Redirects thrown knives to target", nil, function(v) Config.KnifeSilentAim = v end, Config.KnifeSilentAim)
     ctrls.AutoSilentKnife = toggleRow(combatRight, 6, "Auto Silent Knife Throw", "Automatically throws knife silently at target", nil, function(v) Config.AutoSilentKnife = v end, Config.AutoSilentKnife)
-    ctrls.AuraRange = sliderRow(combatRight, 7, "Aura Range", 5, 600, Config.AuraRange, " studs", function(v) Config.AuraRange = v end)
+    ctrls.AuraRange = sliderRow(combatRight, 7, "Aura Range", 5, 45, Config.AuraRange, " studs", function(v) Config.AuraRange = v end)
     ctrls.ShowAuraRing = toggleRow(combatRight, 8, "Show Aura Ring", "Draws aura ring under character", nil, function(v) Config.ShowAuraRing = v end, Config.ShowAuraRing)
     ctrls.AutoEquipKnife = toggleRow(combatRight, 9, "Auto Equip Knife", "Equips knife automatically", nil, function(v) Config.AutoEquipKnife = v end, Config.AutoEquipKnife)
     ctrls.ProximityKnife = toggleRow(combatRight, 10, "Proximity Knife", "Draws blade when enemy nears", nil, function(v) Config.ProximityKnife = v end, Config.ProximityKnife)
@@ -3355,15 +3313,15 @@ local function Main()
 
     -- 4. FARM TAB
     local farmTab = newTab("Farm", 4)
-    local farmLeft = column(farmTab, 0, 0.5, "COIN FARMING")
+    local farmLeft = column(farmTab, 0, 0.5, "FAST COIN FARMING")
     local farmRight = column(farmTab, 0.5, 0.5, "SAFETY & BAG LIMITS")
 
-    ctrls.CoinFarm = toggleRow(farmLeft, 1, "Auto Farm Coins", "Collects active coins on map", nil, function(v) Config.CoinFarm = v end, Config.CoinFarm)
+    ctrls.CoinFarm = toggleRow(farmLeft, 1, "Auto Farm Coins", "Fast sweep collects active coins on map", nil, function(v) Config.CoinFarm = v end, Config.CoinFarm)
     ctrls.FarmMethod = dropdownRow(farmLeft, 2, "Movement Method", {"Glide", "Tween", "Walk"}, Config.FarmMethod, function(v) Config.FarmMethod = v end)
-    ctrls.FarmSpeed = sliderRow(farmLeft, 3, "Farm Speed", 16, 60, Config.FarmSpeed, " studs/s", function(v) Config.FarmSpeed = v end)
-    ctrls.QuickFarm = toggleRow(farmLeft, 4, "Quick Mode", "High velocity rapid coin sweep", nil, function(v) Config.QuickFarm = v end, Config.QuickFarm)
+    ctrls.FarmSpeed = sliderRow(farmLeft, 3, "Farm Speed", 16, 65, Config.FarmSpeed, " studs/s", function(v) Config.FarmSpeed = v end)
+    ctrls.QuickFarm = toggleRow(farmLeft, 4, "Turbo Mode", "High speed rapid coin sweep & instant grab", nil, function(v) Config.QuickFarm = v end, Config.QuickFarm)
 
-    ctrls.SafeCoinFarm = toggleRow(farmRight, 1, "Safe Farming", "Avoids coins near Murderer", nil, function(v) Config.SafeCoinFarm = v end, Config.SafeCoinFarm)
+    ctrls.SafeCoinFarm = toggleRow(farmRight, 1, "Safe Farming", "Skips coins too close to Murderer", nil, function(v) Config.SafeCoinFarm = v end, Config.SafeCoinFarm)
     ctrls.SafeFarmRadius = sliderRow(farmRight, 2, "Safe Farm Buffer", 15, 80, Config.SafeFarmRadius, " studs", function(v) Config.SafeFarmRadius = v end)
     ctrls.BagFullStop = toggleRow(farmRight, 3, "Bag Full Stop", "Stops farming when bag reaches cap", nil, function(v) Config.BagFullStop = v end, Config.BagFullStop)
     ctrls.CoinBagCap = sliderRow(farmRight, 4, "Coin Bag Cap", 10, 100, Config.CoinBagCap, " coins", function(v) Config.CoinBagCap = v end)
@@ -3510,17 +3468,17 @@ local function Main()
         logo.BackgroundColor3 = C.ACCENT
         logoGradient.Color = ColorSequence.new(C.ACCENT, Color3.fromRGB(157, 116, 190))
         if pillBrandLabel and pillBrandLabel.Parent then
-            pillBrandLabel.TextColor3 = pillWhiteColor
-            pillBrandLabel.TextStrokeColor3 = pillTextStrokeColor
+            pillBrandLabel.TextColor3 = pillWhiteText
+            pillBrandLabel.TextStrokeColor3 = pillTextShadow
         end
-        if pillAccentDot and pillAccentDot.Parent then
-            pillAccentDot.BackgroundColor3 = pillWhiteColor
+        if pillBrandShadow and pillBrandShadow.Parent then
+            pillBrandShadow.TextColor3 = pillTextShadow
+        end
+        if pillGoalBorder and pillGoalBorder.Parent then
+            pillGoalBorder.Color = Color3.fromRGB(95, 16, 26)
         end
         if pillFpsVal and pillFpsVal.Parent then
             pillFpsVal.TextColor3 = pillGreen
-        end
-        if pillPingVal and pillPingVal.Parent then
-            pillPingVal.TextColor3 = pillGreen
         end
         if toggleBtn and toggleBtn.Parent then
             toggleBtn.TextColor3 = C.ACCENT
@@ -4433,7 +4391,7 @@ local function Main()
         local hum = getHumanoid(char)
         local now = tick()
 
-        -- Update FPS & Ping Pill ("Kerr hub" | FPS | MS)
+        -- Update Small FPS Pill ("Kerr hub" | FPS)
         fpsAccum = fpsAccum + (dt or 0)
         fpsFrames = fpsFrames + 1
         if fpsAccum >= 0.35 then
@@ -4442,16 +4400,13 @@ local function Main()
             fpsFrames = 0
         end
 
-        local pingMs = getPingMs()
         local rState, rTimer = getRoundInfo()
 
         if telemetryPill and telemetryPill.Parent then
             telemetryPill.Visible = Config.ShowTelemetryPill and true or false
             if Config.ShowTelemetryPill then
                 pillFpsVal.Text = tostring(currentFps)
-                pillPingVal.Text = tostring(pingMs)
                 pillFpsVal.TextColor3 = currentFps >= 50 and pillGreen or Color3.fromRGB(251, 191, 36)
-                pillPingVal.TextColor3 = pingMs <= 140 and pillGreen or Color3.fromRGB(248, 113, 113)
             end
         end
 
@@ -4474,7 +4429,7 @@ local function Main()
         updateFOVCircle()
 
         if root and hum and not isFlinging then
-            local vel = getPartVelocity(root)
+            local vel = root.AssemblyLinearVelocity
             local angVel = root.AssemblyAngularVelocity
             local velMag = vel.Magnitude
             local angMag = angVel.Magnitude
@@ -4501,8 +4456,11 @@ local function Main()
         if hum and not isFlinging then
             if Config.SpeedEnabled then
                 if hum.WalkSpeed ~= Config.SpeedValue then hum.WalkSpeed = Config.SpeedValue end
+            elseif Config.CoinFarm then
+                local farmSpeedCap = Config.QuickFarm and math.max(Config.FarmSpeed, 48) or Config.FarmSpeed
+                if hum.WalkSpeed ~= farmSpeedCap then hum.WalkSpeed = farmSpeedCap end
             else
-                if hum.WalkSpeed ~= 16 and not Config.CoinFarm then hum.WalkSpeed = 16 end
+                if hum.WalkSpeed ~= 16 then hum.WalkSpeed = 16 end
             end
 
             if Config.JumpEnabled then
@@ -4531,7 +4489,7 @@ local function Main()
         murdererRow.SetValue(murderer and (murderer.Name .. (isPlayerAlive(murderer) and "" or " [DEAD]")) or "Undetected")
         sheriffRow.SetValue(sheriff and (sheriff.Name .. (isPlayerAlive(sheriff) and "" or " [DEAD]")) or "Undetected")
 
-        -- Pre-round & active ESP (works even before round starts)
+        -- Pre-round & active ESP
         if Config.RoleESP and root then
             for _, p in ipairs(Players:GetPlayers()) do
                 if p ~= LocalPlayer and p.Character and isPlayerAlive(p) then
@@ -4646,14 +4604,17 @@ local function Main()
             end
         end
 
-        -- Sheriff Auto Shoot with Aim Prediction & Ping Compensation (no Auto Equip Gun)
+        -- Sheriff Auto Equip & Auto Shoot with Silent Aim
         if char and hum and root and hum.Health > 0 and not isFlinging then
             local gun = getGunTool(char)
             if gun then
                 local shootTarget = getClosestGunTarget(true)
+                if Config.AutoEquipGun and (Config.AutoShoot or (Config.SilentAim and shootTarget ~= nil)) then
+                    gun = ensureGunEquipped(char, hum) or gun
+                end
+
                 if Config.AutoShoot and shootTarget and shootTarget.Character and isPlayerAlive(shootTarget) and (now - lastShootTick >= 0.22) then
-                    local originCF = getGunOriginCFrame(gun, root)
-                    local aimPos = computeAimPos(shootTarget.Character, originCF.Position)
+                    local aimPos = computeAimPos(shootTarget.Character)
                     if aimPos and fireGunAtPosition(gun, root, aimPos) then
                         lastShootTick = now
                         if Config.SingleShot then
@@ -4665,7 +4626,7 @@ local function Main()
             end
         end
 
-        -- Kill Aura (up to Config.AuraRange studs, max 600), Proximity Knife & Auto Silent Knife Throw
+        -- Murderer Knife / Aura / Proximity / Silent Throw logic
         if char and hum and root and hum.Health > 0 and not isFlinging and not isKillAllRunning then
             local knife = getKnifeTool(char)
             if knife then
@@ -4688,31 +4649,29 @@ local function Main()
                     knife = ensureKnifeEquipped(char, hum)
                 end
 
-                local effectiveAuraRange = math.clamp(tonumber(Config.AuraRange) or 60, 5, 600)
-
-                if (Config.KillAura or Config.AutoSilentKnife) and knife and (now - lastKnifeTick >= 0.14) then
+                if (Config.KillAura or Config.AutoSilentKnife) and knife and (now - lastKnifeTick >= 0.16) then
                     local throwRemote = getKnifeThrowRemote(knife)
                     local wantsThrow = Config.AutoSilentKnife or (Config.KillMode == "Throw")
 
                     if wantsThrow and throwRemote then
-                        local target = getClosestKnifeTarget(Config.AutoSilentKnife and nil or effectiveAuraRange)
+                        local target = getClosestKnifeTarget(Config.AutoSilentKnife and nil or Config.AuraRange)
                         if target and target.Character then
                             local tRoot = getRootPart(target.Character)
                             if tRoot then
                                 local originPart = getKnifeOriginPart(knife, root)
                                 local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
-                                local targetPos = computeAimPos(target.Character, originCF.Position)
+                                local targetPos = computeAimPos(target.Character)
                                 if fireKnifeThrowRemote(throwRemote, originCF, targetPos) then
                                     lastKnifeTick = now
                                 end
                             end
                         end
-                    elseif Config.KillAura then
+                    elseif Config.KillAura and Config.KillMode ~= "Throw" then
                         local struck = false
                         for _, p in ipairs(Players:GetPlayers()) do
                             if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
                                 local tRoot = getRootPart(p.Character)
-                                if tRoot and (root.Position - tRoot.Position).Magnitude <= effectiveAuraRange then
+                                if tRoot and (root.Position - tRoot.Position).Magnitude <= Config.AuraRange then
                                     if executeKnifeStrikeOnTarget(knife, root, tRoot) then
                                         struck = true
                                     end
@@ -4754,7 +4713,8 @@ local function Main()
             end
         end
 
-        if Config.CoinFarm and root and char and not isFlinging and (now - lastFarmTick >= 0.05) then
+        -- IMPROVED FAST COIN FARM
+        if Config.CoinFarm and root and char and hum and hum.Health > 0 and not isFlinging and (now - lastFarmTick >= 0.02) then
             if Config.BagFullStop and getCurrentCoinCount() >= Config.CoinBagCap then
                 Config.CoinFarm = false
                 if ctrls.CoinFarm then ctrls.CoinFarm.Set(false, true) end
@@ -4762,73 +4722,73 @@ local function Main()
             else
                 local coins = getAllActiveCoins()
                 local bestCoin = nil
-                local bestDist = 1000
+                local bestDist = math.huge
+                local mRoot = (Config.SafeCoinFarm and murderer and murderer.Character and isPlayerAlive(murderer)) and getRootPart(murderer.Character) or nil
 
                 for _, c in ipairs(coins) do
-                    local d = (root.Position - c.Position).Magnitude
-                    local isSafe = true
-                    if Config.SafeCoinFarm and murderer and murderer.Character and isPlayerAlive(murderer) then
-                        local mRoot = getRootPart(murderer.Character)
+                    if c and c.Parent and c.Transparency < 0.95 then
+                        local d = (root.Position - c.Position).Magnitude
+                        local isSafe = true
                         if mRoot and (c.Position - mRoot.Position).Magnitude < Config.SafeFarmRadius then
                             isSafe = false
                         end
-                    end
-                    if isSafe and d < bestDist then
-                        bestDist = d
-                        bestCoin = c
+                        if isSafe and d < bestDist then
+                            bestDist = d
+                            bestCoin = c
+                        end
                     end
                 end
 
                 if bestCoin then
-                    if hum then
-                        hum.WalkSpeed = Config.FarmSpeed
-                    end
-                    local targetPos = bestCoin.Position
-                    local dist = (root.Position - targetPos).Magnitude
-
                     for _, part in ipairs(char:GetChildren()) do
-                        if part:IsA("BasePart") then
+                        if part:IsA("BasePart") and part.CanCollide then
                             part.CanCollide = false
                         end
                     end
 
-                    local speed = Config.QuickFarm and 38 or math.clamp(Config.FarmSpeed, 16, 42)
+                    local speed = Config.QuickFarm and math.max(Config.FarmSpeed * 1.25, 52) or math.clamp(Config.FarmSpeed, 16, 65)
+                    hum.WalkSpeed = speed
+
+                    local targetPos = bestCoin.Position
+                    local dist = (root.Position - targetPos).Magnitude
+
+                    if dist <= 10 then
+                        collectCoinFast(char, root, bestCoin)
+                    end
 
                     if Config.FarmMethod == "Tween" then
-                        local travelTime = math.max(dist / speed, 0.05)
-                        local tweenInfo = TweenInfo.new(travelTime, Enum.EasingStyle.Linear)
-                        local tw = TweenService:Create(root, tweenInfo, {CFrame = CFrame.new(targetPos)})
+                        local travelTime = math.clamp(dist / math.max(speed, 16), 0.015, 0.25)
+                        local tw = TweenService:Create(
+                            root,
+                            TweenInfo.new(travelTime, Enum.EasingStyle.Linear),
+                            {CFrame = CFrame.new(targetPos)}
+                        )
                         tw:Play()
-                        if dist < 7 then
-                            fireTouch(root, bestCoin)
-                            local rHand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
-                            if rHand then fireTouch(rHand, bestCoin) end
+                        if dist <= 10 then
+                            collectCoinFast(char, root, bestCoin)
                         end
                     elseif Config.FarmMethod == "Glide" or Config.QuickFarm then
-                        local dir = (targetPos - root.Position)
-                        if dir.Magnitude > 0.3 then
-                            root.AssemblyLinearVelocity = dir.Unit * speed
+                        local delta = targetPos - root.Position
+                        if delta.Magnitude > 0.2 then
+                            root.AssemblyLinearVelocity = delta.Unit * speed
+                            if dist <= math.max(speed * 0.08, 6) then
+                                root.CFrame = CFrame.new(targetPos)
+                                collectCoinFast(char, root, bestCoin)
+                            end
                         else
                             root.AssemblyLinearVelocity = Vector3.zero
-                        end
-                        if dist < 7 then
-                            fireTouch(root, bestCoin)
-                            local rHand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
-                            if rHand then fireTouch(rHand, bestCoin) end
+                            collectCoinFast(char, root, bestCoin)
                         end
                     else
-                        if hum then
-                            hum:MoveTo(targetPos)
-                            if targetPos.Y > root.Position.Y + 2.0 and hum:GetState() ~= Enum.HumanoidStateType.Jumping then
-                                hum:ChangeState(Enum.HumanoidStateType.Jumping)
-                            end
+                        hum:MoveTo(targetPos)
+                        if targetPos.Y > root.Position.Y + 1.8 and hum:GetState() ~= Enum.HumanoidStateType.Jumping then
+                            hum:ChangeState(Enum.HumanoidStateType.Jumping)
                         end
-                        if dist < 7 then
-                            fireTouch(root, bestCoin)
-                            local rHand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
-                            if rHand then fireTouch(rHand, bestCoin) end
+                        if dist <= 10 then
+                            collectCoinFast(char, root, bestCoin)
                         end
                     end
+
                     lastFarmTick = now
                 end
             end
