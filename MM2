@@ -1,7 +1,7 @@
 --[[
 	WARNING: Heads up! This script has not been verified by ScriptBlox. Use at your own risk!
 ]]
--- KERR HUB V 1.2 · IDENTICAL MM2
+-- KERR HUB V 1.4 · IDENTICAL MM2 (CS2 2D BOX + SKELETON ESP)
 -- By biyxznd
 -- Discord: https://discord.gg/QxRKp9wNeE
 
@@ -23,6 +23,7 @@ local TeleportService = game:GetService("TeleportService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TextChatService = game:GetService("TextChatService")
 local MarketplaceService = game:GetService("MarketplaceService")
+local CollectionService = game:GetService("CollectionService")
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
@@ -38,6 +39,9 @@ local Config = {
     AnnounceRoles = false,
 
     AutoShoot = false,
+    ShootScreenToggle = false,
+    ThrowScreenToggle = false,
+    ScreenToggleSize = 62,
     SilentAim = false,
     AimPrediction = true,
     PingComp = true,
@@ -74,6 +78,8 @@ local Config = {
 
     RoleESP = true,
     ESPBoxes = true,
+    BoxStyle = "Corners",
+    ESPSkeleton = true,
     ESPNames = true,
     ESPTracers = false,
     ESPDistance = true,
@@ -222,6 +228,7 @@ local activeConnections = {}
 local trackedESPElements = {}
 local trackedTracers = {}
 local trackedBoxESP = {}
+local trackedSkeletonESP = {}
 local deadPlayersList = {}
 local originalHitboxSizes = {}
 local isFlinging = false
@@ -241,6 +248,13 @@ end
 local function removeBoxESPForId(userId)
     local entry = trackedBoxESP[userId]
     if entry then
+        if entry.lines then
+            for _, ln in ipairs(entry.lines) do
+                pcall(function() ln:Remove() end)
+            end
+        end
+        if entry.hpBg then pcall(function() entry.hpBg:Remove() end) end
+        if entry.hpFill then pcall(function() entry.hpFill:Remove() end) end
         if entry.outline then pcall(function() entry.outline:Remove() end) end
         if entry.box then pcall(function() entry.box:Remove() end) end
         trackedBoxESP[userId] = nil
@@ -254,6 +268,27 @@ local function clear2DBoxESP()
     end
     for _, id in ipairs(ids) do
         removeBoxESPForId(id)
+    end
+end
+
+local function removeSkeletonForId(userId)
+    local entry = trackedSkeletonESP[userId]
+    if entry then
+        for _, pair in ipairs(entry) do
+            if pair.bg then pcall(function() pair.bg:Remove() end) end
+            if pair.fg then pcall(function() pair.fg:Remove() end) end
+        end
+        trackedSkeletonESP[userId] = nil
+    end
+end
+
+local function clearSkeletonESP()
+    local ids = {}
+    for id in pairs(trackedSkeletonESP) do
+        table.insert(ids, id)
+    end
+    for _, id in ipairs(ids) do
+        removeSkeletonForId(id)
     end
 end
 
@@ -289,6 +324,7 @@ local function clearESPCategory(prefix)
     end
     if prefix == "" or prefix == "mm2_" then
         clear2DBoxESP()
+        clearSkeletonESP()
     end
 end
 
@@ -325,6 +361,47 @@ local function hasRoleTool(container, roleKind)
         end
     end
     return false
+end
+
+local function getGunTool(char)
+    local bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+    local containers = {}
+    if char then table.insert(containers, char) end
+    if bp then table.insert(containers, bp) end
+
+    for _, container in ipairs(containers) do
+        for _, item in ipairs(container:GetChildren()) do
+            if item:IsA("Tool") then
+                local lname = string.lower(item.Name)
+                if item.Name == "Gun"
+                    or string.find(lname, "gun", 1, true)
+                    or string.find(lname, "revolver", 1, true)
+                    or string.find(lname, "pistol", 1, true)
+                    or item:FindFirstChild("GunScript")
+                    or item:FindFirstChild("GunLocal") then
+                    return item, container
+                end
+            end
+        end
+    end
+    return nil, nil
+end
+
+local function getGunShootRemote(gun)
+    if not gun then return nil end
+    local direct = gun:FindFirstChild("Shoot", true)
+    if direct and (direct:IsA("RemoteEvent") or direct:IsA("RemoteFunction")) then
+        return direct
+    end
+    for _, desc in ipairs(gun:GetDescendants()) do
+        if (desc:IsA("RemoteEvent") or desc:IsA("RemoteFunction")) then
+            local lname = string.lower(desc.Name)
+            if string.find(lname, "shoot", 1, true) or string.find(lname, "fire", 1, true) then
+                return desc
+            end
+        end
+    end
+    return nil
 end
 
 local function getKnifeTool(char)
@@ -398,7 +475,7 @@ local function getKnifeOriginPart(knife, root)
     return root
 end
 
-local function computeKnifeAimPos(targetRoot)
+local function computeAimPos(targetRoot)
     if not targetRoot then return nil end
     local pos = targetRoot.Position
     if Config.AimPrediction then
@@ -501,7 +578,6 @@ end
 local function getAllActiveCoins()
     local coins = {}
     local seen = {}
-    local CollectionService = game:GetService("CollectionService")
 
     for _, tag in ipairs({"CoinVisual", "Coin"}) do
         for _, v in ipairs(CollectionService:GetTagged(tag)) do
@@ -613,16 +689,67 @@ local function interactWithGunDrop(gunPart, gunObj)
     end
 end
 
+local function getClosestTarget(preferMurderer)
+    local char = LocalPlayer.Character
+    local root = getRootPart(char)
+    if not root then return nil end
+
+    if preferMurderer then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and isPlayerAlive(p) and getPlayerRole(p) == "Murderer" then
+                return p
+            end
+        end
+    end
+
+    local centerScreen = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+    local bestTarget = nil
+    local bestDist = math.huge
+
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
+            local tRoot = getRootPart(p.Character)
+            if tRoot then
+                local screenPos, onScreen = Camera:WorldToViewportPoint(tRoot.Position)
+                local dist = (Vector2.new(screenPos.X, screenPos.Y) - centerScreen).Magnitude
+                if (not Config.ShowFOV or (onScreen and dist <= Config.FOVRadius)) and dist < bestDist then
+                    bestDist = dist
+                    bestTarget = p
+                end
+            end
+        end
+    end
+
+    if not bestTarget then
+        local minDist = math.huge
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
+                local tRoot = getRootPart(p.Character)
+                if tRoot then
+                    local d = (root.Position - tRoot.Position).Magnitude
+                    if d < minDist then
+                        minDist = d
+                        bestTarget = p
+                    end
+                end
+            end
+        end
+    end
+
+    return bestTarget
+end
+
 -- Forward UI & Action references
 local isSyncingUI = false
 local SyncUIWithConfig = function() end
 local RefreshFlingPlayerList = function() end
+local RefreshScreenToggles = function() end
 local ctrls = {}
 
 local SendNotification = function(title, text, duration)
     pcall(function()
         game:GetService("StarterGui"):SetCore("SendNotification", {
-            Title = title or "Kerr Hub V 1.2",
+            Title = title or "Kerr Hub V 1.4",
             Text = text or "",
             Duration = duration or 3
         })
@@ -637,40 +764,96 @@ local sheriffRow = { SetValue = function(_) end, SetColor = function(_) end }
 local Actions = {}
 
 function Actions.ShootMurderer()
-    local murderer = nil
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LocalPlayer and isPlayerAlive(p) and getPlayerRole(p) == "Murderer" then
-            murderer = p
-            break
-        end
-    end
-
+    local target = getClosestTarget(true)
     local char = LocalPlayer.Character
-    local bp = LocalPlayer:FindFirstChild("Backpack")
-    local gun = (bp and bp:FindFirstChild("Gun")) or (char and char:FindFirstChild("Gun"))
+    local gun, gunParent = getGunTool(char)
     if not gun then
         SendNotification("Kerr Hub", "You do not have the Gun!", 2)
         return
     end
-    if not murderer or not murderer.Character then
-        SendNotification("Kerr Hub", "Murderer not found or deceased!", 2)
+    if not target or not target.Character or not isPlayerAlive(target) then
+        SendNotification("Kerr Hub", "No valid target found!", 2)
         return
     end
 
     local hum = getHumanoid(char)
-    if hum and bp and gun.Parent == bp then
-        hum:EquipTool(gun)
-        task.wait(0.1)
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    if hum and bp and gunParent == bp then
+        pcall(function() hum:EquipTool(gun) end)
+        task.wait(0.06)
     end
 
     local root = getRootPart(char)
-    local mRoot = getRootPart(murderer.Character)
-    if root and mRoot and gun:FindFirstChild("Shoot") then
+    local tRoot = getRootPart(target.Character)
+    local shootRemote = getGunShootRemote(gun)
+    if root and tRoot and shootRemote then
         local rayAtt = root:FindFirstChild("GunRaycastAttachment")
         local origin = rayAtt and rayAtt.WorldCFrame or root.CFrame
-        local targetCF = CFrame.new(mRoot.Position)
-        gun.Shoot:FireServer(origin, targetCF)
-        SendNotification("Kerr Hub", "Shot fired at Murderer (" .. murderer.Name .. ")!", 2)
+        local aimPos = computeAimPos(tRoot) or tRoot.Position
+        local targetCF = CFrame.new(aimPos)
+        local ok = false
+        if shootRemote:IsA("RemoteEvent") then
+            ok = pcall(function() shootRemote:FireServer(origin, targetCF) end)
+            if not ok then
+                ok = pcall(function() shootRemote:FireServer(origin, aimPos) end)
+            end
+        elseif shootRemote:IsA("RemoteFunction") then
+            ok = pcall(function() shootRemote:InvokeServer(origin, targetCF) end)
+        end
+        if ok then
+            SendNotification("Kerr Hub", "Shot fired at " .. target.Name .. "!", 2)
+        end
+    else
+        SendNotification("Kerr Hub", "Gun remote or target root missing.", 2)
+    end
+end
+
+function Actions.ThrowKnifeAtTarget()
+    local char = LocalPlayer.Character
+    local root = getRootPart(char)
+    if not root then return end
+
+    local knife, knifeParent = getKnifeTool(char)
+    if not knife then
+        SendNotification("Kerr Hub", "You do not have a Knife!", 2)
+        return
+    end
+
+    local hum = getHumanoid(char)
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    if hum and bp and knifeParent == bp then
+        pcall(function() hum:EquipTool(knife) end)
+        task.wait(0.05)
+    end
+
+    local target = getClosestTarget(false)
+    if not target or not target.Character or not isPlayerAlive(target) then
+        SendNotification("Kerr Hub", "No valid knife target found.", 2)
+        return
+    end
+
+    local tRoot = getRootPart(target.Character)
+    if not tRoot then return end
+
+    local throwRemote = getKnifeThrowRemote(knife)
+    if throwRemote then
+        local originPart = getKnifeOriginPart(knife, root)
+        local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
+        local targetPos = computeAimPos(tRoot) or tRoot.Position
+        if fireKnifeThrowRemote(throwRemote, originCF, targetPos) then
+            SendNotification("Kerr Hub", "Thrown knife at " .. target.Name .. "!", 2)
+        end
+    else
+        local events = knife:FindFirstChild("Events")
+        if events and events:FindFirstChild("HandleTouched") then
+            pcall(function() events.HandleTouched:FireServer(tRoot) end)
+            if events:FindFirstChild("KnifeStabbed") then
+                pcall(function() events.KnifeStabbed:FireServer() end)
+            end
+            SendNotification("Kerr Hub", "Struck " .. target.Name .. " with knife!", 2)
+        else
+            pcall(function() knife:Activate() end)
+        end
     end
 end
 
@@ -1263,48 +1446,6 @@ function Actions.Unload()
     end
 end
 
-local function getClosestKnifeTarget()
-    local char = LocalPlayer.Character
-    local root = getRootPart(char)
-    if not root then return nil end
-
-    local mousePos = UserInputService:GetMouseLocation()
-    local bestTarget = nil
-    local bestDist = math.huge
-
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
-            local tRoot = getRootPart(p.Character)
-            if tRoot then
-                local screenPos = Camera:WorldToViewportPoint(tRoot.Position)
-                local dist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
-                if (not Config.ShowFOV or dist <= Config.FOVRadius) and dist < bestDist then
-                    bestDist = dist
-                    bestTarget = p
-                end
-            end
-        end
-    end
-
-    if not bestTarget then
-        local minDist = math.huge
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
-                local tRoot = getRootPart(p.Character)
-                if tRoot then
-                    local d = (root.Position - tRoot.Position).Magnitude
-                    if d < minDist then
-                        minDist = d
-                        bestTarget = p
-                    end
-                end
-            end
-        end
-    end
-
-    return bestTarget
-end
-
 local silentAimHookActive = true
 if hookmetamethod and getnamecallmethod then
     local oldNamecall
@@ -1315,14 +1456,15 @@ if hookmetamethod and getnamecallmethod then
             local remoteName = tostring(self.Name)
             local lremote = string.lower(remoteName)
             local isKnifeThrowRemote = (remoteName == "KnifeThrown") or string.find(lremote, "throw", 1, true)
+            local isGunShootRemote = (remoteName == "Shoot") or string.find(lremote, "shoot", 1, true)
 
             if isKnifeThrowRemote and (Config.KnifeSilentAim or Config.AutoSilentKnife or Config.SilentAim) then
                 local args = {...}
-                local target = getClosestKnifeTarget()
+                local target = getClosestTarget(false)
                 if target and target.Character then
                     local tRoot = getRootPart(target.Character)
                     if tRoot then
-                        local targetPos = computeKnifeAimPos(tRoot)
+                        local targetPos = computeAimPos(tRoot)
                         if targetPos then
                             if typeof(args[2]) == "CFrame" then
                                 args[2] = CFrame.new(targetPos)
@@ -1340,21 +1482,21 @@ if hookmetamethod and getnamecallmethod then
                         end
                     end
                 end
-            elseif remoteName == "Shoot" and Config.SilentAim then
+            elseif isGunShootRemote and Config.SilentAim then
                 local args = {...}
-                local murderer = nil
-                for _, p in ipairs(Players:GetPlayers()) do
-                    if p ~= LocalPlayer and isPlayerAlive(p) and getPlayerRole(p) == "Murderer" then
-                        murderer = p
-                        break
-                    end
-                end
-                if murderer and murderer.Character then
-                    local mRoot = getRootPart(murderer.Character)
-                    if mRoot then
-                        local targetPos = computeKnifeAimPos(mRoot)
+                local target = getClosestTarget(true)
+                if target and target.Character then
+                    local tRoot = getRootPart(target.Character)
+                    if tRoot then
+                        local targetPos = computeAimPos(tRoot)
                         if targetPos then
-                            args[2] = CFrame.new(targetPos)
+                            if typeof(args[2]) == "CFrame" then
+                                args[2] = CFrame.new(targetPos)
+                            elseif typeof(args[2]) == "Vector3" then
+                                args[2] = targetPos
+                            else
+                                args[2] = CFrame.new(targetPos)
+                            end
                             if setnamecallmethod then setnamecallmethod(method) end
                             return oldNamecall(self, unpack(args))
                         end
@@ -1375,14 +1517,14 @@ local function Main()
     local function notify(msg)
         pcall(function()
             game:GetService("StarterGui"):SetCore("SendNotification", {
-                Title = "Kerr Hub V 1.2",
+                Title = "Kerr Hub V 1.4",
                 Text = msg,
                 Duration = 4
             })
         end)
     end
 
-    notify("Loading Kerr Hub V 1.2 UI...")
+    notify("Loading Kerr Hub V 1.4 UI...")
 
     local function getParent()
         local ok, hui = pcall(function()
@@ -1586,7 +1728,7 @@ local function Main()
         Size = UDim2.fromOffset(260, 14),
         Position = UDim2.fromOffset(120, 35),
         BackgroundTransparency = 1,
-        Text = "V 1.2 · by biyxznd · " .. DISCORD_INVITE,
+        Text = "V 1.4 · by biyxznd · " .. DISCORD_INVITE,
         Font = Enum.Font.Gotham,
         TextSize = 10,
         TextColor3 = C.sub,
@@ -1741,7 +1883,7 @@ local function Main()
                 profileGameLabel.Text = info.Name
             end
             if gameTitleLabel and gameTitleLabel.Parent then
-                gameTitleLabel.Text = "V 1.2 · by biyxznd · " .. info.Name
+                gameTitleLabel.Text = "V 1.4 · by biyxznd · " .. info.Name
             end
         end
     end)
@@ -1952,7 +2094,6 @@ local function Main()
 
     local binds, allToggles = {}, {}
 
-    -- UNIQUE CAPSULE SWITCH WITH LIVE ON / OFF STATUS BADGE
     local function toggleRow(col, order, title, desc, key, onChange, defaultState)
         local row = make("Frame", {
             Size = UDim2.new(1, 0, 0, desc and 50 or 40),
@@ -1961,6 +2102,12 @@ local function Main()
             LayoutOrder = order
         }, col)
         corner(row, 9)
+
+        local rowGlow = make("UIStroke", {
+            Color = C.stroke,
+            Thickness = 1,
+            Transparency = 0.45
+        }, row)
 
         make("TextLabel", {
             Size = UDim2.new(1, -136, 0, 16),
@@ -1987,9 +2134,9 @@ local function Main()
         end
 
         local switchBtn = make("TextButton", {
-            Name = "UniqueSwitch",
-            Size = UDim2.fromOffset(52, 22),
-            Position = UDim2.new(1, -62, 0.5, -11),
+            Name = "GlowingSwitch",
+            Size = UDim2.fromOffset(54, 22),
+            Position = UDim2.new(1, -64, 0.5, -11),
             BackgroundColor3 = C.chip,
             Text = "",
             BorderSizePixel = 0,
@@ -1999,7 +2146,8 @@ local function Main()
 
         local switchStroke = make("UIStroke", {
             Color = C.off,
-            Thickness = 1.4
+            Thickness = 1.6,
+            Transparency = 0.15
         }, switchBtn)
 
         local stateTag = make("TextLabel", {
@@ -2026,7 +2174,7 @@ local function Main()
         if key then
             local chip = make("TextLabel", {
                 Size = UDim2.fromOffset(28, 20),
-                Position = UDim2.new(1, -96, 0.5, -10),
+                Position = UDim2.new(1, -98, 0.5, -10),
                 BackgroundColor3 = C.chip,
                 Text = key.Name,
                 Font = Enum.Font.GothamBold,
@@ -2051,9 +2199,10 @@ local function Main()
 
             if active then
                 tween(switchBtn, 0.16, {BackgroundColor3 = C.ACCENT})
-                tween(switchStroke, 0.16, {Color = C.text})
+                tween(switchStroke, 0.16, {Color = C.text, Thickness = 2, Transparency = 0})
+                tween(rowGlow, 0.16, {Color = C.ACCENT, Thickness = 1.3, Transparency = 0.1})
                 tween(thumb, 0.16, {
-                    Position = UDim2.fromOffset(33, 3),
+                    Position = UDim2.fromOffset(35, 3),
                     BackgroundColor3 = C.bg
                 })
                 stateTag.Position = UDim2.fromOffset(3, 0)
@@ -2062,7 +2211,8 @@ local function Main()
                 stateTag.TextColor3 = C.bg
             else
                 tween(switchBtn, 0.16, {BackgroundColor3 = C.chip})
-                tween(switchStroke, 0.16, {Color = C.off})
+                tween(switchStroke, 0.16, {Color = C.off, Thickness = 1.4, Transparency = 0.25})
+                tween(rowGlow, 0.16, {Color = C.stroke, Thickness = 1, Transparency = 0.55})
                 tween(thumb, 0.16, {
                     Position = UDim2.fromOffset(3, 3),
                     BackgroundColor3 = C.sub
@@ -2090,11 +2240,21 @@ local function Main()
             if obj.state then
                 switchBtn.BackgroundColor3 = C.ACCENT
                 switchStroke.Color = C.text
+                switchStroke.Thickness = 2
+                switchStroke.Transparency = 0
+                rowGlow.Color = C.ACCENT
+                rowGlow.Thickness = 1.3
+                rowGlow.Transparency = 0.1
                 thumb.BackgroundColor3 = C.bg
                 stateTag.TextColor3 = C.bg
             else
                 switchBtn.BackgroundColor3 = C.chip
                 switchStroke.Color = C.off
+                switchStroke.Thickness = 1.4
+                switchStroke.Transparency = 0.25
+                rowGlow.Color = C.stroke
+                rowGlow.Thickness = 1
+                rowGlow.Transparency = 0.55
                 thumb.BackgroundColor3 = C.sub
                 stateTag.TextColor3 = C.sub
             end
@@ -2203,7 +2363,7 @@ local function Main()
         end)
 
         UIS.InputChanged:Connect(function(input)
-            if draggingSlider and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            if draggingSlider and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then
                 fromX(input.Position.X)
             end
         end)
@@ -2385,6 +2545,125 @@ local function Main()
         return b
     end
 
+    -- DRAGGABLE ON-SCREEN ACTION BUTTONS (SHOOT & THROW KNIFE)
+    local function createScreenActionPad(name, labelText, defaultPos, accentColor, onTrigger)
+        local sz = math.clamp(tonumber(Config.ScreenToggleSize) or 62, 44, 110)
+        local pad = make("TextButton", {
+            Name = name,
+            Size = UDim2.fromOffset(sz, sz),
+            Position = defaultPos,
+            BackgroundColor3 = C.row,
+            Text = labelText,
+            Font = Enum.Font.GothamBlack,
+            TextSize = math.clamp(math.floor(sz * 0.2), 10, 20),
+            TextColor3 = accentColor or C.ACCENT,
+            BorderSizePixel = 0,
+            AutoButtonColor = false,
+            Visible = false,
+            ZIndex = 60
+        }, gui)
+        corner(pad, math.floor(sz * 0.25))
+
+        local padStroke = make("UIStroke", {
+            Color = accentColor or C.ACCENT,
+            Thickness = 1.8,
+            Transparency = 0.1
+        }, pad)
+
+        local padDragging = false
+        local padMoved = false
+        local padDragStart, padStartPos
+
+        pad.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                padDragging = true
+                padMoved = false
+                padDragStart = input.Position
+                padStartPos = pad.Position
+            end
+        end)
+
+        table.insert(activeConnections, UIS.InputChanged:Connect(function(input)
+            if padDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local delta = input.Position - padDragStart
+                if delta.Magnitude > 8 then
+                    padMoved = true
+                end
+                pad.Position = UDim2.new(
+                    padStartPos.X.Scale,
+                    padStartPos.X.Offset + delta.X,
+                    padStartPos.Y.Scale,
+                    padStartPos.Y.Offset + delta.Y
+                )
+            end
+        end))
+
+        table.insert(activeConnections, UIS.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                padDragging = false
+            end
+        end))
+
+        pad.MouseButton1Click:Connect(function()
+            if not padMoved and onTrigger then
+                tween(pad, 0.08, {BackgroundColor3 = C.ACCENT, TextColor3 = C.bg})
+                task.delay(0.1, function()
+                    if pad and pad.Parent then
+                        tween(pad, 0.12, {BackgroundColor3 = C.row, TextColor3 = accentColor or C.ACCENT})
+                    end
+                end)
+                onTrigger()
+            end
+            padMoved = false
+        end)
+
+        return {
+            Button = pad,
+            Stroke = padStroke,
+            SetSize = function(newSize)
+                local clamped = math.clamp(tonumber(newSize) or 62, 44, 110)
+                pad.Size = UDim2.fromOffset(clamped, clamped)
+                pad.TextSize = math.clamp(math.floor(clamped * 0.2), 10, 20)
+                local uic = pad:FindFirstChildOfClass("UICorner")
+                if uic then
+                    uic.CornerRadius = UDim.new(0, math.floor(clamped * 0.25))
+                end
+            end,
+            RefreshTheme = function()
+                pad.BackgroundColor3 = C.row
+                pad.TextColor3 = accentColor or C.ACCENT
+                padStroke.Color = accentColor or C.ACCENT
+            end
+        }
+    end
+
+    local shootScreenPad = createScreenActionPad(
+        "KerrHub_ShootPad",
+        "SHOOT",
+        UDim2.new(1, -155, 0.65, 0),
+        Color3.fromRGB(96, 165, 250),
+        Actions.ShootMurderer
+    )
+
+    local throwScreenPad = createScreenActionPad(
+        "KerrHub_ThrowPad",
+        "THROW",
+        UDim2.new(1, -82, 0.65, 0),
+        Color3.fromRGB(240, 80, 100),
+        Actions.ThrowKnifeAtTarget
+    )
+
+    RefreshScreenToggles = function()
+        if shootScreenPad and shootScreenPad.Button then
+            shootScreenPad.Button.Visible = Config.ShootScreenToggle and true or false
+            shootScreenPad.SetSize(Config.ScreenToggleSize)
+        end
+        if throwScreenPad and throwScreenPad.Button then
+            throwScreenPad.Button.Visible = Config.ThrowScreenToggle and true or false
+            throwScreenPad.SetSize(Config.ScreenToggleSize)
+        end
+    end
+
     -- 1. HOME TAB
     local homeTab = newTab("Home", 1)
     local homeLeft = column(homeTab, 0, 0.5, "ROUND STATUS & ROLES")
@@ -2401,29 +2680,42 @@ local function Main()
     ctrls.AnnounceRoles = toggleRow(homeLeft, 8, "Auto Announce Roles", "Enables role announcement toggle state", nil, function(v) Config.AnnounceRoles = v end, Config.AnnounceRoles)
 
     buttonRow(homeRight, 1, "SHOOT MURDERER", C.row, Actions.ShootMurderer)
-    buttonRow(homeRight, 2, "GRAB GUN", C.row, Actions.GrabGun)
-    buttonRow(homeRight, 3, "ANNOUNCE ROLES IN CHAT", C.row, Actions.AnnounceRoles)
-    buttonRow(homeRight, 4, "COPY DEATH LIST", C.row, Actions.CopyDeathList)
-    buttonRow(homeRight, 5, "COPY DISCORD INVITE", C.row, Actions.CopyDiscordInvite)
-    buttonRow(homeRight, 6, "SAVE CONFIGURATION", C.row, Actions.SaveConfig)
-    buttonRow(homeRight, 7, "RELOAD CONFIGURATION", C.row, Actions.ReloadConfig)
-    buttonRow(homeRight, 8, "RESET DEFAULTS", C.row, Actions.ResetDefaults)
+    buttonRow(homeRight, 2, "THROW KNIFE AT TARGET", C.row, Actions.ThrowKnifeAtTarget)
+    buttonRow(homeRight, 3, "GRAB GUN", C.row, Actions.GrabGun)
+    buttonRow(homeRight, 4, "ANNOUNCE ROLES IN CHAT", C.row, Actions.AnnounceRoles)
+    buttonRow(homeRight, 5, "COPY DEATH LIST", C.row, Actions.CopyDeathList)
+    buttonRow(homeRight, 6, "COPY DISCORD INVITE", C.row, Actions.CopyDiscordInvite)
+    buttonRow(homeRight, 7, "SAVE CONFIGURATION", C.row, Actions.SaveConfig)
+    buttonRow(homeRight, 8, "RELOAD CONFIGURATION", C.row, Actions.ReloadConfig)
+    buttonRow(homeRight, 9, "RESET DEFAULTS", C.row, Actions.ResetDefaults)
 
     -- 2. COMBAT TAB
     local combatTab = newTab("Combat", 2)
-    local combatLeft = column(combatTab, 0, 0.5, "SHERIFF & GUN")
+    local combatLeft = column(combatTab, 0, 0.5, "SHERIFF, GUN & SCREEN PADS")
     local combatRight = column(combatTab, 0.5, 0.5, "MURDERER, KNIFE & HITBOX")
 
-    ctrls.AutoShoot = toggleRow(combatLeft, 1, "Auto Shoot Murderer", "Fires revolver at Murderer", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
-    ctrls.SilentAim = toggleRow(combatLeft, 2, "Silent Aim", "Redirects gun/knife raycast to target", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
-    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Compensates for target velocity", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
-    ctrls.PingComp = toggleRow(combatLeft, 4, "Ping Compensation", "Adjusts lead time for ping", nil, function(v) Config.PingComp = v end, Config.PingComp)
-    ctrls.SingleShot = toggleRow(combatLeft, 5, "Single Shot Lock", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
-    ctrls.AutoEquipGun = toggleRow(combatLeft, 6, "Auto Equip Gun", "Pulls out revolver when needed", nil, function(v) Config.AutoEquipGun = v end, Config.AutoEquipGun)
-    ctrls.GrabGunAuto = toggleRow(combatLeft, 7, "Full Gun Grabber", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
-    ctrls.ShowFOV = toggleRow(combatLeft, 8, "Show FOV Circle", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
-    ctrls.FOVRadius = sliderRow(combatLeft, 9, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
-    ctrls.GunGrabDist = sliderRow(combatLeft, 10, "Gun Grab Distance", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
+    ctrls.ShootScreenToggle = toggleRow(combatLeft, 1, "Shoot Screen Toggle", "Floating draggable SHOOT pad on screen", nil, function(v)
+        Config.ShootScreenToggle = v
+        RefreshScreenToggles()
+    end, Config.ShootScreenToggle)
+    ctrls.ThrowScreenToggle = toggleRow(combatLeft, 2, "Throw Knife Screen Toggle", "Floating draggable THROW pad on screen", nil, function(v)
+        Config.ThrowScreenToggle = v
+        RefreshScreenToggles()
+    end, Config.ThrowScreenToggle)
+    ctrls.ScreenToggleSize = sliderRow(combatLeft, 3, "Screen Toggle Size", 44, 110, Config.ScreenToggleSize, " px", function(v)
+        Config.ScreenToggleSize = v
+        RefreshScreenToggles()
+    end)
+    ctrls.AutoShoot = toggleRow(combatLeft, 4, "Auto Shoot Murderer", "Fires revolver at Murderer", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
+    ctrls.SilentAim = toggleRow(combatLeft, 5, "Silent Aim", "Redirects gun/knife raycast to target", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
+    ctrls.AimPrediction = toggleRow(combatLeft, 6, "Aim Prediction", "Compensates for target velocity", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
+    ctrls.PingComp = toggleRow(combatLeft, 7, "Ping Compensation", "Adjusts lead time for ping", nil, function(v) Config.PingComp = v end, Config.PingComp)
+    ctrls.SingleShot = toggleRow(combatLeft, 8, "Single Shot Lock", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
+    ctrls.AutoEquipGun = toggleRow(combatLeft, 9, "Auto Equip Gun", "Pulls out revolver when needed", nil, function(v) Config.AutoEquipGun = v end, Config.AutoEquipGun)
+    ctrls.GrabGunAuto = toggleRow(combatLeft, 10, "Full Gun Grabber", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
+    ctrls.ShowFOV = toggleRow(combatLeft, 11, "Show FOV Circle", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
+    ctrls.FOVRadius = sliderRow(combatLeft, 12, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
+    ctrls.GunGrabDist = sliderRow(combatLeft, 13, "Gun Grab Distance", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
 
     ctrls.KillAura = toggleRow(combatRight, 1, "Kill Aura", "Strikes players inside aura reach", nil, function(v) Config.KillAura = v end, Config.KillAura)
     ctrls.AutoKill = toggleRow(combatRight, 2, "Auto Kill Innocents", "Eliminates targets with knife", nil, function(v) Config.AutoKill = v end, Config.AutoKill)
@@ -2467,13 +2759,18 @@ local function Main()
         Config.ESPChams = v
         if not v then clearESPCategory("cham_") end
     end, Config.ESPChams)
-    ctrls.ESPBoxes = toggleRow(visualsLeft, 3, "2D Box ESP", "Smooth moving 2D box outline", nil, function(v)
+    ctrls.ESPBoxes = toggleRow(visualsLeft, 3, "CS2 2D Box ESP", "CS2 corner/full box + health bar", nil, function(v)
         Config.ESPBoxes = v
         if not v then clear2DBoxESP() end
     end, Config.ESPBoxes)
-    ctrls.ESPNames = toggleRow(visualsLeft, 4, "Role Tags & Names", "Shows role and player name", nil, function(v) Config.ESPNames = v end, Config.ESPNames)
-    ctrls.ESPDistance = toggleRow(visualsLeft, 5, "Distance Labels", "Shows distance in studs", nil, function(v) Config.ESPDistance = v end, Config.ESPDistance)
-    ctrls.ESPTracers = toggleRow(visualsLeft, 6, "Snapline Tracers", "Draws tracer lines to targets", nil, function(v)
+    ctrls.BoxStyle = dropdownRow(visualsLeft, 4, "ESP", {"Corners", "Full"}, Config.BoxStyle, function(v) Config.BoxStyle = v end)
+    ctrls.ESPSkeleton = toggleRow(visualsLeft, 5, "Skeleton ESP", "Draws R15/R6 joint skeleton lines", nil, function(v)
+        Config.ESPSkeleton = v
+        if not v then clearSkeletonESP() end
+    end, Config.ESPSkeleton)
+    ctrls.ESPNames = toggleRow(visualsLeft, 6, "Role Tags & Names", "Shows role and player name", nil, function(v) Config.ESPNames = v end, Config.ESPNames)
+    ctrls.ESPDistance = toggleRow(visualsLeft, 7, "Distance Labels", "Shows distance in studs", nil, function(v) Config.ESPDistance = v end, Config.ESPDistance)
+    ctrls.ESPTracers = toggleRow(visualsLeft, 8, "Snapline Tracers", "Draws tracer lines to targets", nil, function(v)
         Config.ESPTracers = v
         if not v then
             for _, line in pairs(trackedTracers) do
@@ -2481,7 +2778,7 @@ local function Main()
             end
         end
     end, Config.ESPTracers)
-    ctrls.ESPDistanceMax = sliderRow(visualsLeft, 7, "Max ESP Distance", 50, 1000, Config.ESPDistanceMax, " studs", function(v) Config.ESPDistanceMax = v end)
+    ctrls.ESPDistanceMax = sliderRow(visualsLeft, 9, "Max ESP Distance", 50, 1000, Config.ESPDistanceMax, " studs", function(v) Config.ESPDistanceMax = v end)
 
     ctrls.GunESP = toggleRow(visualsRight, 1, "Dropped Gun ESP", "Highlights dropped revolver", nil, function(v)
         Config.GunESP = v
@@ -2656,6 +2953,13 @@ local function Main()
             if tObj.RefreshTheme then
                 pcall(tObj.RefreshTheme)
             end
+        end
+
+        if shootScreenPad and shootScreenPad.RefreshTheme then
+            pcall(shootScreenPad.RefreshTheme)
+        end
+        if throwScreenPad and throwScreenPad.RefreshTheme then
+            pcall(throwScreenPad.RefreshTheme)
         end
 
         logo.BackgroundColor3 = C.ACCENT
@@ -2984,6 +3288,7 @@ local function Main()
                 end
             end
         end
+        RefreshScreenToggles()
         isSyncingUI = false
     end
 
@@ -3141,10 +3446,11 @@ local function Main()
     applyBackgroundImage(DEFAULT_BG_IMAGE)
     applyLogoImage(DEFAULT_LOGO_IMAGE)
     applyToggleLogoImage(DEFAULT_TOGGLE_LOGO_IMAGE)
+    RefreshScreenToggles()
     showPage("Home")
     setStatus("READY | RIGHT SHIFT / KH TOGGLE")
-    notify("Kerr Hub V 1.2 Loaded!")
-    print("KERR HUB V 1.2 LOADED | BY BIYXZND")
+    notify("Kerr Hub V 1.4 Loaded!")
+    print("KERR HUB V 1.4 LOADED | BY BIYXZND")
     print("DISCORD: " .. DISCORD_INVITE)
     print("RIGHT SHIFT = MENU")
 
@@ -3236,29 +3542,59 @@ local function Main()
         }
     end
 
-    local function update2DBoxESP(userId, char, color, inRange)
+    local function newDrawingLine(thickness, color, transparency, zIndex)
+        local ln = Drawing.new("Line")
+        ln.Thickness = thickness
+        ln.Color = color
+        ln.Transparency = transparency
+        ln.ZIndex = zIndex or 2
+        ln.Visible = false
+        return ln
+    end
+
+    local function setSegment(lineObj, p1, p2, color, visible)
+        if not lineObj then return end
+        lineObj.Visible = visible and true or false
+        if visible and p1 and p2 then
+            lineObj.From = p1
+            lineObj.To = p2
+            if color then lineObj.Color = color end
+        end
+    end
+
+    -- CS2-STYLE 2D BOX ESP (Corner brackets / Full box + live health bar + dark backing)
+    local function update2DBoxESP(userId, char, color, inRange, hpRatio)
         if not Drawing or not Drawing.new then return end
 
         local entry = trackedBoxESP[userId]
         if not entry then
             local ok, created = pcall(function()
-                local outlineSq = Drawing.new("Square")
-                outlineSq.Thickness = 3
-                outlineSq.Filled = false
-                outlineSq.Color = Color3.fromRGB(10, 8, 12)
-                outlineSq.Transparency = 0.75
-                outlineSq.Visible = false
+                local fgLines = {}
+                local bgLines = {}
+                for i = 1, 8 do
+                    bgLines[i] = newDrawingLine(3.4, Color3.fromRGB(8, 7, 11), 0.85, 1)
+                    fgLines[i] = newDrawingLine(1.5, color, 0.98, 2)
+                end
 
-                local boxSq = Drawing.new("Square")
-                boxSq.Thickness = 1.5
-                boxSq.Filled = false
-                boxSq.Color = color
-                boxSq.Transparency = 0.96
-                boxSq.Visible = false
+                local hpBg = Drawing.new("Line")
+                hpBg.Thickness = 4
+                hpBg.Color = Color3.fromRGB(10, 10, 14)
+                hpBg.Transparency = 0.85
+                hpBg.ZIndex = 1
+                hpBg.Visible = false
+
+                local hpFill = Drawing.new("Line")
+                hpFill.Thickness = 2
+                hpFill.Color = Color3.fromRGB(80, 240, 140)
+                hpFill.Transparency = 0.98
+                hpFill.ZIndex = 2
+                hpFill.Visible = false
 
                 return {
-                    outline = outlineSq,
-                    box = boxSq,
+                    fg = fgLines,
+                    bg = bgLines,
+                    hpBg = hpBg,
+                    hpFill = hpFill,
                     smooth = nil
                 }
             end)
@@ -3267,18 +3603,24 @@ local function Main()
             trackedBoxESP[userId] = entry
         end
 
-        if not inRange or not char then
-            entry.outline.Visible = false
-            entry.box.Visible = false
+        local function hideAll()
+            for i = 1, 8 do
+                if entry.fg[i] then entry.fg[i].Visible = false end
+                if entry.bg[i] then entry.bg[i].Visible = false end
+            end
+            if entry.hpBg then entry.hpBg.Visible = false end
+            if entry.hpFill then entry.hpFill.Visible = false end
             entry.smooth = nil
+        end
+
+        if not inRange or not char then
+            hideAll()
             return
         end
 
         local targetRect = getCharacterScreenBox(char)
         if not targetRect then
-            entry.outline.Visible = false
-            entry.box.Visible = false
-            entry.smooth = nil
+            hideAll()
             return
         end
 
@@ -3290,24 +3632,125 @@ local function Main()
                 h = targetRect.h
             }
         else
-            local alpha = 0.65
+            local alpha = 0.68
             entry.smooth.x = entry.smooth.x + (targetRect.x - entry.smooth.x) * alpha
             entry.smooth.y = entry.smooth.y + (targetRect.y - entry.smooth.y) * alpha
             entry.smooth.w = entry.smooth.w + (targetRect.w - entry.smooth.w) * alpha
             entry.smooth.h = entry.smooth.h + (targetRect.h - entry.smooth.h) * alpha
         end
 
-        local topLeft = Vector2.new(math.floor(entry.smooth.x), math.floor(entry.smooth.y))
-        local boxSize = Vector2.new(math.floor(entry.smooth.w), math.floor(entry.smooth.h))
+        local x = math.floor(entry.smooth.x)
+        local y = math.floor(entry.smooth.y)
+        local w = math.floor(entry.smooth.w)
+        local h = math.floor(entry.smooth.h)
 
-        entry.outline.Position = topLeft
-        entry.outline.Size = boxSize
-        entry.outline.Visible = true
+        local isFull = (Config.BoxStyle == "Full")
+        local cw = isFull and w or math.clamp(w * 0.28, 4, math.max(4, w * 0.5))
+        local ch = isFull and h or math.clamp(h * 0.22, 5, math.max(5, h * 0.5))
 
-        entry.box.Position = topLeft
-        entry.box.Size = boxSize
-        entry.box.Color = color
-        entry.box.Visible = true
+        local segs = {
+            {Vector2.new(x, y), Vector2.new(x + cw, y)},
+            {Vector2.new(x, y), Vector2.new(x, y + ch)},
+            {Vector2.new(x + w, y), Vector2.new(x + w - cw, y)},
+            {Vector2.new(x + w, y), Vector2.new(x + w, y + ch)},
+            {Vector2.new(x, y + h), Vector2.new(x + cw, y + h)},
+            {Vector2.new(x, y + h), Vector2.new(x, y + h - ch)},
+            {Vector2.new(x + w, y + h), Vector2.new(x + w - cw, y + h)},
+            {Vector2.new(x + w, y + h), Vector2.new(x + w, y + h - ch)}
+        }
+
+        for i = 1, 8 do
+            local a, b = segs[i][1], segs[i][2]
+            setSegment(entry.bg[i], a, b, Color3.fromRGB(8, 7, 11), true)
+            setSegment(entry.fg[i], a, b, color, true)
+        end
+
+        local ratio = math.clamp(tonumber(hpRatio) or 1, 0, 1)
+        local barX = x - 5
+        local topPt = Vector2.new(barX, y)
+        local botPt = Vector2.new(barX, y + h)
+        local fillTopPt = Vector2.new(barX, y + h * (1 - ratio))
+        local hpCol = Color3.fromRGB(
+            math.floor(240 * (1 - ratio) + 80 * ratio),
+            math.floor(80 * (1 - ratio) + 235 * ratio),
+            95
+        )
+        setSegment(entry.hpBg, topPt, botPt, Color3.fromRGB(10, 10, 14), true)
+        setSegment(entry.hpFill, botPt, fillTopPt, hpCol, ratio > 0.01)
+    end
+
+    -- SKELETON ESP (R15 + R6 joint bone chains)
+    local SKELETON_BONES = {
+        {"Head", "UpperTorso"},
+        {"Head", "Torso"},
+        {"UpperTorso", "LowerTorso"},
+        {"UpperTorso", "LeftUpperArm"},
+        {"LeftUpperArm", "LeftLowerArm"},
+        {"LeftLowerArm", "LeftHand"},
+        {"UpperTorso", "RightUpperArm"},
+        {"RightUpperArm", "RightLowerArm"},
+        {"RightLowerArm", "RightHand"},
+        {"LowerTorso", "LeftUpperLeg"},
+        {"LeftUpperLeg", "LeftLowerLeg"},
+        {"LeftLowerLeg", "LeftFoot"},
+        {"LowerTorso", "RightUpperLeg"},
+        {"RightUpperLeg", "RightLowerLeg"},
+        {"RightLowerLeg", "RightFoot"},
+        {"Torso", "Left Arm"},
+        {"Torso", "Right Arm"},
+        {"Torso", "Left Leg"},
+        {"Torso", "Right Leg"}
+    }
+
+    local function updateSkeletonESP(userId, char, color, inRange)
+        if not Drawing or not Drawing.new then return end
+
+        local entry = trackedSkeletonESP[userId]
+        if not entry then
+            local ok, created = pcall(function()
+                local list = {}
+                for i = 1, #SKELETON_BONES do
+                    list[i] = {
+                        bg = newDrawingLine(3.0, Color3.fromRGB(10, 9, 14), 0.72, 1),
+                        fg = newDrawingLine(1.4, color, 0.95, 2)
+                    }
+                end
+                return list
+            end)
+            if not ok or not created then return end
+            entry = created
+            trackedSkeletonESP[userId] = entry
+        end
+
+        if not inRange or not char then
+            for _, pair in ipairs(entry) do
+                pair.bg.Visible = false
+                pair.fg.Visible = false
+            end
+            return
+        end
+
+        for i, bone in ipairs(SKELETON_BONES) do
+            local pA = char:FindFirstChild(bone[1])
+            local pB = char:FindFirstChild(bone[2])
+            local pair = entry[i]
+            if pA and pA:IsA("BasePart") and pB and pB:IsA("BasePart") then
+                local sA, visA = Camera:WorldToViewportPoint(pA.Position)
+                local sB, visB = Camera:WorldToViewportPoint(pB.Position)
+                if sA.Z > 0 and sB.Z > 0 and (visA or visB) then
+                    local ptA = Vector2.new(sA.X, sA.Y)
+                    local ptB = Vector2.new(sB.X, sB.Y)
+                    setSegment(pair.bg, ptA, ptB, Color3.fromRGB(10, 9, 14), true)
+                    setSegment(pair.fg, ptA, ptB, color, true)
+                else
+                    pair.bg.Visible = false
+                    pair.fg.Visible = false
+                end
+            else
+                pair.bg.Visible = false
+                pair.fg.Visible = false
+            end
+        end
     end
 
     local function updateTracer(id, targetPos, color)
@@ -3560,6 +4003,7 @@ local function Main()
             for _, p in ipairs(Players:GetPlayers()) do
                 if p ~= LocalPlayer and p.Character and isPlayerAlive(p) then
                     local pRoot = getRootPart(p.Character)
+                    local pHum = getHumanoid(p.Character)
                     if pRoot then
                         local dist = math.floor((root.Position - pRoot.Position).Magnitude)
                         local role = getPlayerRole(p)
@@ -3571,6 +4015,7 @@ local function Main()
                         end
 
                         local inRange = dist <= Config.ESPDistanceMax
+                        local hpRatio = (pHum and pHum.MaxHealth > 0) and (pHum.Health / pHum.MaxHealth) or 1
                         local text = p.Name
                         if Config.ESPNames then
                             text = "[" .. role .. "] " .. p.Name
@@ -3598,9 +4043,15 @@ local function Main()
                         end
 
                         if Config.ESPBoxes then
-                            update2DBoxESP(p.UserId, p.Character, col, inRange)
+                            update2DBoxESP(p.UserId, p.Character, col, inRange, hpRatio)
                         else
                             removeBoxESPForId(p.UserId)
+                        end
+
+                        if Config.ESPSkeleton then
+                            updateSkeletonESP(p.UserId, p.Character, col, inRange)
+                        else
+                            removeSkeletonForId(p.UserId)
                         end
                     end
                 else
@@ -3614,10 +4065,12 @@ local function Main()
                     end
                     removeTracer("mm2_" .. p.UserId)
                     removeBoxESPForId(p.UserId)
+                    removeSkeletonForId(p.UserId)
                 end
             end
         else
             clear2DBoxESP()
+            clearSkeletonESP()
         end
 
         if Config.GunESP and root then
@@ -3651,26 +4104,67 @@ local function Main()
             end
         end
 
-        if Config.AutoShoot and root and (now - lastShootTick >= 0.5) then
+        if Config.AutoEquipGun and char and hum and murderer and isPlayerAlive(murderer) then
+            local gun, gunParent = getGunTool(char)
             local bp = LocalPlayer:FindFirstChild("Backpack")
-            local gun = (bp and bp:FindFirstChild("Gun")) or (char and char:FindFirstChild("Gun"))
+            if gun and bp and gunParent == bp then
+                pcall(function() hum:EquipTool(gun) end)
+            end
+        end
+
+        if Config.AutoShoot and root and (now - lastShootTick >= 0.45) then
+            local gun, gunParent = getGunTool(char)
+            local bp = LocalPlayer:FindFirstChild("Backpack")
             if gun and murderer and murderer.Character and isPlayerAlive(murderer) then
                 local mRoot = getRootPart(murderer.Character)
                 if mRoot then
-                    if hum and bp and gun.Parent == bp then
-                        hum:EquipTool(gun)
+                    if hum and bp and gunParent == bp then
+                        pcall(function() hum:EquipTool(gun) end)
                     end
+                    local shootRemote = getGunShootRemote(gun)
                     local rayAtt = root:FindFirstChild("GunRaycastAttachment")
                     local origin = rayAtt and rayAtt.WorldCFrame or root.CFrame
-                    local aimPos = computeKnifeAimPos(mRoot) or mRoot.Position
-                    if gun:FindFirstChild("Shoot") then
-                        gun.Shoot:FireServer(origin, CFrame.new(aimPos))
-                        lastShootTick = now
-                        if Config.SingleShot then
-                            Config.AutoShoot = false
-                            if ctrls.AutoShoot then ctrls.AutoShoot.Set(false, true) end
+                    local aimPos = computeAimPos(mRoot) or mRoot.Position
+                    if shootRemote then
+                        local ok = false
+                        if shootRemote:IsA("RemoteEvent") then
+                            ok = pcall(function() shootRemote:FireServer(origin, CFrame.new(aimPos)) end)
+                            if not ok then
+                                ok = pcall(function() shootRemote:FireServer(origin, aimPos) end)
+                            end
+                        elseif shootRemote:IsA("RemoteFunction") then
+                            ok = pcall(function() shootRemote:InvokeServer(origin, CFrame.new(aimPos)) end)
+                        end
+                        if ok then
+                            lastShootTick = now
+                            if Config.SingleShot then
+                                Config.AutoShoot = false
+                                if ctrls.AutoShoot then ctrls.AutoShoot.Set(false, true) end
+                            end
                         end
                     end
+                end
+            end
+        end
+
+        if Config.AutoEquipKnife and char and hum and not isFlinging then
+            local knife, knifeParent = getKnifeTool(char)
+            local bp = LocalPlayer:FindFirstChild("Backpack")
+            if knife and bp and knifeParent == bp then
+                local shouldEquip = Config.KillAura or Config.AutoKill or Config.AutoSilentKnife
+                if not shouldEquip and Config.ProximityKnife and root then
+                    for _, p in ipairs(Players:GetPlayers()) do
+                        if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
+                            local tRoot = getRootPart(p.Character)
+                            if tRoot and (root.Position - tRoot.Position).Magnitude <= Config.KnifeProxDist then
+                                shouldEquip = true
+                                break
+                            end
+                        end
+                    end
+                end
+                if shouldEquip then
+                    pcall(function() hum:EquipTool(knife) end)
                 end
             end
         end
@@ -3680,7 +4174,7 @@ local function Main()
             if knife then
                 local bp = LocalPlayer:FindFirstChild("Backpack")
                 if hum and bp and knifeParent == bp then
-                    hum:EquipTool(knife)
+                    pcall(function() hum:EquipTool(knife) end)
                 end
 
                 local throwRemote = getKnifeThrowRemote(knife)
@@ -3698,7 +4192,7 @@ local function Main()
                                 if tRoot then
                                     local d = (root.Position - tRoot.Position).Magnitude
                                     if Config.AutoSilentKnife or d <= Config.AuraRange then
-                                        local targetPos = computeKnifeAimPos(tRoot)
+                                        local targetPos = computeAimPos(tRoot)
                                         if fireKnifeThrowRemote(throwRemote, originCF, targetPos) then
                                             threwAny = true
                                         end
@@ -3710,13 +4204,13 @@ local function Main()
                             lastKnifeTick = now
                         end
                     else
-                        local target = getClosestKnifeTarget()
+                        local target = getClosestTarget(false)
                         if target and target.Character then
                             local tRoot = getRootPart(target.Character)
                             if tRoot then
                                 local d = (root.Position - tRoot.Position).Magnitude
                                 if Config.AutoSilentKnife or d <= Config.AuraRange then
-                                    local targetPos = computeKnifeAimPos(tRoot)
+                                    local targetPos = computeAimPos(tRoot)
                                     if fireKnifeThrowRemote(throwRemote, originCF, targetPos) then
                                         lastKnifeTick = now
                                     end
@@ -3733,9 +4227,9 @@ local function Main()
                                 if tRoot then
                                     local d = (root.Position - tRoot.Position).Magnitude
                                     if Config.KillAll or d <= Config.AuraRange then
-                                        events.HandleTouched:FireServer(tRoot)
+                                        pcall(function() events.HandleTouched:FireServer(tRoot) end)
                                         if events:FindFirstChild("KnifeStabbed") then
-                                            events.KnifeStabbed:FireServer()
+                                            pcall(function() events.KnifeStabbed:FireServer() end)
                                         end
                                         lastKnifeTick = now
                                         if not Config.KillAll then
@@ -3884,6 +4378,7 @@ local function Main()
                 if h then
                     h.Died:Connect(function()
                         removeBoxESPForId(p.UserId)
+                        removeSkeletonForId(p.UserId)
                         table.insert(deadPlayersList, p.Name)
                         if Config.DeathNotifs then
                             local r = getPlayerRole(p)
@@ -3901,6 +4396,7 @@ local function Main()
             if h then
                 h.Died:Connect(function()
                     removeBoxESPForId(p.UserId)
+                    removeSkeletonForId(p.UserId)
                     table.insert(deadPlayersList, p.Name)
                     if Config.DeathNotifs then
                         local r = getPlayerRole(p)
@@ -3913,6 +4409,7 @@ local function Main()
 
     table.insert(activeConnections, Players.PlayerRemoving:Connect(function(p)
         removeBoxESPForId(p.UserId)
+        removeSkeletonForId(p.UserId)
     end))
 
     table.insert(activeConnections, LocalPlayer.Idled:Connect(function()
@@ -3930,6 +4427,7 @@ local function Main()
         activeConnections = {}
         clearESPCategory("")
         clear2DBoxESP()
+        clearSkeletonESP()
         for id in pairs(trackedTracers) do
             pcall(function() trackedTracers[id]:Remove() end)
         end
@@ -3950,6 +4448,12 @@ local function Main()
             end
         end
         originalHitboxSizes = {}
+        if shootScreenPad and shootScreenPad.Button then
+            pcall(function() shootScreenPad.Button:Destroy() end)
+        end
+        if throwScreenPad and throwScreenPad.Button then
+            pcall(function() throwScreenPad.Button:Destroy() end)
+        end
         if toggleBtn and toggleBtn.Parent then
             pcall(function() toggleBtn:Destroy() end)
         end
@@ -3962,7 +4466,7 @@ end
 
 local ok, err = pcall(Main)
 if not ok then
-    warn("[Kerr Hub V 1.2] Failed to load: " .. tostring(err))
+    warn("[Kerr Hub V 1.4] Failed to load: " .. tostring(err))
     pcall(function()
         local p = game:GetService("Players").LocalPlayer
         local errGui = Instance.new("ScreenGui")
@@ -3979,7 +4483,7 @@ if not ok then
         box.TextWrapped = true
         box.TextSize = 14
         box.Font = Enum.Font.Gotham
-        box.Text = "Kerr Hub V 1.2 failed to load:\n\n" .. tostring(err) .. "\n\nClick to close"
+        box.Text = "Kerr Hub V 1.4 failed to load:\n\n" .. tostring(err) .. "\n\nClick to close"
         box.Parent = errGui
         box.MouseButton1Click:Connect(function()
             errGui:Destroy()
