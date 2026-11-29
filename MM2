@@ -60,8 +60,6 @@ local Config = {
     AutoSilentKnife = false,
     AuraRange = 18,
     ShowAuraRing = false,
-    ProximityKnife = true,
-    KnifeProxDist = 20,
 
     HitboxExpander = false,
     HitboxSize = 10,
@@ -553,51 +551,45 @@ local function fireKnifeThrowRemote(remote, originCF, targetPos)
 end
 
 local function executeKnifeStrikeOnTarget(knife, root, targetRoot)
-    if not root or not targetRoot then return false end
+    if not knife or not root or not targetRoot then return false end
     local fired = false
-    local char = LocalPlayer.Character
-    local activeKnife = knife or getKnifeTool(char)
+    local originPart = getKnifeOriginPart(knife, root)
     local targetChar = targetRoot.Parent
+    local targetHead = targetChar and targetChar:FindFirstChild("Head")
 
-    if activeKnife and activeKnife.Parent == char then
-        pcall(function() activeKnife:Activate() end)
+    if originPart and originPart:IsA("BasePart") and firetouchinterest then
+        fireTouch(originPart, targetRoot)
+        if targetHead and targetHead:IsA("BasePart") then
+            fireTouch(originPart, targetHead)
+        end
+        fired = true
     end
 
-    if activeKnife then
-        local events = activeKnife:FindFirstChild("Events")
-        local handleTouched = events and events:FindFirstChild("HandleTouched")
-        local knifeStabbed = events and events:FindFirstChild("KnifeStabbed")
+    local events = knife:FindFirstChild("Events")
+    local handleTouched = events and events:FindFirstChild("HandleTouched")
+    local knifeStabbed = events and events:FindFirstChild("KnifeStabbed")
 
-        if handleTouched and handleTouched:IsA("RemoteEvent") then
-            if pcall(function() handleTouched:FireServer(targetRoot) end) then
-                fired = true
-            end
-            if targetChar and pcall(function() handleTouched:FireServer(targetChar) end) then
-                fired = true
-            end
-            if knifeStabbed and knifeStabbed:IsA("RemoteEvent") then
-                pcall(function() knifeStabbed:FireServer() end)
-            end
+    if handleTouched and handleTouched:IsA("RemoteEvent") then
+        if pcall(function() handleTouched:FireServer(targetRoot) end) then
+            fired = true
         end
-
-        local throwRemote = getKnifeThrowRemote(activeKnife)
-        if throwRemote then
-            local originPart = getKnifeOriginPart(activeKnife, root)
-            local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
-            local aimPos = computeAimPos(targetRoot) or targetRoot.Position
-            if fireKnifeThrowRemote(throwRemote, originCF, aimPos) then
-                fired = true
-            end
+        if targetHead and targetHead:IsA("BasePart") then
+            pcall(function() handleTouched:FireServer(targetHead) end)
         end
+        if knifeStabbed and knifeStabbed:IsA("RemoteEvent") then
+            pcall(function() knifeStabbed:FireServer() end)
+        end
+    end
 
-        local bladePart = getKnifeOriginPart(activeKnife, root)
-        if bladePart and bladePart:IsA("BasePart") then
-            fireTouch(bladePart, targetRoot)
+    local throwRemote = getKnifeThrowRemote(knife)
+    if throwRemote then
+        local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
+        local aimPos = computeAimPos(targetRoot) or targetRoot.Position
+        if fireKnifeThrowRemote(throwRemote, originCF, aimPos) then
             fired = true
         end
     end
 
-    fireTouch(root, targetRoot)
     return fired
 end
 
@@ -2102,9 +2094,7 @@ local function Main()
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     }, parent)
 
-    -- COMPACT TELEMETRY PILL ("Kerr hub" | FPS | PING)
-    local pillGreen = Color3.fromRGB(74, 222, 128)
-    local pillMuted = Color3.fromRGB(148, 163, 184)
+    -- COMPACT TELEMETRY PILL ("Kerr hub" | FPS | PING) — WHITE BOLD TEXT
     local pillWhiteText = Color3.fromRGB(255, 255, 255)
     local pillTextShadow = Color3.fromRGB(10, 10, 16)
 
@@ -2194,7 +2184,7 @@ local function Main()
         Text = "60",
         Font = Enum.Font.GothamBold,
         TextSize = 11,
-        TextColor3 = pillGreen,
+        TextColor3 = pillWhiteText,
         TextXAlignment = Enum.TextXAlignment.Right,
         ZIndex = 46
     }, telemetryPill)
@@ -2207,7 +2197,7 @@ local function Main()
         Text = "FPS",
         Font = Enum.Font.GothamBold,
         TextSize = 9,
-        TextColor3 = pillMuted,
+        TextColor3 = pillWhiteText,
         TextXAlignment = Enum.TextXAlignment.Left,
         ZIndex = 46
     }, telemetryPill)
@@ -2229,7 +2219,7 @@ local function Main()
         Text = "--",
         Font = Enum.Font.GothamBold,
         TextSize = 11,
-        TextColor3 = pillGreen,
+        TextColor3 = pillWhiteText,
         TextXAlignment = Enum.TextXAlignment.Right,
         ZIndex = 46
     }, telemetryPill)
@@ -2242,7 +2232,7 @@ local function Main()
         Text = "PING",
         Font = Enum.Font.GothamBold,
         TextSize = 9,
-        TextColor3 = pillMuted,
+        TextColor3 = pillWhiteText,
         TextXAlignment = Enum.TextXAlignment.Left,
         ZIndex = 46
     }, telemetryPill)
@@ -3346,33 +3336,23 @@ local function Main()
     ctrls.AutoSilentKnife = toggleRow(combatRight, 6, "Auto Silent Knife Throw", "Automatically throws knife silently at target", nil, function(v) Config.AutoSilentKnife = v end, Config.AutoSilentKnife)
     ctrls.AuraRange = sliderRow(combatRight, 7, "Aura Range", 5, 45, Config.AuraRange, " studs", function(v) Config.AuraRange = v end)
     ctrls.ShowAuraRing = toggleRow(combatRight, 8, "Show Aura Ring", "Draws aura ring under character", nil, function(v) Config.ShowAuraRing = v end, Config.ShowAuraRing)
-    ctrls.ProximityKnife = toggleRow(combatRight, 9, "Proximity Knife", "Alert/trigger when enemy nears", nil, function(v) Config.ProximityKnife = v end, Config.ProximityKnife)
-    ctrls.KnifeProxDist = sliderRow(combatRight, 10, "Proximity Distance", 5, 50, Config.KnifeProxDist, " studs", function(v) Config.KnifeProxDist = v end)
 
-    local function restoreAllHitboxes()
-        for part, info in pairs(originalHitboxSizes) do
-            if part and part.Parent and type(info) == "table" then
-                pcall(function()
-                    part.Size = info.Size or part.Size
-                    part.Transparency = info.Transparency ~= nil and info.Transparency or 1
-                    part.CanCollide = info.CanCollide ~= nil and info.CanCollide or true
-                    part.Massless = info.Massless ~= nil and info.Massless or false
-                end)
-            end
-        end
-        originalHitboxSizes = {}
-    end
-
-    ctrls.HitboxExpander = toggleRow(combatRight, 11, "Hitbox Expander", "Expands target root hitboxes", nil, function(v)
+    ctrls.HitboxExpander = toggleRow(combatRight, 9, "Hitbox Expander", "Expands target root hitboxes", nil, function(v)
         Config.HitboxExpander = v
         if not v then
-            restoreAllHitboxes()
+            for part, sz in pairs(originalHitboxSizes) do
+                if part and part.Parent then
+                    part.Size = sz
+                    part.Transparency = 1
+                end
+            end
+            originalHitboxSizes = {}
         end
     end, Config.HitboxExpander)
-    ctrls.HitboxSize = sliderRow(combatRight, 12, "Hitbox Size", 4, 30, Config.HitboxSize, " studs", function(v) Config.HitboxSize = v end)
-    ctrls.HitboxTransparency = sliderRow(combatRight, 13, "Hitbox Transparency", 0, 1, Config.HitboxTransparency, "", function(v) Config.HitboxTransparency = v end, true)
-    ctrls.FollowMurderer = toggleRow(combatRight, 14, "Murderer Follow", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
-    ctrls.FollowDist = sliderRow(combatRight, 15, "Follow Offset", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
+    ctrls.HitboxSize = sliderRow(combatRight, 10, "Hitbox Size", 4, 30, Config.HitboxSize, " studs", function(v) Config.HitboxSize = v end)
+    ctrls.HitboxTransparency = sliderRow(combatRight, 11, "Hitbox Transparency", 0, 1, Config.HitboxTransparency, "", function(v) Config.HitboxTransparency = v end, true)
+    ctrls.FollowMurderer = toggleRow(combatRight, 12, "Murderer Follow", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
+    ctrls.FollowDist = sliderRow(combatRight, 13, "Follow Offset", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
 
     -- 3. VISUALS TAB (CS2 + BONE + PRE-ROUND ESP)
     local visualsTab = newTab("Visuals", 3)
@@ -3585,10 +3565,16 @@ local function Main()
             pillGoalBorder.Color = Color3.fromRGB(95, 16, 26)
         end
         if pillFpsVal and pillFpsVal.Parent then
-            pillFpsVal.TextColor3 = pillGreen
+            pillFpsVal.TextColor3 = pillWhiteText
+        end
+        if pillFpsUnit and pillFpsUnit.Parent then
+            pillFpsUnit.TextColor3 = pillWhiteText
         end
         if pillPingVal and pillPingVal.Parent then
-            pillPingVal.TextColor3 = pillGreen
+            pillPingVal.TextColor3 = pillWhiteText
+        end
+        if pillPingUnit and pillPingUnit.Parent then
+            pillPingUnit.TextColor3 = pillWhiteText
         end
         if toggleBtn and toggleBtn.Parent then
             toggleBtn.TextColor3 = C.ACCENT
@@ -4422,7 +4408,7 @@ local function Main()
             return
         end
 
-        local diameter = Config.AuraRange * 2
+        local diameter = (tonumber(Config.AuraRange) or 18) * 2
 
         if not auraRingPart or not auraRingPart.Parent then
             auraRingPart = Instance.new("Part")
@@ -4503,7 +4489,7 @@ local function Main()
         local hum = getHumanoid(char)
         local now = tick()
 
-        -- Update FPS & Ping in Telemetry Pill
+        -- Update FPS & Ping in Telemetry Pill (White Bold Text)
         fpsAccum = fpsAccum + (dt or 0)
         fpsFrames = fpsFrames + 1
         if fpsAccum >= 0.35 then
@@ -4523,21 +4509,16 @@ local function Main()
             telemetryPill.Visible = Config.ShowTelemetryPill and true or false
             if Config.ShowTelemetryPill then
                 pillFpsVal.Text = tostring(currentFps)
-                pillFpsVal.TextColor3 = currentFps >= 50 and pillGreen or Color3.fromRGB(251, 191, 36)
+                pillFpsVal.TextColor3 = pillWhiteText
+                pillFpsUnit.TextColor3 = pillWhiteText
 
                 if currentPingMs then
                     pillPingVal.Text = tostring(currentPingMs) .. "ms"
-                    if currentPingMs <= 90 then
-                        pillPingVal.TextColor3 = pillGreen
-                    elseif currentPingMs <= 180 then
-                        pillPingVal.TextColor3 = Color3.fromRGB(251, 191, 36)
-                    else
-                        pillPingVal.TextColor3 = Color3.fromRGB(248, 113, 113)
-                    end
                 else
                     pillPingVal.Text = "--"
-                    pillPingVal.TextColor3 = pillMuted
                 end
+                pillPingVal.TextColor3 = pillWhiteText
+                pillPingUnit.TextColor3 = pillWhiteText
             end
         end
 
@@ -4735,7 +4716,7 @@ local function Main()
             end
         end
 
-        -- Sheriff Auto Shoot with Silent Aim (without Auto Equip Gun)
+        -- Sheriff Auto Shoot with Silent Aim
         if char and hum and root and hum.Health > 0 and not isFlinging then
             local gun = getGunTool(char)
             if gun and Config.AutoShoot and (now - lastShootTick >= 0.22) then
@@ -4753,13 +4734,12 @@ local function Main()
             end
         end
 
-        -- Kill Aura & Auto Silent Knife Throw (respecting Config.AuraRange; no Auto Equip Knife)
+        -- Kill Aura & Silent Knife Throw (respecting AuraRange)
         if char and hum and root and hum.Health > 0 and not isFlinging and not isKillAllRunning then
-            local auraRange = math.max(tonumber(Config.AuraRange) or 18, 1)
             local knife = getKnifeTool(char)
-
-            if (Config.KillAura or Config.AutoSilentKnife) and (now - lastKnifeTick >= 0.14) then
-                local throwRemote = knife and getKnifeThrowRemote(knife)
+            local auraRange = tonumber(Config.AuraRange) or 18
+            if knife and (Config.KillAura or Config.AutoSilentKnife) and (now - lastKnifeTick >= 0.14) then
+                local throwRemote = getKnifeThrowRemote(knife)
                 local wantsThrow = Config.AutoSilentKnife or (Config.KillMode == "Throw")
 
                 if wantsThrow and throwRemote then
@@ -4795,13 +4775,11 @@ local function Main()
 
                     local struck = false
                     for _, entry in ipairs(candidates) do
-                        if entry.root and entry.root.Parent and isPlayerAlive(entry.player) then
-                            if executeKnifeStrikeOnTarget(knife, root, entry.root) then
-                                struck = true
-                            end
-                            if Config.KillMode == "Legit" then
-                                break
-                            end
+                        if executeKnifeStrikeOnTarget(knife, root, entry.root) then
+                            struck = true
+                        end
+                        if Config.KillMode == "Legit" then
+                            break
                         end
                     end
 
@@ -4812,47 +4790,18 @@ local function Main()
             end
         end
 
-        -- Hitbox Expander (safe part scaling + cleanup when dead/left)
-        if Config.HitboxExpander and not isFlinging then
-            local hbSizeVal = math.clamp(tonumber(Config.HitboxSize) or 10, 2, 40)
-            local hbTranspVal = math.clamp(tonumber(Config.HitboxTransparency) or 0.6, 0, 1)
-            local hbVec = Vector3.new(hbSizeVal, hbSizeVal, hbSizeVal)
-
+        if Config.HitboxExpander then
             for _, p in ipairs(Players:GetPlayers()) do
                 if p ~= LocalPlayer and p.Character and isPlayerAlive(p) then
                     local hrp = p.Character:FindFirstChild("HumanoidRootPart")
-                        or p.Character:FindFirstChild("Torso")
-                        or p.Character:FindFirstChild("UpperTorso")
-                    if hrp and hrp:IsA("BasePart") then
+                    if hrp then
                         if not originalHitboxSizes[hrp] then
-                            originalHitboxSizes[hrp] = {
-                                Size = hrp.Size,
-                                Transparency = hrp.Transparency,
-                                CanCollide = hrp.CanCollide,
-                                Massless = hrp.Massless
-                            }
+                            originalHitboxSizes[hrp] = hrp.Size
                         end
-                        pcall(function()
-                            hrp.Size = hbVec
-                            hrp.Transparency = hbTranspVal
-                            hrp.CanCollide = false
-                            hrp.Massless = true
-                        end)
+                        hrp.Size = Vector3.new(Config.HitboxSize, Config.HitboxSize, Config.HitboxSize)
+                        hrp.Transparency = Config.HitboxTransparency
+                        hrp.CanCollide = false
                     end
-                end
-            end
-
-            for part, info in pairs(originalHitboxSizes) do
-                if not part or not part.Parent or not part.Parent:FindFirstChildOfClass("Humanoid") or (part.Parent:FindFirstChildOfClass("Humanoid").Health <= 0) then
-                    if part and part.Parent and type(info) == "table" then
-                        pcall(function()
-                            part.Size = info.Size or part.Size
-                            part.Transparency = info.Transparency ~= nil and info.Transparency or 1
-                            part.CanCollide = info.CanCollide ~= nil and info.CanCollide or true
-                            part.Massless = info.Massless ~= nil and info.Massless or false
-                        end)
-                    end
-                    originalHitboxSizes[part] = nil
                 end
             end
         end
@@ -5010,7 +4959,13 @@ local function Main()
         end
         safeRemoveDrawing(fovCircle)
         fovCircle = nil
-        restoreAllHitboxes()
+        for part, sz in pairs(originalHitboxSizes) do
+            if part and part.Parent then
+                part.Size = sz
+                part.Transparency = 1
+            end
+        end
+        originalHitboxSizes = {}
         if soundFolder and soundFolder.Parent then
             pcall(function() soundFolder:Destroy() end)
         end
