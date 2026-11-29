@@ -40,15 +40,15 @@ local Config = {
     ShowTelemetryPill = true,
 
     ShowQuickDock = true,
-    QuickDockSize = 54,
+    QuickDockSize = 44,
     LockQuickButtons = false,
 
     AutoShoot = false,
-    SilentAim = false,
+    SilentAim = true,
     AimPrediction = true,
     PingComp = true,
     SingleShot = false,
-    FOVRadius = 160,
+    FOVRadius = 220,
     ShowFOV = false,
     AutoEquipGun = true,
     GrabGunAuto = false,
@@ -95,8 +95,7 @@ local Config = {
     QuickFarm = false,
     CoinBagCap = 40,
 
-    FlingStyle = "Orbit",
-    FlingPower = 110,
+    FlingPower = 135,
 
     SaveSlot1 = nil,
     SaveSlot2 = nil,
@@ -234,6 +233,8 @@ local originalHitboxSizes = {}
 local isFlinging = false
 local isKillAllRunning = false
 local selectedFlingPlayerName = nil
+local lastTargetVelocity = {}
+local lastTargetSampleTime = {}
 
 local function safeDrawingNew(className)
     if not Drawing or not Drawing.new then return nil end
@@ -347,6 +348,15 @@ local function getRootPart(char)
         or char:FindFirstChildWhichIsA("BasePart")
 end
 
+local function getAimPart(char)
+    if not char then return nil end
+    return char:FindFirstChild("Head")
+        or char:FindFirstChild("HumanoidRootPart")
+        or char:FindFirstChild("UpperTorso")
+        or char:FindFirstChild("Torso")
+        or char:FindFirstChildWhichIsA("BasePart")
+end
+
 local function getHumanoid(char)
     if not char then return nil end
     return char:FindFirstChildOfClass("Humanoid")
@@ -384,6 +394,85 @@ local function hasRoleTool(container, roleKind)
         end
     end
     return false
+end
+
+local function getGunTool(char)
+    local bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+    local containers = {}
+    if char then table.insert(containers, char) end
+    if bp then table.insert(containers, bp) end
+
+    for _, container in ipairs(containers) do
+        for _, item in ipairs(container:GetChildren()) do
+            if item:IsA("Tool") then
+                local lname = string.lower(item.Name)
+                if item.Name == "Gun"
+                    or string.find(lname, "gun", 1, true)
+                    or string.find(lname, "revolver", 1, true)
+                    or string.find(lname, "pistol", 1, true)
+                    or item:FindFirstChild("GunScript")
+                    or item:FindFirstChild("GunLocal") then
+                    return item, container
+                end
+            end
+        end
+    end
+    return nil, nil
+end
+
+local function ensureGunEquipped(char, hum)
+    if not char or not hum or hum.Health <= 0 then return nil end
+    local gun, gunParent = getGunTool(char)
+    if not gun then return nil end
+    local bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+    if gunParent == bp and gun.Parent == bp then
+        pcall(function() hum:EquipTool(gun) end)
+        local equipped = char:FindFirstChild(gun.Name) or char:FindFirstChildWhichIsA("Tool")
+        if equipped then return equipped end
+    end
+    return gun
+end
+
+local function getGunShootRemote(gun)
+    if not gun then return nil end
+    local direct = gun:FindFirstChild("Shoot")
+    if direct and (direct:IsA("RemoteEvent") or direct:IsA("RemoteFunction")) then
+        return direct
+    end
+    for _, desc in ipairs(gun:GetDescendants()) do
+        if desc:IsA("RemoteEvent") or desc:IsA("RemoteFunction") then
+            local lname = string.lower(desc.Name)
+            if desc.Name == "Shoot" or string.find(lname, "shoot", 1, true) or string.find(lname, "fire", 1, true) then
+                return desc
+            end
+        end
+    end
+    return nil
+end
+
+local function getGunOriginCFrame(gun, char, root)
+    if gun then
+        for _, name in ipairs({"Muzzle", "Handle", "Barrel", "Part"}) do
+            local found = gun:FindFirstChild(name, true)
+            if found and found:IsA("BasePart") then
+                return found.CFrame
+            end
+        end
+    end
+    if root then
+        local rayAtt = root:FindFirstChild("GunRaycastAttachment")
+        if rayAtt and rayAtt:IsA("Attachment") then
+            return rayAtt.WorldCFrame
+        end
+        return root.CFrame
+    end
+    if char then
+        local head = char:FindFirstChild("Head")
+        if head and head:IsA("BasePart") then
+            return head.CFrame
+        end
+    end
+    return Camera and Camera.CFrame or CFrame.new()
 end
 
 local function getKnifeTool(char)
@@ -468,14 +557,104 @@ local function getKnifeOriginPart(knife, root)
     return root
 end
 
+local function getPingMs()
+    local ping = 0
+    pcall(function()
+        local net = Stats and Stats:FindFirstChild("Network")
+        local serverStats = net and net:FindFirstChild("ServerStatsItem")
+        local dataPing = serverStats and serverStats:FindFirstChild("Data Ping")
+        if dataPing and dataPing.GetValue then
+            ping = math.floor(dataPing:GetValue() + 0.5)
+        end
+    end)
+    if ping <= 0 then
+        pcall(function()
+            ping = math.floor((LocalPlayer:GetNetworkPing() * 1000) + 0.5)
+        end)
+    end
+    return math.clamp(ping, 0, 9999)
+end
+
+local function computeMovingAimPos(targetChar, travelSpeed)
+    if not targetChar then return nil end
+    local aimPart = getAimPart(targetChar) or getRootPart(targetChar)
+    if not aimPart then return nil end
+
+    local root = getRootPart(targetChar) or aimPart
+    local basePos = aimPart.Position
+    local vel = aimPart.AssemblyLinearVelocity
+    if vel.Magnitude < 0.5 and root and root.AssemblyLinearVelocity.Magnitude > 0.5 then
+        vel = root.AssemblyLinearVelocity
+    end
+
+    local key = tostring(targetChar:GetDebugId())
+    local now = tick()
+    local prevVel = lastTargetVelocity[key]
+    local prevTime = lastTargetSampleTime[key]
+    local accel = Vector3.zero
+    if prevVel and prevTime and (now - prevTime) > 0.01 and (now - prevTime) < 0.25 then
+        accel = (vel - prevVel) / (now - prevTime)
+        accel = Vector3.new(
+            math.clamp(accel.X, -85, 85),
+            math.clamp(accel.Y * 0.35, -35, 35),
+            math.clamp(accel.Z, -85, 85)
+        )
+    end
+    lastTargetVelocity[key] = vel
+    lastTargetSampleTime[key] = now
+
+    if not Config.AimPrediction then
+        return basePos
+    end
+
+    local pingSec = Config.PingComp and math.clamp(getPingMs() / 1000, 0.02, 0.35) or 0.05
+    local originPos = (Camera and Camera.CFrame.Position) or (getRootPart(LocalPlayer.Character) and getRootPart(LocalPlayer.Character).Position) or basePos
+    local dist = (basePos - originPos).Magnitude
+    local bulletFlight = (travelSpeed and travelSpeed > 20) and math.clamp(dist / travelSpeed, 0, 0.25) or 0.03
+    local leadTime = math.clamp(pingSec + bulletFlight + 0.045, 0.04, 0.42)
+
+    local predicted = basePos + (vel * leadTime) + (0.5 * accel * (leadTime ^ 2) * 0.35)
+    return predicted
+end
+
 local function computeKnifeAimPos(targetRoot)
     if not targetRoot then return nil end
-    local pos = targetRoot.Position
-    if Config.AimPrediction then
-        local lead = Config.PingComp and 0.16 or 0.12
-        pos = pos + (targetRoot.AssemblyLinearVelocity * lead)
+    return computeMovingAimPos(targetRoot.Parent, 145) or targetRoot.Position
+end
+
+local function fireGunAtTarget(gun, char, root, targetPlayer)
+    if not gun or not targetPlayer or not targetPlayer.Character then return false end
+    local aimPart = getAimPart(targetPlayer.Character) or getRootPart(targetPlayer.Character)
+    if not aimPart then return false end
+
+    local originCF = getGunOriginCFrame(gun, char, root)
+    local aimPos = computeMovingAimPos(targetPlayer.Character, 260) or aimPart.Position
+    local targetCF = CFrame.new(aimPos)
+
+    local shootRemote = getGunShootRemote(gun)
+    if shootRemote then
+        if shootRemote:IsA("RemoteEvent") then
+            if pcall(function() shootRemote:FireServer(originCF, targetCF) end) then
+                return true
+            end
+            if pcall(function() shootRemote:FireServer(originCF.Position, aimPos) end) then
+                return true
+            end
+            if pcall(function() shootRemote:FireServer(targetCF) end) then
+                return true
+            end
+        elseif shootRemote:IsA("RemoteFunction") then
+            if pcall(function() shootRemote:InvokeServer(originCF, targetCF) end) then
+                return true
+            end
+            if pcall(function() shootRemote:InvokeServer(originCF.Position, aimPos) end) then
+                return true
+            end
+        end
     end
-    return pos
+
+    pcall(function() gun:Activate() end)
+    return shootRemote ~= nil
 end
 
 local function fireKnifeThrowRemote(remote, originCF, targetPos)
@@ -581,15 +760,14 @@ end
 
 local function findRoleTarget(roleKind)
     local murderer, sheriff = getRolePlayers()
-    if roleKind == "Murderer" and murderer and murderer.Character and getRootPart(murderer.Character) then
+    if roleKind == "Murderer" and murderer and murderer.Character and getAimPart(murderer.Character) then
         return murderer
-    elseif roleKind == "Sheriff" and sheriff and sheriff.Character and getRootPart(sheriff.Character) then
+    elseif roleKind == "Sheriff" and sheriff and sheriff.Character and getAimPart(sheriff.Character) then
         return sheriff
     end
 
-    -- Fallback scan if role attributes are delayed but a tool is present
     for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LocalPlayer and isPlayerAlive(p) and p.Character and getRootPart(p.Character) then
+        if p ~= LocalPlayer and isPlayerAlive(p) and p.Character and getAimPart(p.Character) then
             local bp = p:FindFirstChild("Backpack")
             local char = p.Character
             if hasRoleTool(bp, roleKind) or hasRoleTool(char, roleKind) then
@@ -734,24 +912,6 @@ local function interactWithGunDrop(gunPart, gunObj)
     if rHand then
         fireTouch(rHand, gunPart)
     end
-end
-
-local function getPingMs()
-    local ping = 0
-    pcall(function()
-        local net = Stats and Stats:FindFirstChild("Network")
-        local serverStats = net and net:FindFirstChild("ServerStatsItem")
-        local dataPing = serverStats and serverStats:FindFirstChild("Data Ping")
-        if dataPing and dataPing.GetValue then
-            ping = math.floor(dataPing:GetValue() + 0.5)
-        end
-    end)
-    if ping <= 0 then
-        pcall(function()
-            ping = math.floor((LocalPlayer:GetNetworkPing() * 1000) + 0.5)
-        end)
-    end
-    return math.clamp(ping, 0, 9999)
 end
 
 local function getRoundInfo()
@@ -962,31 +1122,28 @@ end
 function Actions.ShootMurderer()
     local murderer = findRoleTarget("Murderer")
     local char = LocalPlayer.Character
-    local bp = LocalPlayer:FindFirstChild("Backpack")
-    local gun = (bp and bp:FindFirstChild("Gun")) or (char and char:FindFirstChild("Gun"))
+    local hum = getHumanoid(char)
+    local root = getRootPart(char)
+    if not char or not hum or not root or hum.Health <= 0 then
+        SendNotification("Kerr Hub", "Character not ready.", 2)
+        return
+    end
+
+    local gun = getGunTool(char)
     if not gun then
         SendNotification("Kerr Hub", "You do not have the Gun!", 2)
         return
     end
-    if not murderer or not murderer.Character then
+    if not murderer or not murderer.Character or not isPlayerAlive(murderer) then
         SendNotification("Kerr Hub", "Murderer not found or deceased!", 2)
         return
     end
 
-    local hum = getHumanoid(char)
-    if hum and bp and gun.Parent == bp then
-        hum:EquipTool(gun)
-        task.wait(0.1)
-    end
-
-    local root = getRootPart(char)
-    local mRoot = getRootPart(murderer.Character)
-    if root and mRoot and gun:FindFirstChild("Shoot") then
-        local rayAtt = root:FindFirstChild("GunRaycastAttachment")
-        local origin = rayAtt and rayAtt.WorldCFrame or root.CFrame
-        local targetPos = computeKnifeAimPos(mRoot) or mRoot.Position
-        gun.Shoot:FireServer(origin, CFrame.new(targetPos))
-        SendNotification("Kerr Hub", "Shot fired at Murderer (" .. murderer.Name .. ")!", 2)
+    gun = ensureGunEquipped(char, hum) or gun
+    if fireGunAtTarget(gun, char, root, murderer) then
+        SendNotification("Kerr Hub", "Shot fired at moving Murderer (" .. murderer.Name .. ")!", 2)
+    else
+        SendNotification("Kerr Hub", "Unable to trigger Gun shoot remote.", 2)
     end
 end
 
@@ -1185,7 +1342,7 @@ function Actions.TeleportLocation2()
     end
 end
 
--- FLING V2 ENGINE (IMPROVED TARGETING + OWNERSHIP + KINEMATICS)
+-- UPGRADED FLING ENGINE (RELIABLE TARGET LOCK + IMPULSE + CLEANUP)
 local function cleanupFlingMovers(root)
     if not root then return end
     for _, obj in ipairs(root:GetChildren()) do
@@ -1271,14 +1428,13 @@ local function flingCharacter(targetPlayerOrChar)
     end
 
     local ranOk, runErr = pcall(function()
-        local power = math.max(tonumber(Config.FlingPower) or 110, 25)
-        local spinVel = math.max(power * 380, 52000)
-        local launchMag = math.max(power * 165, 18500)
+        local power = math.max(tonumber(Config.FlingPower) or 135, 30)
+        local spinVel = math.max(power * 450, 65000)
+        local launchMag = math.max(power * 210, 24000)
 
         refreshFlingOwnership()
         cleanupFlingMovers(root)
 
-        -- Prepare character parts before attaching physics movers
         for _, child in ipairs(char:GetDescendants()) do
             if child:IsA("BasePart") then
                 child.CanCollide = false
@@ -1297,14 +1453,14 @@ local function flingCharacter(targetPlayerOrChar)
 
         local bAV = Instance.new("BodyAngularVelocity")
         bAV.Name = "FlingTorque"
-        bAV.AngularVelocity = Vector3.new(spinVel * 0.95, spinVel * 2.0, spinVel * 0.95)
+        bAV.AngularVelocity = Vector3.new(spinVel, spinVel * 2.2, spinVel)
         bAV.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
         bAV.P = 1e9
         bAV.Parent = root
 
         local bV = Instance.new("BodyVelocity")
         bV.Name = "FlingVelocity"
-        bV.Velocity = Vector3.new(0, launchMag * 0.9, 0)
+        bV.Velocity = Vector3.new(0, launchMag, 0)
         bV.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
         bV.P = 1e9
         bV.Parent = root
@@ -1330,7 +1486,7 @@ local function flingCharacter(targetPlayerOrChar)
         end)
 
         local startTime = tick()
-        local duration = 2.2
+        local duration = 2.4
 
         while tick() - startTime < duration do
             char = LocalPlayer.Character
@@ -1352,52 +1508,28 @@ local function flingCharacter(targetPlayerOrChar)
             refreshFlingOwnership()
 
             local elapsed = tick() - startTime
-            local style = Config.FlingStyle
             local targetVel = tRoot.AssemblyLinearVelocity or Vector3.zero
-            local leadPos = tRoot.Position + (targetVel * 0.18)
+            local leadPos = tRoot.Position + (targetVel * 0.2)
+            local angle = elapsed * 44
+            local offset = Vector3.new(
+                math.cos(angle) * 0.85,
+                math.sin(elapsed * 32) * 0.65,
+                math.sin(angle) * 0.85
+            )
 
-            if style == "Velocity" then
-                local surgeX = math.sin(elapsed * 46) * launchMag
-                local surgeZ = math.cos(elapsed * 46) * launchMag
-                local surgeY = launchMag * (0.95 + 0.35 * math.sin(elapsed * 28))
-                root.CFrame = CFrame.new(leadPos + Vector3.new(0, 0.15, 0))
-                bV.Velocity = Vector3.new(surgeX, surgeY, surgeZ)
-                bAV.AngularVelocity = Vector3.new(spinVel, spinVel * 1.6, spinVel)
-                root.AssemblyLinearVelocity = bV.Velocity
-                root.AssemblyAngularVelocity = bAV.AngularVelocity
-            elseif style == "Torque" then
-                local snap = Vector3.new(
-                    math.sin(elapsed * 60) * 0.5,
-                    math.cos(elapsed * 52) * 0.35,
-                    math.cos(elapsed * 60) * 0.5
-                )
-                root.CFrame = CFrame.new(leadPos + snap) * CFrame.Angles(elapsed * 26, elapsed * 38, elapsed * 22)
-                bV.Velocity = Vector3.new(
-                    math.cos(elapsed * 42) * launchMag,
-                    launchMag * 1.15,
-                    math.sin(elapsed * 42) * launchMag
-                )
-                bAV.AngularVelocity = Vector3.new(spinVel * 1.3, spinVel * 2.2, spinVel * 1.3)
-                root.AssemblyLinearVelocity = bV.Velocity
-                root.AssemblyAngularVelocity = bAV.AngularVelocity
-            else
-                local angle = elapsed * 38
-                local radius = 1.0
-                local orbitOffset = Vector3.new(
-                    math.cos(angle) * radius,
-                    math.sin(elapsed * 26) * 0.75,
-                    math.sin(angle) * radius
-                )
-                root.CFrame = CFrame.new(leadPos + orbitOffset, leadPos)
-                bV.Velocity = Vector3.new(
-                    math.cos(angle) * launchMag * 1.2,
-                    launchMag * 1.1,
-                    math.sin(angle) * launchMag * 1.2
-                )
-                bAV.AngularVelocity = Vector3.new(spinVel * 1.15, spinVel * 1.95, spinVel * 1.15)
-                root.AssemblyLinearVelocity = bV.Velocity
-                root.AssemblyAngularVelocity = bAV.AngularVelocity
-            end
+            root.CFrame = CFrame.new(leadPos + offset, leadPos) * CFrame.Angles(elapsed * 24, elapsed * 36, elapsed * 20)
+            local pushVel = Vector3.new(
+                math.cos(angle) * launchMag * 1.25,
+                launchMag * 1.15,
+                math.sin(angle) * launchMag * 1.25
+            )
+            bV.Velocity = pushVel
+            bAV.AngularVelocity = Vector3.new(spinVel * 1.2, spinVel * 2.2, spinVel * 1.2)
+            root.AssemblyLinearVelocity = pushVel
+            root.AssemblyAngularVelocity = bAV.AngularVelocity
+            pcall(function()
+                root:ApplyImpulse(pushVel * root.AssemblyMass * 0.25)
+            end)
 
             RunService.Heartbeat:Wait()
         end
@@ -1409,53 +1541,53 @@ local function flingCharacter(targetPlayerOrChar)
 
     restoreState()
     if not ranOk then
-        warn("[Fling V2] Recovering from error: " .. tostring(runErr))
+        warn("[Fling] Recovering from error: " .. tostring(runErr))
     end
 end
 
 function Actions.FlingMurderer()
     if isFlinging then
-        SendNotification("Fling V2", "Already flinging a target...", 1.5)
+        SendNotification("Fling", "Already flinging a target...", 1.5)
         return
     end
     local murderer = findRoleTarget("Murderer")
     if murderer and murderer.Character then
-        SendNotification("Fling V2", "Flinging Murderer (" .. murderer.Name .. ")...", 2)
+        SendNotification("Fling", "Flinging Murderer (" .. murderer.Name .. ")...", 2)
         task.spawn(flingCharacter, murderer)
     else
-        SendNotification("Fling V2", "Murderer not found or dead.", 2)
+        SendNotification("Fling", "Murderer not found or dead.", 2)
     end
 end
 
 function Actions.FlingSheriff()
     if isFlinging then
-        SendNotification("Fling V2", "Already flinging a target...", 1.5)
+        SendNotification("Fling", "Already flinging a target...", 1.5)
         return
     end
     local sheriff = findRoleTarget("Sheriff")
     if sheriff and sheriff.Character then
-        SendNotification("Fling V2", "Flinging Sheriff (" .. sheriff.Name .. ")...", 2)
+        SendNotification("Fling", "Flinging Sheriff (" .. sheriff.Name .. ")...", 2)
         task.spawn(flingCharacter, sheriff)
     else
-        SendNotification("Fling V2", "Sheriff not found or dead.", 2)
+        SendNotification("Fling", "Sheriff not found or dead.", 2)
     end
 end
 
 function Actions.FlingSelectedPlayer()
     if isFlinging then
-        SendNotification("Fling V2", "Already flinging a target...", 1.5)
+        SendNotification("Fling", "Already flinging a target...", 1.5)
         return
     end
     if not selectedFlingPlayerName or selectedFlingPlayerName == "None" then
-        SendNotification("Fling V2", "Select a player from the Fling Player List first.", 2)
+        SendNotification("Fling", "Select a player from the Fling Player List first.", 2)
         return
     end
     local targetPlayer = Players:FindFirstChild(selectedFlingPlayerName)
     if targetPlayer and targetPlayer ~= LocalPlayer and targetPlayer.Character and isPlayerAlive(targetPlayer) then
-        SendNotification("Fling V2", "Flinging " .. targetPlayer.Name .. "...", 2)
+        SendNotification("Fling", "Flinging " .. targetPlayer.Name .. "...", 2)
         task.spawn(flingCharacter, targetPlayer)
     else
-        SendNotification("Fling V2", "Selected player not found or dead.", 2)
+        SendNotification("Fling", "Selected player not found or dead.", 2)
         RefreshFlingPlayerList()
     end
 end
@@ -1627,43 +1759,54 @@ if hookmetamethod and getnamecallmethod then
             local remoteName = tostring(self.Name)
             local lremote = string.lower(remoteName)
             local isKnifeThrowRemote = (remoteName == "KnifeThrown") or string.find(lremote, "throw", 1, true)
+            local isGunShootRemote = (remoteName == "Shoot") or string.find(lremote, "shoot", 1, true)
 
             if isKnifeThrowRemote and (Config.KnifeSilentAim or Config.AutoSilentKnife or Config.SilentAim) then
                 local args = {...}
                 local target = getClosestKnifeTarget()
                 if target and target.Character then
-                    local tRoot = getRootPart(target.Character)
-                    if tRoot then
-                        local targetPos = computeKnifeAimPos(tRoot)
-                        if targetPos then
-                            if typeof(args[2]) == "CFrame" then
-                                args[2] = CFrame.new(targetPos)
-                            elseif typeof(args[2]) == "Vector3" then
-                                args[2] = targetPos
-                            elseif typeof(args[1]) == "CFrame" then
-                                args[1] = CFrame.new(targetPos)
-                            elseif typeof(args[1]) == "Vector3" then
-                                args[1] = targetPos
-                            else
-                                args[2] = CFrame.new(targetPos)
-                            end
-                            if setnamecallmethod then setnamecallmethod(method) end
-                            return oldNamecall(self, unpack(args))
+                    local aimPart = getAimPart(target.Character) or getRootPart(target.Character)
+                    if aimPart then
+                        local targetPos = computeMovingAimPos(target.Character, 145) or aimPart.Position
+                        if typeof(args[2]) == "CFrame" then
+                            args[2] = CFrame.new(targetPos)
+                        elseif typeof(args[2]) == "Vector3" then
+                            args[2] = targetPos
+                        elseif typeof(args[1]) == "CFrame" then
+                            args[1] = CFrame.new(targetPos)
+                        elseif typeof(args[1]) == "Vector3" then
+                            args[1] = targetPos
+                        else
+                            args[2] = CFrame.new(targetPos)
                         end
+                        if setnamecallmethod then setnamecallmethod(method) end
+                        return oldNamecall(self, unpack(args))
                     end
                 end
-            elseif remoteName == "Shoot" and Config.SilentAim then
+            elseif isGunShootRemote and Config.SilentAim then
                 local args = {...}
                 local murderer = findRoleTarget("Murderer")
-                if murderer and murderer.Character then
-                    local mRoot = getRootPart(murderer.Character)
-                    if mRoot then
-                        local targetPos = computeKnifeAimPos(mRoot)
-                        if targetPos then
-                            args[2] = CFrame.new(targetPos)
-                            if setnamecallmethod then setnamecallmethod(method) end
-                            return oldNamecall(self, unpack(args))
+                if murderer and murderer.Character and isPlayerAlive(murderer) then
+                    local aimPart = getAimPart(murderer.Character) or getRootPart(murderer.Character)
+                    if aimPart then
+                        local targetPos = computeMovingAimPos(murderer.Character, 260) or aimPart.Position
+                        local redirected = false
+                        for idx = #args, 1, -1 do
+                            if typeof(args[idx]) == "CFrame" then
+                                args[idx] = CFrame.new(targetPos)
+                                redirected = true
+                                break
+                            elseif typeof(args[idx]) == "Vector3" then
+                                args[idx] = targetPos
+                                redirected = true
+                                break
+                            end
                         end
+                        if not redirected then
+                            args[2] = CFrame.new(targetPos)
+                        end
+                        if setnamecallmethod then setnamecallmethod(method) end
+                        return oldNamecall(self, unpack(args))
                     end
                 end
             end
@@ -1797,193 +1940,97 @@ local function Main()
         end
     end)
 
-    -- ROUND DARK THEME GLASS FLOATING DOCK (GRAB GUN 🔫 · KILL ALL 💀 · THROW KNIFE 🔪 + LOCK)
-    local function createGlassRoundButton(parentFrame, name, iconText, accentColor, onClick)
-        local btnSize = tonumber(Config.QuickDockSize) or 54
-        local btn = make("TextButton", {
-            Name = name,
-            Size = UDim2.fromOffset(btnSize, btnSize),
-            BackgroundColor3 = Color3.fromRGB(16, 15, 22),
-            BackgroundTransparency = 0.22,
-            Text = iconText,
-            Font = Enum.Font.GothamBold,
-            TextSize = math.clamp(math.floor(btnSize * 0.42), 18, 32),
-            TextColor3 = Color3.fromRGB(255, 255, 255),
-            BorderSizePixel = 0,
-            AutoButtonColor = false,
-            ZIndex = 53
-        }, parentFrame)
-        corner(btn, math.floor(btnSize / 2))
-
-        local stroke = make("UIStroke", {
-            Color = accentColor or Color3.fromRGB(255, 255, 255),
-            Thickness = 1.5,
-            Transparency = 0.25
-        }, btn)
-
-        local grad = make("UIGradient", {
-            Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, Color3.fromRGB(42, 38, 56)),
-                ColorSequenceKeypoint.new(1, Color3.fromRGB(14, 13, 20))
-            }),
-            Rotation = 135
-        }, btn)
-
-        local btnDragging = false
-        local btnMoved = false
-        local btnDragStart, btnDockStartPos
-
-        btn.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                btnDragging = true
-                btnMoved = false
-                btnDragStart = input.Position
-                if parentFrame.Parent and parentFrame.Parent:IsA("GuiObject") then
-                    btnDockStartPos = parentFrame.Parent.Position
-                end
-            end
-        end)
-
-        UIS.InputChanged:Connect(function(input)
-            if btnDragging and not Config.LockQuickButtons and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                local delta = input.Position - btnDragStart
-                if delta.Magnitude > 7 then
-                    btnMoved = true
-                end
-                if parentFrame.Parent and parentFrame.Parent:IsA("GuiObject") and btnDockStartPos then
-                    parentFrame.Parent.Position = UDim2.new(
-                        btnDockStartPos.X.Scale,
-                        btnDockStartPos.X.Offset + delta.X,
-                        btnDockStartPos.Y.Scale,
-                        btnDockStartPos.Y.Offset + delta.Y
-                    )
-                end
-            end
-        end)
-
-        UIS.InputEnded:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                btnDragging = false
-            end
-        end)
-
-        btn.MouseButton1Click:Connect(function()
-            if not btnMoved and onClick then
-                tween(btn, 0.08, {BackgroundTransparency = 0.05})
-                task.delay(0.09, function()
-                    if btn and btn.Parent then
-                        tween(btn, 0.14, {BackgroundTransparency = 0.22})
-                    end
-                end)
-                onClick()
-            end
-            btnMoved = false
-        end)
-
-        return {
-            Button = btn,
-            Stroke = stroke,
-            Gradient = grad
-        }
-    end
-
-    local quickDockContainer = make("Frame", {
-        Name = "KerrHubQuickDockContainer",
-        Size = UDim2.fromOffset(230, 68),
-        Position = UDim2.new(1, -246, 0.5, -34),
-        BackgroundTransparency = 1,
+    -- SINGLE COMPACT ROUND DARK-GLASS FLOATING BUTTON (SMALL LABEL: "KH")
+    local quickBtnSize = math.clamp(math.floor(tonumber(Config.QuickDockSize) or 44), 34, 72)
+    local quickSingleBtn = make("TextButton", {
+        Name = "KerrHubSingleBtn",
+        Size = UDim2.fromOffset(quickBtnSize, quickBtnSize),
+        Position = UDim2.new(1, -68, 0.5, -22),
+        BackgroundColor3 = Color3.fromRGB(16, 15, 22),
+        BackgroundTransparency = 0.24,
+        Text = "KH",
+        Font = Enum.Font.GothamBlack,
+        TextSize = math.clamp(math.floor(quickBtnSize * 0.30), 10, 20),
+        TextColor3 = Color3.fromRGB(255, 255, 255),
         BorderSizePixel = 0,
-        ZIndex = 52,
+        AutoButtonColor = false,
+        ZIndex = 53,
         Visible = Config.ShowQuickDock
     }, gui)
+    corner(quickSingleBtn, math.floor(quickBtnSize / 2))
 
-    local quickDockGlass = make("Frame", {
-        Name = "KerrHubQuickDock",
-        Size = UDim2.new(1, 0, 0, 66),
-        Position = UDim2.fromOffset(0, 0),
-        BackgroundColor3 = Color3.fromRGB(15, 14, 20),
-        BackgroundTransparency = 0.34,
-        BorderSizePixel = 0,
-        ZIndex = 52
-    }, quickDockContainer)
-    corner(quickDockGlass, 33)
-
-    local quickDockStroke = make("UIStroke", {
+    local quickSingleStroke = make("UIStroke", {
         Color = Color3.fromRGB(211, 164, 232),
-        Thickness = 1.4,
-        Transparency = 0.3
-    }, quickDockGlass)
+        Thickness = 1.5,
+        Transparency = 0.2
+    }, quickSingleBtn)
 
-    local quickButtonsRow = make("Frame", {
-        Name = "ButtonsRow",
-        Size = UDim2.new(1, -16, 1, 0),
-        Position = UDim2.fromOffset(8, 0),
-        BackgroundTransparency = 1,
-        ZIndex = 53
-    }, quickDockGlass)
+    make("UIGradient", {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(44, 38, 58)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(14, 13, 20))
+        }),
+        Rotation = 135
+    }, quickSingleBtn)
 
-    local quickLayout = make("UIListLayout", {
-        FillDirection = Enum.FillDirection.Horizontal,
-        HorizontalAlignment = Enum.HorizontalAlignment.Center,
-        VerticalAlignment = Enum.VerticalAlignment.Center,
-        Padding = UDim.new(0, 8),
-        SortOrder = Enum.SortOrder.LayoutOrder
-    }, quickButtonsRow)
+    local quickBtnDragging = false
+    local quickBtnMoved = false
+    local quickBtnDragStart, quickBtnStartPos
 
-    local grabGunQuick = createGlassRoundButton(quickButtonsRow, "QuickGrabGun", "🔫", Color3.fromRGB(96, 165, 250), Actions.GrabGun)
-    grabGunQuick.Button.LayoutOrder = 1
-
-    local killAllQuick = createGlassRoundButton(quickButtonsRow, "QuickKillAll", "💀", Color3.fromRGB(240, 80, 100), Actions.KillAllInstant)
-    killAllQuick.Button.LayoutOrder = 2
-
-    local throwKnifeQuick = createGlassRoundButton(quickButtonsRow, "QuickThrowKnife", "🔪", Color3.fromRGB(211, 164, 232), Actions.ThrowKnifeNow)
-    throwKnifeQuick.Button.LayoutOrder = 3
-
-    local lockQuickBtn = createGlassRoundButton(quickButtonsRow, "QuickLockToggle", Config.LockQuickButtons and "🔒" or "🔓", Color3.fromRGB(251, 191, 36), function()
-        Config.LockQuickButtons = not Config.LockQuickButtons
-        if ctrls.LockQuickButtons then
-            ctrls.LockQuickButtons.Set(Config.LockQuickButtons, true)
+    quickSingleBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            quickBtnDragging = true
+            quickBtnMoved = false
+            quickBtnDragStart = input.Position
+            quickBtnStartPos = quickSingleBtn.Position
         end
-        ApplyQuickDockSettings()
-        AutoSaveConfig()
-        SendNotification("Quick Dock", Config.LockQuickButtons and "Quick buttons locked." or "Quick buttons unlocked (draggable).", 1.8)
     end)
-    lockQuickBtn.Button.LayoutOrder = 4
+
+    UIS.InputChanged:Connect(function(input)
+        if quickBtnDragging and not Config.LockQuickButtons and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - quickBtnDragStart
+            if delta.Magnitude > 7 then
+                quickBtnMoved = true
+            end
+            quickSingleBtn.Position = UDim2.new(
+                quickBtnStartPos.X.Scale,
+                quickBtnStartPos.X.Offset + delta.X,
+                quickBtnStartPos.Y.Scale,
+                quickBtnStartPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            quickBtnDragging = false
+        end
+    end)
+
+    local setOpen = function(_) end
+    local isOpen = true
+
+    quickSingleBtn.MouseButton1Click:Connect(function()
+        if not quickBtnMoved then
+            tween(quickSingleBtn, 0.08, {BackgroundTransparency = 0.06})
+            task.delay(0.09, function()
+                if quickSingleBtn and quickSingleBtn.Parent then
+                    tween(quickSingleBtn, 0.14, {BackgroundTransparency = 0.24})
+                end
+            end)
+            setOpen(not isOpen)
+        end
+        quickBtnMoved = false
+    end)
 
     ApplyQuickDockSettings = function()
-        local sz = math.clamp(math.floor(tonumber(Config.QuickDockSize) or 54), 40, 76)
-        local lockState = Config.LockQuickButtons and true or false
-        local lockBtnSz = math.clamp(math.floor(sz * 0.66), 28, 48)
-        local textSz = math.clamp(math.floor(sz * 0.42), 16, 32)
-        local pad = math.clamp(math.floor(sz * 0.14), 5, 12)
-
-        quickLayout.Padding = UDim.new(0, pad)
-
-        local actionItems = {grabGunQuick, killAllQuick, throwKnifeQuick}
-        for _, item in ipairs(actionItems) do
-            if item and item.Button then
-                item.Button.Size = UDim2.fromOffset(sz, sz)
-                item.Button.TextSize = textSz
-                corner(item.Button, math.floor(sz / 2))
-            end
-        end
-
-        if lockQuickBtn and lockQuickBtn.Button then
-            lockQuickBtn.Button.Size = UDim2.fromOffset(lockBtnSz, lockBtnSz)
-            lockQuickBtn.Button.Text = lockState and "🔒" or "🔓"
-            lockQuickBtn.Button.TextSize = math.clamp(math.floor(lockBtnSz * 0.45), 13, 22)
-            corner(lockQuickBtn.Button, math.floor(lockBtnSz / 2))
-            if lockQuickBtn.Stroke then
-                lockQuickBtn.Stroke.Color = lockState and Color3.fromRGB(240, 80, 100) or Color3.fromRGB(100, 240, 180)
-            end
-        end
-
-        local totalW = (sz * 3) + lockBtnSz + (pad * 3) + 20
-        local totalH = sz + 14
-        quickDockContainer.Size = UDim2.fromOffset(totalW, totalH)
-        quickDockGlass.Size = UDim2.new(1, 0, 0, totalH)
-        corner(quickDockGlass, math.floor(totalH / 2))
-        quickDockContainer.Visible = Config.ShowQuickDock and true or false
+        local sz = math.clamp(math.floor(tonumber(Config.QuickDockSize) or 44), 34, 72)
+        local locked = Config.LockQuickButtons and true or false
+        quickSingleBtn.Size = UDim2.fromOffset(sz, sz)
+        quickSingleBtn.TextSize = math.clamp(math.floor(sz * 0.30), 10, 20)
+        corner(quickSingleBtn, math.floor(sz / 2))
+        quickSingleStroke.Color = locked and Color3.fromRGB(240, 80, 100) or C.ACCENT
+        quickSingleBtn.Visible = Config.ShowQuickDock and true or false
     end
 
     ApplyQuickDockSettings()
@@ -2970,12 +3017,12 @@ local function Main()
     local combatLeft = column(combatTab, 0, 0.5, "SHERIFF & GUN")
     local combatRight = column(combatTab, 0.5, 0.5, "MURDERER, KNIFE & HITBOX")
 
-    ctrls.AutoShoot = toggleRow(combatLeft, 1, "Auto Shoot Murderer", "Fires revolver at Murderer", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
-    ctrls.SilentAim = toggleRow(combatLeft, 2, "Silent Aim", "Redirects gun/knife raycast to target", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
-    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Compensates for target velocity", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
-    ctrls.PingComp = toggleRow(combatLeft, 4, "Ping Compensation", "Adjusts lead time for ping", nil, function(v) Config.PingComp = v end, Config.PingComp)
+    ctrls.AutoShoot = toggleRow(combatLeft, 1, "Auto Shoot Murderer", "Tracks & fires at moving Murderer", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
+    ctrls.SilentAim = toggleRow(combatLeft, 2, "Silent Aim", "Redirects gun shots onto moving Murderer", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
+    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Leads moving Murderer velocity & strafe", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
+    ctrls.PingComp = toggleRow(combatLeft, 4, "Ping Compensation", "Adjusts lead time for live ping", nil, function(v) Config.PingComp = v end, Config.PingComp)
     ctrls.SingleShot = toggleRow(combatLeft, 5, "Single Shot Lock", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
-    ctrls.AutoEquipGun = toggleRow(combatLeft, 6, "Auto Equip Gun", "Pulls out revolver when needed", nil, function(v) Config.AutoEquipGun = v end, Config.AutoEquipGun)
+    ctrls.AutoEquipGun = toggleRow(combatLeft, 6, "Auto Equip Gun", "Pulls out revolver when Murderer is active", nil, function(v) Config.AutoEquipGun = v end, Config.AutoEquipGun)
     ctrls.GrabGunAuto = toggleRow(combatLeft, 7, "Full Gun Grabber", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
     ctrls.ShowFOV = toggleRow(combatLeft, 8, "Show FOV Circle", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
     ctrls.FOVRadius = sliderRow(combatLeft, 9, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
@@ -3104,8 +3151,8 @@ local function Main()
 
     -- 7. TROLLING TAB
     local trollTab = newTab("Trolling", 7)
-    local trollLeft = column(trollTab, 0, 0.5, "FLING V2 TARGETS")
-    local trollRight = column(trollTab, 0.5, 0.5, "FLING V2 SETTINGS")
+    local trollLeft = column(trollTab, 0, 0.5, "FLING TARGETS")
+    local trollRight = column(trollTab, 0.5, 0.5, "FLING POWER")
 
     buttonRow(trollLeft, 1, "FLING MURDERER", C.row, Actions.FlingMurderer)
     buttonRow(trollLeft, 2, "FLING SHERIFF", C.row, Actions.FlingSheriff)
@@ -3117,7 +3164,7 @@ local function Main()
     buttonRow(trollLeft, 4, "FLING SELECTED PLAYER", C.row, Actions.FlingSelectedPlayer)
     buttonRow(trollLeft, 5, "REFRESH PLAYER LIST", C.row, function()
         RefreshFlingPlayerList()
-        SendNotification("Fling V2", "Refreshed fling player list.", 2)
+        SendNotification("Fling", "Refreshed fling player list.", 2)
     end)
 
     RefreshFlingPlayerList = function()
@@ -3138,23 +3185,22 @@ local function Main()
     table.insert(activeConnections, Players.PlayerAdded:Connect(RefreshFlingPlayerList))
     table.insert(activeConnections, Players.PlayerRemoving:Connect(RefreshFlingPlayerList))
 
-    ctrls.FlingStyle = dropdownRow(trollRight, 1, "Fling Style", {"Orbit", "Velocity", "Torque"}, Config.FlingStyle, function(v) Config.FlingStyle = v end)
-    ctrls.FlingPower = sliderRow(trollRight, 2, "Fling Power", 25, 220, Config.FlingPower, "", function(v) Config.FlingPower = v end)
+    ctrls.FlingPower = sliderRow(trollRight, 1, "Fling Power", 30, 240, Config.FlingPower, "", function(v) Config.FlingPower = v end)
 
     -- 8. MISC TAB
     local miscTab = newTab("Misc", 8)
-    local miscLeft = column(miscTab, 0, 0.5, "MOVEMENT & GLASS DOCK")
+    local miscLeft = column(miscTab, 0, 0.5, "MOVEMENT & SINGLE BUTTON")
     local miscRight = column(miscTab, 0.5, 0.5, "PROTECTION & SERVER TOOLS")
 
-    ctrls.ShowQuickDock = toggleRow(miscLeft, 1, "Glass Quick Buttons", "Shows round 🔫 💀 🔪 dock on screen", nil, function(v)
+    ctrls.ShowQuickDock = toggleRow(miscLeft, 1, "Single Glass Button", "Shows small KH glass button on screen", nil, function(v)
         Config.ShowQuickDock = v
         ApplyQuickDockSettings()
     end, Config.ShowQuickDock)
-    ctrls.QuickDockSize = sliderRow(miscLeft, 2, "Quick Button Size", 40, 76, Config.QuickDockSize, " px", function(v)
+    ctrls.QuickDockSize = sliderRow(miscLeft, 2, "Quick Button Size", 34, 72, Config.QuickDockSize, " px", function(v)
         Config.QuickDockSize = v
         ApplyQuickDockSettings()
     end)
-    ctrls.LockQuickButtons = toggleRow(miscLeft, 3, "Lock Quick Buttons", "Locks round dock position against dragging", nil, function(v)
+    ctrls.LockQuickButtons = toggleRow(miscLeft, 3, "Lock Quick Button", "Locks single button position against dragging", nil, function(v)
         Config.LockQuickButtons = v
         ApplyQuickDockSettings()
     end, Config.LockQuickButtons)
@@ -3216,7 +3262,7 @@ local function Main()
 
         for _, obj in ipairs(gui:GetDescendants()) do
             if obj ~= telemetryPill and not obj:IsDescendantOf(telemetryPill)
-                and obj ~= quickDockContainer and not obj:IsDescendantOf(quickDockContainer) then
+                and obj ~= quickSingleBtn and not obj:IsDescendantOf(quickSingleBtn) then
                 pcall(function()
                     if obj:IsA("GuiObject") and obj.BackgroundColor3 == oldColor then
                         obj.BackgroundColor3 = newColor
@@ -3248,8 +3294,8 @@ local function Main()
         if pillTextLabel and pillTextLabel.Parent then
             pillTextLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
         end
-        if quickDockStroke and quickDockStroke.Parent then
-            quickDockStroke.Color = C.ACCENT
+        if quickSingleStroke and quickSingleStroke.Parent then
+            quickSingleStroke.Color = Config.LockQuickButtons and Color3.fromRGB(240, 80, 100) or C.ACCENT
         end
         if toggleBtn and toggleBtn.Parent then
             toggleBtn.TextColor3 = C.ACCENT
@@ -3583,11 +3629,10 @@ local function Main()
     SyncUIWithConfig()
 
     -- MENU CONTROLS
-    local isOpen = true
     local minimized = false
     local animToken = 0
 
-    local function setOpen(v)
+    setOpen = function(v)
         isOpen = v and true or false
         animToken = animToken + 1
         local token = animToken
@@ -4367,20 +4412,24 @@ local function Main()
             end
         end
 
-        if Config.AutoShoot and root and (now - lastShootTick >= 0.5) then
-            local bp = LocalPlayer:FindFirstChild("Backpack")
-            local gun = (bp and bp:FindFirstChild("Gun")) or (char and char:FindFirstChild("Gun"))
-            if gun and murderer and murderer.Character and isPlayerAlive(murderer) then
-                local mRoot = getRootPart(murderer.Character)
-                if mRoot then
-                    if Config.AutoEquipGun and hum and bp and gun.Parent == bp then
-                        hum:EquipTool(gun)
+        local gunTool = getGunTool(char)
+        if Config.AutoEquipGun and gunTool and hum and hum.Health > 0 and murderer and isPlayerAlive(murderer) then
+            gunTool = ensureGunEquipped(char, hum) or gunTool
+        end
+
+        if Config.AutoShoot and root and hum and hum.Health > 0 and (now - lastShootTick >= 0.28) then
+            local activeGun = ensureGunEquipped(char, hum) or gunTool
+            local activeMurderer = murderer or findRoleTarget("Murderer")
+            if activeGun and activeMurderer and activeMurderer.Character and isPlayerAlive(activeMurderer) then
+                local aimPart = getAimPart(activeMurderer.Character) or getRootPart(activeMurderer.Character)
+                if aimPart then
+                    local inFov = true
+                    if Config.ShowFOV and Camera then
+                        local screenPos, onScreen = Camera:WorldToViewportPoint(aimPart.Position)
+                        local screenCenter = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+                        inFov = onScreen and ((Vector2.new(screenPos.X, screenPos.Y) - screenCenter).Magnitude <= Config.FOVRadius)
                     end
-                    local rayAtt = root:FindFirstChild("GunRaycastAttachment")
-                    local origin = rayAtt and rayAtt.WorldCFrame or root.CFrame
-                    local aimPos = computeKnifeAimPos(mRoot) or mRoot.Position
-                    if gun:FindFirstChild("Shoot") then
-                        gun.Shoot:FireServer(origin, CFrame.new(aimPos))
+                    if inFov and fireGunAtTarget(activeGun, char, root, activeMurderer) then
                         lastShootTick = now
                         if Config.SingleShot then
                             Config.AutoShoot = false
@@ -4652,8 +4701,8 @@ local function Main()
             end
         end
         originalHitboxSizes = {}
-        if quickDockContainer and quickDockContainer.Parent then
-            pcall(function() quickDockContainer:Destroy() end)
+        if quickSingleBtn and quickSingleBtn.Parent then
+            pcall(function() quickSingleBtn:Destroy() end)
         end
         if toggleBtn and toggleBtn.Parent then
             pcall(function() toggleBtn:Destroy() end)
