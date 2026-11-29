@@ -60,6 +60,8 @@ local Config = {
     AutoSilentKnife = false,
     AuraRange = 18,
     ShowAuraRing = false,
+    ProximityKnife = true,
+    KnifeProxDist = 20,
 
     HitboxExpander = false,
     HitboxSize = 10,
@@ -430,6 +432,23 @@ local function getKnifeTool(char)
     return nil, nil
 end
 
+local function getEquippedKnifeTool(char)
+    if not char then return nil end
+    for _, item in ipairs(char:GetChildren()) do
+        if item:IsA("Tool") then
+            local lname = string.lower(item.Name)
+            if item.Name == "Knife"
+                or string.find(lname, "knife", 1, true)
+                or string.find(lname, "blade", 1, true)
+                or item:FindFirstChild("KnifeScript")
+                or item:FindFirstChild("KnifeLocal") then
+                return item
+            end
+        end
+    end
+    return nil
+end
+
 local function getKnifeThrowRemote(knife)
     if not knife then return nil end
     local events = knife:FindFirstChild("Events")
@@ -553,18 +572,6 @@ end
 local function executeKnifeStrikeOnTarget(knife, root, targetRoot)
     if not knife or not root or not targetRoot then return false end
     local fired = false
-    local originPart = getKnifeOriginPart(knife, root)
-    local targetChar = targetRoot.Parent
-    local targetHead = targetChar and targetChar:FindFirstChild("Head")
-
-    if originPart and originPart:IsA("BasePart") and firetouchinterest then
-        fireTouch(originPart, targetRoot)
-        if targetHead and targetHead:IsA("BasePart") then
-            fireTouch(originPart, targetHead)
-        end
-        fired = true
-    end
-
     local events = knife:FindFirstChild("Events")
     local handleTouched = events and events:FindFirstChild("HandleTouched")
     local knifeStabbed = events and events:FindFirstChild("KnifeStabbed")
@@ -573,21 +580,24 @@ local function executeKnifeStrikeOnTarget(knife, root, targetRoot)
         if pcall(function() handleTouched:FireServer(targetRoot) end) then
             fired = true
         end
-        if targetHead and targetHead:IsA("BasePart") then
-            pcall(function() handleTouched:FireServer(targetHead) end)
-        end
         if knifeStabbed and knifeStabbed:IsA("RemoteEvent") then
             pcall(function() knifeStabbed:FireServer() end)
         end
     end
 
-    local throwRemote = getKnifeThrowRemote(knife)
-    if throwRemote then
-        local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
-        local aimPos = computeAimPos(targetRoot) or targetRoot.Position
-        if fireKnifeThrowRemote(throwRemote, originCF, aimPos) then
-            fired = true
+    local originPart = getKnifeOriginPart(knife, root)
+    if originPart and originPart:IsA("BasePart") then
+        fireTouch(originPart, targetRoot)
+        for _, child in ipairs(targetRoot.Parent and targetRoot.Parent:GetChildren() or {}) do
+            if child:IsA("BasePart") then
+                fireTouch(originPart, child)
+            end
         end
+        fired = true
+    end
+
+    if knife.Parent == root.Parent then
+        pcall(function() knife:Activate() end)
     end
 
     return fired
@@ -1318,7 +1328,7 @@ function Actions.TeleportLocation2()
     end
 end
 
--- INSTANT FLING ENGINE
+-- RELIABLE INSTANT FLING ENGINE
 local function cleanupFlingMovers(root)
     if not root then return end
     for _, obj in ipairs(root:GetChildren()) do
@@ -1414,14 +1424,14 @@ local function flingCharacter(targetPlayerOrChar)
 
     local ranOk, runErr = pcall(function()
         local power = math.clamp(tonumber(Config.FlingPower) or 130, 35, 300)
-        local spinVel = math.max(power * 620, 85000)
-        local impulseVel = math.max(power * 280, 36000)
+        local spinVel = math.max(power * 950, 120000)
+        local impulseVel = math.max(power * 420, 55000)
 
         refreshFlingOwnership()
         cleanupFlingMovers(root)
 
         pcall(function()
-            hum:ChangeState(Enum.HumanoidStateType.Physics)
+            hum:ChangeState(Enum.HumanoidStateType.Running)
         end)
 
         for _, child in ipairs(char:GetDescendants()) do
@@ -1435,20 +1445,20 @@ local function flingCharacter(targetPlayerOrChar)
 
         local bAV = Instance.new("BodyAngularVelocity")
         bAV.Name = "FlingTorque"
-        bAV.AngularVelocity = Vector3.new(spinVel, spinVel * 2.5, spinVel)
+        bAV.AngularVelocity = Vector3.new(spinVel, spinVel * 3, spinVel)
         bAV.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
         bAV.P = 1e9
         bAV.Parent = root
 
         local bV = Instance.new("BodyVelocity")
         bV.Name = "FlingVelocity"
-        bV.Velocity = Vector3.new(impulseVel, impulseVel * 0.85, impulseVel)
+        bV.Velocity = Vector3.new(impulseVel, impulseVel * 0.75, impulseVel)
         bV.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
         bV.P = 1e9
         bV.Parent = root
 
         local startTime = tick()
-        local strikeWindow = 0.18
+        local strikeWindow = 0.28
         local stepIdx = 0
 
         while (tick() - startTime) < strikeWindow do
@@ -1472,23 +1482,23 @@ local function flingCharacter(targetPlayerOrChar)
             refreshFlingOwnership()
 
             local tVel = tRoot.AssemblyLinearVelocity or Vector3.zero
-            local predictedPos = tRoot.Position + (tVel * 0.12)
-            local angle = stepIdx * 1.45
+            local predictedPos = tRoot.Position + (tVel * 0.08)
+            local angle = stepIdx * 1.7
             local snapOffset = Vector3.new(
-                math.cos(angle) * 0.45,
-                (stepIdx % 2 == 0) and 0.25 or -0.25,
-                math.sin(angle) * 0.45
+                math.cos(angle) * 0.35,
+                (stepIdx % 2 == 0) and 0.15 or -0.15,
+                math.sin(angle) * 0.35
             )
 
             local launchDir = Vector3.new(
                 math.cos(angle) * impulseVel,
-                impulseVel * 0.9,
+                impulseVel * 0.85,
                 math.sin(angle) * impulseVel
             )
 
-            root.CFrame = CFrame.new(predictedPos + snapOffset, predictedPos) * CFrame.Angles(stepIdx * 1.2, stepIdx * 2.1, stepIdx * 0.9)
+            root.CFrame = CFrame.new(predictedPos + snapOffset, predictedPos) * CFrame.Angles(stepIdx * 1.35, stepIdx * 2.4, stepIdx * 1.1)
             bV.Velocity = launchDir
-            bAV.AngularVelocity = Vector3.new(spinVel, spinVel * 2.5, spinVel)
+            bAV.AngularVelocity = Vector3.new(spinVel, spinVel * 3, spinVel)
             root.AssemblyLinearVelocity = launchDir
             root.AssemblyAngularVelocity = bAV.AngularVelocity
 
@@ -2094,56 +2104,58 @@ local function Main()
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     }, parent)
 
-    -- COMPACT TELEMETRY PILL ("Kerr hub" | FPS | PING) — WHITE BOLD TEXT
+    -- LARGE TELEMETRY PILL ("Kerr hub" | FPS | PING)
+    local pillGreen = Color3.fromRGB(74, 222, 128)
+    local pillMuted = Color3.fromRGB(148, 163, 184)
     local pillWhiteText = Color3.fromRGB(255, 255, 255)
     local pillTextShadow = Color3.fromRGB(10, 10, 16)
 
     local telemetryPill = make("Frame", {
         Name = "KerrHubTelemetryPill",
-        Size = UDim2.fromOffset(252, 34),
+        Size = UDim2.fromOffset(332, 42),
         Position = UDim2.new(0.5, 0, 0, 12),
         AnchorPoint = Vector2.new(0.5, 0),
         BackgroundColor3 = Color3.fromRGB(9, 11, 17),
-        BackgroundTransparency = 0.1,
+        BackgroundTransparency = 0.08,
         BorderSizePixel = 0,
         ZIndex = 45,
         Visible = Config.ShowTelemetryPill
     }, gui)
-    corner(telemetryPill, 11)
+    corner(telemetryPill, 13)
 
     local pillGoalBorder = make("UIStroke", {
-        Color = Color3.fromRGB(95, 16, 26),
-        Transparency = 0.1,
-        Thickness = 1.5
+        Color = Color3.fromRGB(115, 20, 34),
+        Transparency = 0.08,
+        Thickness = 1.6
     }, telemetryPill)
 
     make("UIGradient", {
         Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(32, 14, 20)),
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(36, 15, 22)),
             ColorSequenceKeypoint.new(0.5, Color3.fromRGB(12, 14, 22)),
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 10, 14))
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(24, 11, 16))
         }),
         Rotation = 90
     }, telemetryPill)
 
     local pillAccentDot = make("Frame", {
         Name = "PillAccentDot",
-        Size = UDim2.fromOffset(6, 6),
-        Position = UDim2.fromOffset(9, 14),
+        Size = UDim2.fromOffset(8, 8),
+        Position = UDim2.fromOffset(11, 17),
         BackgroundColor3 = pillWhiteText,
         BorderSizePixel = 0,
         ZIndex = 46
     }, telemetryPill)
-    corner(pillAccentDot, 3)
+    corner(pillAccentDot, 4)
 
     local pillBrandShadow = make("TextLabel", {
         Name = "PillBrandShadow",
-        Size = UDim2.fromOffset(78, 22),
-        Position = UDim2.fromOffset(20, 8),
+        Size = UDim2.fromOffset(102, 26),
+        Position = UDim2.fromOffset(25, 10),
         BackgroundTransparency = 1,
         Text = "Kerr hub",
         Font = Enum.Font.GothamBlack,
-        TextSize = 14,
+        TextSize = 17,
         TextColor3 = pillTextShadow,
         TextTransparency = 0.25,
         TextXAlignment = Enum.TextXAlignment.Left,
@@ -2153,12 +2165,12 @@ local function Main()
 
     local pillBrandLabel = make("TextLabel", {
         Name = "PillBrandLabel",
-        Size = UDim2.fromOffset(78, 22),
-        Position = UDim2.fromOffset(19, 6),
+        Size = UDim2.fromOffset(102, 26),
+        Position = UDim2.fromOffset(24, 8),
         BackgroundTransparency = 1,
         Text = "Kerr hub",
         Font = Enum.Font.GothamBlack,
-        TextSize = 14,
+        TextSize = 17,
         TextColor3 = pillWhiteText,
         TextStrokeColor3 = pillTextShadow,
         TextStrokeTransparency = 0.35,
@@ -2169,70 +2181,70 @@ local function Main()
 
     local pillDivider1 = make("Frame", {
         Name = "PillDivider1",
-        Size = UDim2.fromOffset(1, 16),
-        Position = UDim2.fromOffset(101, 9),
-        BackgroundColor3 = Color3.fromRGB(72, 24, 34),
+        Size = UDim2.fromOffset(1, 22),
+        Position = UDim2.fromOffset(131, 10),
+        BackgroundColor3 = Color3.fromRGB(82, 26, 38),
         BorderSizePixel = 0,
         ZIndex = 46
     }, telemetryPill)
 
     local pillFpsVal = make("TextLabel", {
         Name = "PillFpsVal",
-        Size = UDim2.fromOffset(26, 20),
-        Position = UDim2.fromOffset(105, 7),
+        Size = UDim2.fromOffset(36, 26),
+        Position = UDim2.fromOffset(136, 8),
         BackgroundTransparency = 1,
         Text = "60",
         Font = Enum.Font.GothamBold,
-        TextSize = 11,
-        TextColor3 = pillWhiteText,
+        TextSize = 14,
+        TextColor3 = pillGreen,
         TextXAlignment = Enum.TextXAlignment.Right,
         ZIndex = 46
     }, telemetryPill)
 
     local pillFpsUnit = make("TextLabel", {
         Name = "PillFpsUnit",
-        Size = UDim2.fromOffset(24, 20),
-        Position = UDim2.fromOffset(133, 7),
+        Size = UDim2.fromOffset(34, 26),
+        Position = UDim2.fromOffset(175, 8),
         BackgroundTransparency = 1,
         Text = "FPS",
         Font = Enum.Font.GothamBold,
-        TextSize = 9,
-        TextColor3 = pillWhiteText,
+        TextSize = 11,
+        TextColor3 = pillMuted,
         TextXAlignment = Enum.TextXAlignment.Left,
         ZIndex = 46
     }, telemetryPill)
 
     local pillDivider2 = make("Frame", {
         Name = "PillDivider2",
-        Size = UDim2.fromOffset(1, 16),
-        Position = UDim2.fromOffset(161, 9),
-        BackgroundColor3 = Color3.fromRGB(72, 24, 34),
+        Size = UDim2.fromOffset(1, 22),
+        Position = UDim2.fromOffset(213, 10),
+        BackgroundColor3 = Color3.fromRGB(82, 26, 38),
         BorderSizePixel = 0,
         ZIndex = 46
     }, telemetryPill)
 
     local pillPingVal = make("TextLabel", {
         Name = "PillPingVal",
-        Size = UDim2.fromOffset(36, 20),
-        Position = UDim2.fromOffset(166, 7),
+        Size = UDim2.fromOffset(52, 26),
+        Position = UDim2.fromOffset(218, 8),
         BackgroundTransparency = 1,
         Text = "--",
         Font = Enum.Font.GothamBold,
-        TextSize = 11,
-        TextColor3 = pillWhiteText,
+        TextSize = 14,
+        TextColor3 = pillGreen,
         TextXAlignment = Enum.TextXAlignment.Right,
         ZIndex = 46
     }, telemetryPill)
 
     local pillPingUnit = make("TextLabel", {
         Name = "PillPingUnit",
-        Size = UDim2.fromOffset(42, 20),
-        Position = UDim2.fromOffset(205, 7),
+        Size = UDim2.fromOffset(50, 26),
+        Position = UDim2.fromOffset(274, 8),
         BackgroundTransparency = 1,
         Text = "PING",
         Font = Enum.Font.GothamBold,
-        TextSize = 9,
-        TextColor3 = pillWhiteText,
+        TextSize = 11,
+        TextColor3 = pillMuted,
         TextXAlignment = Enum.TextXAlignment.Left,
         ZIndex = 46
     }, telemetryPill)
@@ -3286,7 +3298,7 @@ local function Main()
     murdererRow = infoRow(homeLeft, 3, "Murderer", "Undetected", C.bad)
     sheriffRow = infoRow(homeLeft, 4, "Sheriff", "Undetected", Color3.fromRGB(96, 165, 250))
 
-    ctrls.ShowTelemetryPill = toggleRow(homeLeft, 5, "Kerr Hub Pill", "Compact FPS & Ping pill on screen", nil, function(v)
+    ctrls.ShowTelemetryPill = toggleRow(homeLeft, 5, "Kerr Hub Pill", "Large FPS & Ping pill on screen", nil, function(v)
         Config.ShowTelemetryPill = v
         telemetryPill.Visible = v
     end, Config.ShowTelemetryPill)
@@ -3336,8 +3348,10 @@ local function Main()
     ctrls.AutoSilentKnife = toggleRow(combatRight, 6, "Auto Silent Knife Throw", "Automatically throws knife silently at target", nil, function(v) Config.AutoSilentKnife = v end, Config.AutoSilentKnife)
     ctrls.AuraRange = sliderRow(combatRight, 7, "Aura Range", 5, 45, Config.AuraRange, " studs", function(v) Config.AuraRange = v end)
     ctrls.ShowAuraRing = toggleRow(combatRight, 8, "Show Aura Ring", "Draws aura ring under character", nil, function(v) Config.ShowAuraRing = v end, Config.ShowAuraRing)
+    ctrls.ProximityKnife = toggleRow(combatRight, 9, "Proximity Knife", "Alerts when enemy nears", nil, function(v) Config.ProximityKnife = v end, Config.ProximityKnife)
+    ctrls.KnifeProxDist = sliderRow(combatRight, 10, "Proximity Distance", 5, 50, Config.KnifeProxDist, " studs", function(v) Config.KnifeProxDist = v end)
 
-    ctrls.HitboxExpander = toggleRow(combatRight, 9, "Hitbox Expander", "Expands target root hitboxes", nil, function(v)
+    ctrls.HitboxExpander = toggleRow(combatRight, 11, "Hitbox Expander", "Expands target root hitboxes", nil, function(v)
         Config.HitboxExpander = v
         if not v then
             for part, sz in pairs(originalHitboxSizes) do
@@ -3349,10 +3363,10 @@ local function Main()
             originalHitboxSizes = {}
         end
     end, Config.HitboxExpander)
-    ctrls.HitboxSize = sliderRow(combatRight, 10, "Hitbox Size", 4, 30, Config.HitboxSize, " studs", function(v) Config.HitboxSize = v end)
-    ctrls.HitboxTransparency = sliderRow(combatRight, 11, "Hitbox Transparency", 0, 1, Config.HitboxTransparency, "", function(v) Config.HitboxTransparency = v end, true)
-    ctrls.FollowMurderer = toggleRow(combatRight, 12, "Murderer Follow", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
-    ctrls.FollowDist = sliderRow(combatRight, 13, "Follow Offset", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
+    ctrls.HitboxSize = sliderRow(combatRight, 12, "Hitbox Size", 4, 30, Config.HitboxSize, " studs", function(v) Config.HitboxSize = v end)
+    ctrls.HitboxTransparency = sliderRow(combatRight, 13, "Hitbox Transparency", 0, 1, Config.HitboxTransparency, "", function(v) Config.HitboxTransparency = v end, true)
+    ctrls.FollowMurderer = toggleRow(combatRight, 14, "Murderer Follow", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
+    ctrls.FollowDist = sliderRow(combatRight, 15, "Follow Offset", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
 
     -- 3. VISUALS TAB (CS2 + BONE + PRE-ROUND ESP)
     local visualsTab = newTab("Visuals", 3)
@@ -3562,19 +3576,13 @@ local function Main()
             pillBrandShadow.TextColor3 = pillTextShadow
         end
         if pillGoalBorder and pillGoalBorder.Parent then
-            pillGoalBorder.Color = Color3.fromRGB(95, 16, 26)
+            pillGoalBorder.Color = Color3.fromRGB(115, 20, 34)
         end
         if pillFpsVal and pillFpsVal.Parent then
-            pillFpsVal.TextColor3 = pillWhiteText
-        end
-        if pillFpsUnit and pillFpsUnit.Parent then
-            pillFpsUnit.TextColor3 = pillWhiteText
+            pillFpsVal.TextColor3 = pillGreen
         end
         if pillPingVal and pillPingVal.Parent then
-            pillPingVal.TextColor3 = pillWhiteText
-        end
-        if pillPingUnit and pillPingUnit.Parent then
-            pillPingUnit.TextColor3 = pillWhiteText
+            pillPingVal.TextColor3 = pillGreen
         end
         if toggleBtn and toggleBtn.Parent then
             toggleBtn.TextColor3 = C.ACCENT
@@ -4408,7 +4416,7 @@ local function Main()
             return
         end
 
-        local diameter = (tonumber(Config.AuraRange) or 18) * 2
+        local diameter = Config.AuraRange * 2
 
         if not auraRingPart or not auraRingPart.Parent then
             auraRingPart = Instance.new("Part")
@@ -4489,7 +4497,7 @@ local function Main()
         local hum = getHumanoid(char)
         local now = tick()
 
-        -- Update FPS & Ping in Telemetry Pill (White Bold Text)
+        -- Update FPS & Ping in Telemetry Pill
         fpsAccum = fpsAccum + (dt or 0)
         fpsFrames = fpsFrames + 1
         if fpsAccum >= 0.35 then
@@ -4509,16 +4517,21 @@ local function Main()
             telemetryPill.Visible = Config.ShowTelemetryPill and true or false
             if Config.ShowTelemetryPill then
                 pillFpsVal.Text = tostring(currentFps)
-                pillFpsVal.TextColor3 = pillWhiteText
-                pillFpsUnit.TextColor3 = pillWhiteText
+                pillFpsVal.TextColor3 = currentFps >= 50 and pillGreen or Color3.fromRGB(251, 191, 36)
 
                 if currentPingMs then
                     pillPingVal.Text = tostring(currentPingMs) .. "ms"
+                    if currentPingMs <= 90 then
+                        pillPingVal.TextColor3 = pillGreen
+                    elseif currentPingMs <= 180 then
+                        pillPingVal.TextColor3 = Color3.fromRGB(251, 191, 36)
+                    else
+                        pillPingVal.TextColor3 = Color3.fromRGB(248, 113, 113)
+                    end
                 else
                     pillPingVal.Text = "--"
+                    pillPingVal.TextColor3 = pillMuted
                 end
-                pillPingVal.TextColor3 = pillWhiteText
-                pillPingUnit.TextColor3 = pillWhiteText
             end
         end
 
@@ -4734,19 +4747,21 @@ local function Main()
             end
         end
 
-        -- Kill Aura & Silent Knife Throw (respecting AuraRange)
+        -- Murderer Kill Aura & Silent Throw logic (respects AuraRange without auto-equipping knife)
         if char and hum and root and hum.Health > 0 and not isFlinging and not isKillAllRunning then
             local knife = getKnifeTool(char)
-            local auraRange = tonumber(Config.AuraRange) or 18
-            if knife and (Config.KillAura or Config.AutoSilentKnife) and (now - lastKnifeTick >= 0.14) then
+            local equippedKnife = getEquippedKnifeTool(char)
+            local auraRadius = math.max(tonumber(Config.AuraRange) or 18, 1)
+
+            if (Config.KillAura or Config.AutoSilentKnife) and knife and (now - lastKnifeTick >= 0.14) then
                 local throwRemote = getKnifeThrowRemote(knife)
                 local wantsThrow = Config.AutoSilentKnife or (Config.KillMode == "Throw")
 
                 if wantsThrow and throwRemote then
-                    local target = getClosestKnifeTarget(Config.AutoSilentKnife and nil or auraRange)
+                    local target = getClosestKnifeTarget(Config.AutoSilentKnife and nil or auraRadius)
                     if target and target.Character then
                         local tRoot = getRootPart(target.Character)
-                        if tRoot then
+                        if tRoot and (Config.AutoSilentKnife or (root.Position - tRoot.Position).Magnitude <= auraRadius) then
                             local originPart = getKnifeOriginPart(knife, root)
                             local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
                             local targetPos = computeAimPos(target.Character)
@@ -4755,31 +4770,35 @@ local function Main()
                             end
                         end
                     end
-                elseif Config.KillAura then
-                    local candidates = {}
+                elseif Config.KillAura and Config.KillMode ~= "Throw" then
+                    local activeBlade = equippedKnife or knife
+                    local inRangeTargets = {}
+
                     for _, p in ipairs(Players:GetPlayers()) do
                         if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
                             local tRoot = getRootPart(p.Character)
                             if tRoot then
                                 local d = (root.Position - tRoot.Position).Magnitude
-                                if d <= auraRange then
-                                    table.insert(candidates, {player = p, root = tRoot, dist = d})
+                                if d <= auraRadius then
+                                    table.insert(inRangeTargets, {player = p, root = tRoot, dist = d})
                                 end
                             end
                         end
                     end
 
-                    table.sort(candidates, function(a, b)
+                    table.sort(inRangeTargets, function(a, b)
                         return a.dist < b.dist
                     end)
 
                     local struck = false
-                    for _, entry in ipairs(candidates) do
-                        if executeKnifeStrikeOnTarget(knife, root, entry.root) then
-                            struck = true
-                        end
-                        if Config.KillMode == "Legit" then
-                            break
+                    for _, entry in ipairs(inRangeTargets) do
+                        if entry.root and entry.root.Parent and isPlayerAlive(entry.player) then
+                            if executeKnifeStrikeOnTarget(activeBlade, root, entry.root) then
+                                struck = true
+                            end
+                            if Config.KillMode == "Legit" then
+                                break
+                            end
                         end
                     end
 
