@@ -50,6 +50,7 @@ local Config = {
     GrabGunAuto = false,
     GunGrabDist = 300,
 
+    KillAll1s = false,
     KillAura = false,
     KillMode = "Legit",
     KnifeSilentAim = true,
@@ -72,7 +73,8 @@ local Config = {
     FollowMurderer = false,
     FollowDist = 18,
 
-    -- Renamed ESP options
+    -- ESP & Round-Start Role ESP options
+    RoundStartRoleESP = true,
     RoleESP = true,
     ESPSkeleton = true,
     ESPCornerBox = true,
@@ -806,12 +808,16 @@ function Actions.KillAllInstant()
     local hum = getHumanoid(char)
     local root = getRootPart(char)
     if not char or not hum or not root or hum.Health <= 0 then
+        Config.KillAll1s = false
+        if ctrls.KillAll1s then ctrls.KillAll1s.Set(false, true) end
         SendNotification("Kill All", "Character not ready.", 2)
         return
     end
 
     local knife = ensureKnifeEquipped(char, hum)
     if not knife then
+        Config.KillAll1s = false
+        if ctrls.KillAll1s then ctrls.KillAll1s.Set(false, true) end
         SendNotification("Kill All", "No knife found in inventory.", 2)
         return
     end
@@ -854,6 +860,11 @@ function Actions.KillAllInstant()
         end
 
         isKillAllRunning = false
+        Config.KillAll1s = false
+        if ctrls.KillAll1s then
+            ctrls.KillAll1s.Set(false, true)
+        end
+
         if hitCount > 0 then
             SendNotification("Kill All (1s)", "Struck " .. tostring(hitCount) .. " targets in 1s pass.", 2)
         else
@@ -1663,10 +1674,10 @@ local function Main()
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     }, parent)
 
-    -- WHITE NON-BOLD DRAGGABLE FPS / PING / TIME PILL
+    -- WHITE NON-BOLD DRAGGABLE FPS / PING / TIME PILL (LARGE TEXT)
     local telemetryPill = make("Frame", {
         Name = "KerrHubTelemetryPill",
-        Size = UDim2.fromOffset(360, 42),
+        Size = UDim2.fromOffset(440, 50),
         Position = UDim2.new(0.5, 0, 0, 14),
         AnchorPoint = Vector2.new(0.5, 0),
         BackgroundColor3 = Color3.fromRGB(22, 22, 24),
@@ -1675,10 +1686,10 @@ local function Main()
         ZIndex = 45,
         Visible = Config.ShowTelemetryPill
     }, gui)
-    corner(telemetryPill, 21)
+    corner(telemetryPill, 25)
     local pillStroke = make("UIStroke", {
         Color = Color3.fromRGB(255, 255, 255),
-        Thickness = 1.2
+        Thickness = 1.4
     }, telemetryPill)
 
     local pillTextLabel = make("TextLabel", {
@@ -1688,7 +1699,7 @@ local function Main()
         BackgroundTransparency = 1,
         Text = "FPS: 60  |  PING: 0ms  |  TIME 0:00",
         Font = Enum.Font.Gotham,
-        TextSize = 13,
+        TextSize = 16,
         TextColor3 = Color3.fromRGB(255, 255, 255),
         TextXAlignment = Enum.TextXAlignment.Center,
         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -2718,18 +2729,24 @@ local function Main()
     ctrls.FOVRadius = sliderRow(combatLeft, 9, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
     ctrls.GunGrabDist = sliderRow(combatLeft, 10, "Gun Grab Distance", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
 
-    buttonRow(combatRight, 1, "KILL ALL INSTANT (1S)", C.bad, Actions.KillAllInstant)
-    ctrls.KillAura = toggleRow(combatRight, 2, "Kill Aura", "Strikes players inside aura reach", nil, function(v) Config.KillAura = v end, Config.KillAura)
-    ctrls.KillMode = dropdownRow(combatRight, 3, "Kill Mode", {"Legit", "Blatant", "Throw"}, Config.KillMode, function(v) Config.KillMode = v end)
-    ctrls.KnifeSilentAim = toggleRow(combatRight, 4, "Knife Silent Aim", "Redirects thrown knives to target", nil, function(v) Config.KnifeSilentAim = v end, Config.KnifeSilentAim)
-    ctrls.AutoSilentKnife = toggleRow(combatRight, 5, "Auto Silent Knife Throw", "Automatically throws knife silently at target", nil, function(v) Config.AutoSilentKnife = v end, Config.AutoSilentKnife)
-    ctrls.AuraRange = sliderRow(combatRight, 6, "Aura Range", 5, 45, Config.AuraRange, " studs", function(v) Config.AuraRange = v end)
-    ctrls.ShowAuraRing = toggleRow(combatRight, 7, "Show Aura Ring", "Draws aura ring under character", nil, function(v) Config.ShowAuraRing = v end, Config.ShowAuraRing)
-    ctrls.AutoEquipKnife = toggleRow(combatRight, 8, "Auto Equip Knife", "Equips knife automatically", nil, function(v) Config.AutoEquipKnife = v end, Config.AutoEquipKnife)
-    ctrls.ProximityKnife = toggleRow(combatRight, 9, "Proximity Knife", "Draws blade when enemy nears", nil, function(v) Config.ProximityKnife = v end, Config.ProximityKnife)
-    ctrls.KnifeProxDist = sliderRow(combatRight, 10, "Proximity Distance", 5, 50, Config.KnifeProxDist, " studs", function(v) Config.KnifeProxDist = v end)
+    ctrls.KillAll1s = toggleRow(combatRight, 1, "Kill All (1s)", "Triggers 1s kill pass across targets", nil, function(v)
+        Config.KillAll1s = v
+        if v then
+            Actions.KillAllInstant()
+        end
+    end, false)
+    buttonRow(combatRight, 2, "KILL ALL INSTANT (1S)", C.bad, Actions.KillAllInstant)
+    ctrls.KillAura = toggleRow(combatRight, 3, "Kill Aura", "Strikes players inside aura reach", nil, function(v) Config.KillAura = v end, Config.KillAura)
+    ctrls.KillMode = dropdownRow(combatRight, 4, "Kill Mode", {"Legit", "Blatant", "Throw"}, Config.KillMode, function(v) Config.KillMode = v end)
+    ctrls.KnifeSilentAim = toggleRow(combatRight, 5, "Knife Silent Aim", "Redirects thrown knives to target", nil, function(v) Config.KnifeSilentAim = v end, Config.KnifeSilentAim)
+    ctrls.AutoSilentKnife = toggleRow(combatRight, 6, "Auto Silent Knife Throw", "Automatically throws knife silently at target", nil, function(v) Config.AutoSilentKnife = v end, Config.AutoSilentKnife)
+    ctrls.AuraRange = sliderRow(combatRight, 7, "Aura Range", 5, 45, Config.AuraRange, " studs", function(v) Config.AuraRange = v end)
+    ctrls.ShowAuraRing = toggleRow(combatRight, 8, "Show Aura Ring", "Draws aura ring under character", nil, function(v) Config.ShowAuraRing = v end, Config.ShowAuraRing)
+    ctrls.AutoEquipKnife = toggleRow(combatRight, 9, "Auto Equip Knife", "Equips knife automatically", nil, function(v) Config.AutoEquipKnife = v end, Config.AutoEquipKnife)
+    ctrls.ProximityKnife = toggleRow(combatRight, 10, "Proximity Knife", "Draws blade when enemy nears", nil, function(v) Config.ProximityKnife = v end, Config.ProximityKnife)
+    ctrls.KnifeProxDist = sliderRow(combatRight, 11, "Proximity Distance", 5, 50, Config.KnifeProxDist, " studs", function(v) Config.KnifeProxDist = v end)
 
-    ctrls.HitboxExpander = toggleRow(combatRight, 11, "Hitbox Expander", "Expands target root hitboxes", nil, function(v)
+    ctrls.HitboxExpander = toggleRow(combatRight, 12, "Hitbox Expander", "Expands target root hitboxes", nil, function(v)
         Config.HitboxExpander = v
         if not v then
             for part, sz in pairs(originalHitboxSizes) do
@@ -2741,37 +2758,41 @@ local function Main()
             originalHitboxSizes = {}
         end
     end, Config.HitboxExpander)
-    ctrls.HitboxSize = sliderRow(combatRight, 12, "Hitbox Size", 4, 30, Config.HitboxSize, " studs", function(v) Config.HitboxSize = v end)
-    ctrls.HitboxTransparency = sliderRow(combatRight, 13, "Hitbox Transparency", 0, 1, Config.HitboxTransparency, "", function(v) Config.HitboxTransparency = v end, true)
-    ctrls.FollowMurderer = toggleRow(combatRight, 14, "Murderer Follow", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
-    ctrls.FollowDist = sliderRow(combatRight, 15, "Follow Offset", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
+    ctrls.HitboxSize = sliderRow(combatRight, 13, "Hitbox Size", 4, 30, Config.HitboxSize, " studs", function(v) Config.HitboxSize = v end)
+    ctrls.HitboxTransparency = sliderRow(combatRight, 14, "Hitbox Transparency", 0, 1, Config.HitboxTransparency, "", function(v) Config.HitboxTransparency = v end, true)
+    ctrls.FollowMurderer = toggleRow(combatRight, 15, "Murderer Follow", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
+    ctrls.FollowDist = sliderRow(combatRight, 16, "Follow Offset", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
 
-    -- 3. VISUALS TAB (RENAMED CS2 + BONE VISUALS)
+    -- 3. VISUALS TAB (CS2 + BONE + ROUND-START MURDERER & SHERIFF ESP)
     local visualsTab = newTab("Visuals", 3)
-    local visualsLeft = column(visualsTab, 0, 0.5, "CS2 & BONE VISUALS")
+    local visualsLeft = column(visualsTab, 0, 0.5, "CS2, BONE & ROLE ESP")
     local visualsRight = column(visualsTab, 0.5, 0.5, "WORLD & PICKUP VISUALS")
 
-    ctrls.RoleESP = toggleRow(visualsLeft, 1, "Player Visuals", "Master toggle for CS2 & bone visuals", nil, function(v)
+    ctrls.RoundStartRoleESP = toggleRow(visualsLeft, 1, "Round Start Murder/Sheriff ESP", "Highlights Murderer & Sheriff at round start", nil, function(v)
+        Config.RoundStartRoleESP = v
+        if not v then clearESPCategory("round_role_") end
+    end, Config.RoundStartRoleESP)
+    ctrls.RoleESP = toggleRow(visualsLeft, 2, "Player Visuals", "Master toggle for CS2 & bone visuals", nil, function(v)
         Config.RoleESP = v
         if not v then clearESPCategory("mm2_") end
     end, Config.RoleESP)
-    ctrls.ESPSkeleton = toggleRow(visualsLeft, 2, "Bone Visuals", "Draws R6 & R15 skeleton lines", nil, function(v)
+    ctrls.ESPSkeleton = toggleRow(visualsLeft, 3, "Bone Visuals", "Draws R6 & R15 skeleton lines", nil, function(v)
         Config.ESPSkeleton = v
         if not v then clearSkeletons() end
     end, Config.ESPSkeleton)
-    ctrls.ESPCornerBox = toggleRow(visualsLeft, 3, "Corner Box Visuals", "Draws CS2 corner brackets", nil, function(v)
+    ctrls.ESPCornerBox = toggleRow(visualsLeft, 4, "Corner Box Visuals", "Draws CS2 corner brackets", nil, function(v)
         Config.ESPCornerBox = v
         if not v then clearCS2Boxes() end
     end, Config.ESPCornerBox)
-    ctrls.ESPHeaderTag = toggleRow(visualsLeft, 4, "Name & Distance Tags", "Top role/name tag & bottom distance", nil, function(v)
+    ctrls.ESPHeaderTag = toggleRow(visualsLeft, 5, "Name & Distance Tags", "Top role/name tag & bottom distance", nil, function(v)
         Config.ESPHeaderTag = v
         if not v then clearESPCategory("mm2_") end
     end, Config.ESPHeaderTag)
-    ctrls.ESPChams = toggleRow(visualsLeft, 5, "3D Highlight", "Renders 3D highlight on players", nil, function(v)
+    ctrls.ESPChams = toggleRow(visualsLeft, 6, "3D Highlight", "Renders 3D highlight on players", nil, function(v)
         Config.ESPChams = v
         if not v then clearESPCategory("cham_") end
     end, Config.ESPChams)
-    ctrls.ESPTracers = toggleRow(visualsLeft, 6, "Tracer Lines", "Draws tracer lines to players", nil, function(v)
+    ctrls.ESPTracers = toggleRow(visualsLeft, 7, "Tracer Lines", "Draws tracer lines to players", nil, function(v)
         Config.ESPTracers = v
         if not v then
             for _, line in pairs(trackedTracers) do
@@ -2779,7 +2800,7 @@ local function Main()
             end
         end
     end, Config.ESPTracers)
-    ctrls.ESPDistanceMax = sliderRow(visualsLeft, 7, "Max Visual Range", 50, 1000, Config.ESPDistanceMax, " studs", function(v) Config.ESPDistanceMax = v end)
+    ctrls.ESPDistanceMax = sliderRow(visualsLeft, 8, "Max Visual Range", 50, 1000, Config.ESPDistanceMax, " studs", function(v) Config.ESPDistanceMax = v end)
 
     ctrls.GunESP = toggleRow(visualsRight, 1, "Weapon Drop Tag", "Highlights dropped revolver", nil, function(v)
         Config.GunESP = v
@@ -3428,6 +3449,7 @@ local function Main()
         end
         if processed then return end
         if input.KeyCode == Enum.KeyCode.End then
+            Config.KillAll1s = false
             Config.KillAura = false
             Config.AutoShoot = false
             Config.CoinFarm = false
@@ -3453,14 +3475,14 @@ local function Main()
     print("DISCORD: " .. DISCORD_INVITE)
     print("RIGHT SHIFT = MENU")
 
-    -- CS2 ESP + SKELETON ESP + RUNTIME LOOPS
+    -- CS2 ESP + SKELETON ESP + ROUND-START ROLE ESP + RUNTIME LOOPS
     local function getOrCreateESP(id, adornee, text, color, offset)
         if not espFolder then return nil end
         local bb = trackedESPElements[id]
         if not bb or not bb.Parent then
             bb = Instance.new("BillboardGui")
             bb.Name = id
-            bb.Size = UDim2.new(0, 170, 0, 24)
+            bb.Size = UDim2.new(0, 190, 0, 26)
             bb.StudsOffset = offset or Vector3.new(0, 3.3, 0)
             bb.AlwaysOnTop = true
             bb.MaxDistance = Config.ESPDistanceMax
@@ -3472,7 +3494,7 @@ local function Main()
             tag.Size = UDim2.new(1, 0, 1, 0)
             tag.BackgroundTransparency = 1
             tag.Font = Enum.Font.GothamBold
-            tag.TextSize = 11
+            tag.TextSize = 12
             tag.TextColor3 = color
             tag.TextStrokeTransparency = 0.2
             tag.TextStrokeColor3 = Color3.fromRGB(10, 8, 12)
@@ -3508,6 +3530,59 @@ local function Main()
         hl.Adornee = targetChar
         hl.FillColor = color
         return hl
+    end
+
+    local function syncRoundStartRoleESP(murderer, sheriff, isRoundActive)
+        if not Config.RoundStartRoleESP or not isRoundActive then
+            clearESPCategory("round_role_")
+            return
+        end
+
+        local activeKeys = {}
+        if murderer and murderer.Character and isPlayerAlive(murderer) then
+            local mRoot = getRootPart(murderer.Character)
+            if mRoot then
+                local k = "round_role_m_" .. tostring(murderer.UserId)
+                activeKeys[k] = true
+                getOrCreateESP(k, mRoot, "[ROUND MURDERER] " .. murderer.Name, Colors.AccentRed, Vector3.new(0, 4.4, 0))
+                getOrCreateCham("round_role_cham_m_" .. tostring(murderer.UserId), murderer.Character, Colors.AccentRed)
+            end
+        end
+
+        if sheriff and sheriff.Character and isPlayerAlive(sheriff) then
+            local sRoot = getRootPart(sheriff.Character)
+            if sRoot then
+                local k = "round_role_s_" .. tostring(sheriff.UserId)
+                activeKeys[k] = true
+                getOrCreateESP(k, sRoot, "[ROUND SHERIFF] " .. sheriff.Name, Colors.AccentBlue, Vector3.new(0, 4.4, 0))
+                getOrCreateCham("round_role_cham_s_" .. tostring(sheriff.UserId), sheriff.Character, Colors.AccentBlue)
+            end
+        end
+
+        for id, obj in pairs(trackedESPElements) do
+            if string.sub(id, 1, 11) == "round_role_" and not activeKeys[id] then
+                if not string.find(id, "cham_", 1, true) then
+                    pcall(function() obj:Destroy() end)
+                    trackedESPElements[id] = nil
+                end
+            end
+        end
+
+        for id, obj in pairs(trackedESPElements) do
+            if string.find(id, "cham_round_role_", 1, true) then
+                local stillValid = false
+                if murderer and murderer.Character and isPlayerAlive(murderer) and string.find(id, tostring(murderer.UserId), 1, true) then
+                    stillValid = true
+                end
+                if sheriff and sheriff.Character and isPlayerAlive(sheriff) and string.find(id, tostring(sheriff.UserId), 1, true) then
+                    stillValid = true
+                end
+                if not stillValid then
+                    pcall(function() obj:Destroy() end)
+                    trackedESPElements[id] = nil
+                end
+            end
+        end
     end
 
     local function getCharacterScreenBox(char)
@@ -3873,7 +3948,7 @@ local function Main()
         local hum = getHumanoid(char)
         local now = tick()
 
-        -- Update FPS, Ping & Time Pill (White, Non-Bold)
+        -- Update FPS, Ping & Time Pill (White, Non-Bold, Large Text)
         fpsAccum = fpsAccum + (dt or 0)
         fpsFrames = fpsFrames + 1
         if fpsAccum >= 0.35 then
@@ -3968,6 +4043,8 @@ local function Main()
         local murderer, sheriff = getRolePlayers()
         murdererRow.SetValue(murderer and (murderer.Name .. (isPlayerAlive(murderer) and "" or " [DEAD]")) or "Undetected")
         sheriffRow.SetValue(sheriff and (sheriff.Name .. (isPlayerAlive(sheriff) and "" or " [DEAD]")) or "Undetected")
+
+        syncRoundStartRoleESP(murderer, sheriff, isRoundActive)
 
         if Config.RoleESP and root then
             for _, p in ipairs(Players:GetPlayers()) do
