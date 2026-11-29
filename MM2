@@ -1,7 +1,7 @@
 --[[
 	WARNING: Heads up! This script has not been verified by ScriptBlox. Use at your own risk!
 ]]
--- KERR HUB V 1.2 · CS2 + SKELETON ESP · MM2
+-- KERR HUB V 1.3 · CS2 + SKELETON ESP · MM2
 -- By biyxznd
 -- Discord: https://discord.gg/QxRKp9wNeE
 
@@ -58,6 +58,10 @@ local Config = {
     KillMode = "Legit",
     KnifeSilentAim = true,
     AutoSilentKnife = false,
+    PrioritizeSheriff = true,
+    AutoGrabGunOnDrop = true,
+    ReturnAfterStrike = false,
+    KnifeCooldown = 0.16,
     AuraRange = 18,
     ShowAuraRing = false,
     AutoEquipKnife = true,
@@ -580,12 +584,10 @@ local function executeKnifeStrikeOnTarget(knife, root, targetRoot)
         end
     end
 
-    local throwRemote = getKnifeThrowRemote(knife)
-    if throwRemote then
-        local originPart = getKnifeOriginPart(knife, root)
-        local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
-        local aimPos = computeAimPos(targetRoot) or targetRoot.Position
-        if fireKnifeThrowRemote(throwRemote, originCF, aimPos) then
+    if not fired then
+        local bladePart = getKnifeOriginPart(knife, root)
+        if bladePart and bladePart:IsA("BasePart") then
+            fireTouch(bladePart, targetRoot)
             fired = true
         end
     end
@@ -949,11 +951,12 @@ local isSyncingUI = false
 local SyncUIWithConfig = function() end
 local RefreshFlingPlayerList = function() end
 local ctrls = {}
+local lastSafePosition = nil
 
 local SendNotification = function(title, text, duration)
     pcall(function()
         game:GetService("StarterGui"):SetCore("SendNotification", {
-            Title = title or "Kerr Hub V 1.2",
+            Title = title or "Kerr Hub V 1.3",
             Text = text or "",
             Duration = duration or 3
         })
@@ -998,6 +1001,63 @@ local function announceRoundStartRoles()
 end
 
 local Actions = {}
+
+function Actions.KillSheriff()
+    local char = LocalPlayer.Character
+    local hum = getHumanoid(char)
+    local root = getRootPart(char)
+    if not char or not hum or not root or hum.Health <= 0 then
+        SendNotification("Kill Sheriff", "Character not ready.", 2)
+        return
+    end
+
+    local _, sheriff = getRolePlayers()
+    if not sheriff or not sheriff.Character or not isPlayerAlive(sheriff) then
+        SendNotification("Kill Sheriff", "No alive Sheriff found!", 2)
+        return
+    end
+
+    local sRoot = getRootPart(sheriff.Character)
+    if not sRoot then
+        SendNotification("Kill Sheriff", "Sheriff root part missing.", 2)
+        return
+    end
+
+    local knife = ensureKnifeEquipped(char, hum)
+    if not knife then
+        SendNotification("Kill Sheriff", "No knife found in inventory.", 2)
+        return
+    end
+
+    local oldCF = root.CFrame
+    local throwRemote = getKnifeThrowRemote(knife)
+    local struck = false
+
+    if (root.Position - sRoot.Position).Magnitude <= 14 then
+        struck = executeKnifeStrikeOnTarget(knife, root, sRoot)
+    elseif throwRemote then
+        local originPart = getKnifeOriginPart(knife, root)
+        local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
+        struck = fireKnifeThrowRemote(throwRemote, originCF, computeAimPos(sheriff.Character))
+    end
+
+    if not struck then
+        root.CFrame = sRoot.CFrame * CFrame.new(0, 0, -2.2)
+        task.wait(0.04)
+        struck = executeKnifeStrikeOnTarget(knife, root, sRoot)
+        if Config.ReturnAfterStrike and root.Parent then
+            task.wait(0.04)
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.CFrame = oldCF
+        end
+    end
+
+    if struck then
+        SendNotification("Kill Sheriff", "Targeted Sheriff (" .. sheriff.Name .. ")!", 2)
+    else
+        SendNotification("Kill Sheriff", "Could not land strike on Sheriff.", 2)
+    end
+end
 
 function Actions.KillAllInstant()
     if isKillAllRunning then
@@ -1684,7 +1744,7 @@ local function getClosestKnifeTarget(maxRange)
 
     local mousePos = UserInputService:GetMouseLocation()
     local bestTarget = nil
-    local bestDist = math.huge
+    local bestScore = math.huge
 
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
@@ -1694,9 +1754,15 @@ local function getClosestKnifeTarget(maxRange)
                 if not maxRange or worldDist <= maxRange then
                     local screenPos = Camera:WorldToViewportPoint(tRoot.Position)
                     local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
-                    if (not Config.ShowFOV or screenDist <= Config.FOVRadius) and screenDist < bestDist then
-                        bestDist = screenDist
-                        bestTarget = p
+                    if not Config.ShowFOV or screenDist <= Config.FOVRadius then
+                        local score = maxRange and worldDist or screenDist
+                        if Config.PrioritizeSheriff and getPlayerRole(p) == "Sheriff" then
+                            score = score * 0.25
+                        end
+                        if score < bestScore then
+                            bestScore = score
+                            bestTarget = p
+                        end
                     end
                 end
             end
@@ -1704,15 +1770,21 @@ local function getClosestKnifeTarget(maxRange)
     end
 
     if not bestTarget then
-        local minDist = math.huge
+        local minScore = math.huge
         for _, p in ipairs(Players:GetPlayers()) do
             if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
                 local tRoot = getRootPart(p.Character)
                 if tRoot then
                     local d = (root.Position - tRoot.Position).Magnitude
-                    if (not maxRange or d <= maxRange) and d < minDist then
-                        minDist = d
-                        bestTarget = p
+                    if not maxRange or d <= maxRange then
+                        local score = d
+                        if Config.PrioritizeSheriff and getPlayerRole(p) == "Sheriff" then
+                            score = score * 0.25
+                        end
+                        if score < minScore then
+                            minScore = score
+                            bestTarget = p
+                        end
                     end
                 end
             end
@@ -2082,10 +2154,10 @@ local function Main()
     end
 
     local function notify(msg)
-        pushGlassNotification("Kerr Hub V 1.2", tostring(msg or ""), 3.2)
+        pushGlassNotification("Kerr Hub V 1.3", tostring(msg or ""), 3.2)
     end
 
-    notify("Loading Kerr Hub V 1.2 Glass UI...")
+    notify("Loading Kerr Hub V 1.3 Glass UI...")
 
     local gui = make("ScreenGui", {
         Name = "KerrHubScripts",
@@ -2424,7 +2496,7 @@ local function Main()
         Size = UDim2.fromOffset(260, 14),
         Position = UDim2.fromOffset(120, 35),
         BackgroundTransparency = 1,
-        Text = "V 1.2 · by biyxznd · " .. DISCORD_INVITE,
+        Text = "V 1.3 · by biyxznd · " .. DISCORD_INVITE,
         Font = Enum.Font.Gotham,
         TextSize = 10,
         TextColor3 = C.sub,
@@ -2582,7 +2654,7 @@ local function Main()
                 profileGameLabel.Text = info.Name
             end
             if gameTitleLabel and gameTitleLabel.Parent then
-                gameTitleLabel.Text = "V 1.2 · by biyxznd · " .. info.Name
+                gameTitleLabel.Text = "V 1.3 · by biyxznd · " .. info.Name
             end
         end
     end)
@@ -2613,7 +2685,7 @@ local function Main()
 
     SendNotification = function(title, text, duration)
         setStatus((title and (title .. ": ") or "") .. tostring(text or ""), C.ACCENT)
-        pushGlassNotification(title or "Kerr Hub V 1.2", tostring(text or ""), duration or 3.2)
+        pushGlassNotification(title or "Kerr Hub V 1.3", tostring(text or ""), duration or 3.2)
     end
 
     local pages, tabs = {}, {}
@@ -3332,17 +3404,22 @@ local function Main()
         end
     end, false)
     buttonRow(combatRight, 2, "KILL ALL INSTANT (1S)", C.bad, Actions.KillAllInstant)
-    ctrls.KillAura = toggleRow(combatRight, 3, "Kill Aura", "Strikes players inside aura reach", nil, function(v) Config.KillAura = v end, Config.KillAura)
-    ctrls.KillMode = dropdownRow(combatRight, 4, "Kill Mode", {"Legit", "Blatant", "Throw"}, Config.KillMode, function(v) Config.KillMode = v end)
-    ctrls.KnifeSilentAim = toggleRow(combatRight, 5, "Knife Silent Aim", "Redirects thrown knives to target", nil, function(v) Config.KnifeSilentAim = v end, Config.KnifeSilentAim)
-    ctrls.AutoSilentKnife = toggleRow(combatRight, 6, "Auto Silent Knife Throw", "Automatically throws knife silently at target", nil, function(v) Config.AutoSilentKnife = v end, Config.AutoSilentKnife)
-    ctrls.AuraRange = sliderRow(combatRight, 7, "Aura Range", 5, 45, Config.AuraRange, " studs", function(v) Config.AuraRange = v end)
-    ctrls.ShowAuraRing = toggleRow(combatRight, 8, "Show Aura Ring", "Draws aura ring under character", nil, function(v) Config.ShowAuraRing = v end, Config.ShowAuraRing)
-    ctrls.AutoEquipKnife = toggleRow(combatRight, 9, "Auto Equip Knife", "Equips knife automatically", nil, function(v) Config.AutoEquipKnife = v end, Config.AutoEquipKnife)
-    ctrls.ProximityKnife = toggleRow(combatRight, 10, "Proximity Knife", "Draws blade when enemy nears", nil, function(v) Config.ProximityKnife = v end, Config.ProximityKnife)
-    ctrls.KnifeProxDist = sliderRow(combatRight, 11, "Proximity Distance", 5, 50, Config.KnifeProxDist, " studs", function(v) Config.KnifeProxDist = v end)
+    buttonRow(combatRight, 3, "KILL SHERIFF", C.row, Actions.KillSheriff)
+    ctrls.KillAura = toggleRow(combatRight, 4, "Kill Aura", "Strikes players strictly inside Aura Range", nil, function(v) Config.KillAura = v end, Config.KillAura)
+    ctrls.KillMode = dropdownRow(combatRight, 5, "Kill Mode", {"Legit", "Blatant", "Throw"}, Config.KillMode, function(v) Config.KillMode = v end)
+    ctrls.AuraRange = sliderRow(combatRight, 6, "Aura Range", 4, 45, Config.AuraRange, " studs", function(v) Config.AuraRange = v end)
+    ctrls.KnifeCooldown = sliderRow(combatRight, 7, "Knife Cooldown", 0.08, 0.5, Config.KnifeCooldown, "s", function(v) Config.KnifeCooldown = v end, true)
+    ctrls.PrioritizeSheriff = toggleRow(combatRight, 8, "Sheriff Priority", "Targets alive Sheriff first in Murder mode", nil, function(v) Config.PrioritizeSheriff = v end, Config.PrioritizeSheriff)
+    ctrls.AutoGrabGunOnDrop = toggleRow(combatRight, 9, "Auto Grab Dropped Gun", "Grabs dropped gun when Sheriff dies", nil, function(v) Config.AutoGrabGunOnDrop = v end, Config.AutoGrabGunOnDrop)
+    ctrls.ReturnAfterStrike = toggleRow(combatRight, 10, "Return After Strike", "Returns to safe position after strike", nil, function(v) Config.ReturnAfterStrike = v end, Config.ReturnAfterStrike)
+    ctrls.KnifeSilentAim = toggleRow(combatRight, 11, "Knife Silent Aim", "Redirects thrown knives to target", nil, function(v) Config.KnifeSilentAim = v end, Config.KnifeSilentAim)
+    ctrls.AutoSilentKnife = toggleRow(combatRight, 12, "Auto Silent Knife Throw", "Automatically throws knife silently at target", nil, function(v) Config.AutoSilentKnife = v end, Config.AutoSilentKnife)
+    ctrls.ShowAuraRing = toggleRow(combatRight, 13, "Show Aura Ring", "Draws aura ring under character", nil, function(v) Config.ShowAuraRing = v end, Config.ShowAuraRing)
+    ctrls.AutoEquipKnife = toggleRow(combatRight, 14, "Auto Equip Knife", "Equips knife automatically", nil, function(v) Config.AutoEquipKnife = v end, Config.AutoEquipKnife)
+    ctrls.ProximityKnife = toggleRow(combatRight, 15, "Proximity Knife", "Draws blade when enemy nears", nil, function(v) Config.ProximityKnife = v end, Config.ProximityKnife)
+    ctrls.KnifeProxDist = sliderRow(combatRight, 16, "Proximity Distance", 5, 50, Config.KnifeProxDist, " studs", function(v) Config.KnifeProxDist = v end)
 
-    ctrls.HitboxExpander = toggleRow(combatRight, 12, "Hitbox Expander", "Expands target root hitboxes", nil, function(v)
+    ctrls.HitboxExpander = toggleRow(combatRight, 17, "Hitbox Expander", "Expands target root hitboxes", nil, function(v)
         Config.HitboxExpander = v
         if not v then
             for part, sz in pairs(originalHitboxSizes) do
@@ -3354,10 +3431,10 @@ local function Main()
             originalHitboxSizes = {}
         end
     end, Config.HitboxExpander)
-    ctrls.HitboxSize = sliderRow(combatRight, 13, "Hitbox Size", 4, 30, Config.HitboxSize, " studs", function(v) Config.HitboxSize = v end)
-    ctrls.HitboxTransparency = sliderRow(combatRight, 14, "Hitbox Transparency", 0, 1, Config.HitboxTransparency, "", function(v) Config.HitboxTransparency = v end, true)
-    ctrls.FollowMurderer = toggleRow(combatRight, 15, "Murderer Follow", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
-    ctrls.FollowDist = sliderRow(combatRight, 16, "Follow Offset", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
+    ctrls.HitboxSize = sliderRow(combatRight, 18, "Hitbox Size", 4, 30, Config.HitboxSize, " studs", function(v) Config.HitboxSize = v end)
+    ctrls.HitboxTransparency = sliderRow(combatRight, 19, "Hitbox Transparency", 0, 1, Config.HitboxTransparency, "", function(v) Config.HitboxTransparency = v end, true)
+    ctrls.FollowMurderer = toggleRow(combatRight, 20, "Murderer Follow", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
+    ctrls.FollowDist = sliderRow(combatRight, 21, "Follow Offset", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
 
     -- 3. VISUALS TAB (CS2 + BONE + PRE-ROUND ESP)
     local visualsTab = newTab("Visuals", 3)
@@ -4061,8 +4138,8 @@ local function Main()
     applyToggleLogoImage(DEFAULT_TOGGLE_LOGO_IMAGE)
     showPage("Home")
     setStatus("READY | RIGHT SHIFT / KH TOGGLE")
-    notify("Kerr Hub V 1.2 Loaded!")
-    print("KERR HUB V 1.2 LOADED | BY BIYXZND")
+    notify("Kerr Hub V 1.3 Loaded!")
+    print("KERR HUB V 1.3 LOADED | BY BIYXZND")
     print("DISCORD: " .. DISCORD_INVITE)
     print("RIGHT SHIFT = MENU")
 
@@ -4384,8 +4461,9 @@ local function Main()
 
     local lastFarmTick = 0
     local lastShootTick = 0
-    local lastKnifeTick = 0
-    local lastSafePosition = nil
+    local lastAuraTick = 0
+    local lastThrowTick = 0
+    local lastGunDropAutoTick = 0
     local roundStartedFlag = false
     local auraRingPart = nil
     local auraRingGui = nil
@@ -4712,11 +4790,26 @@ local function Main()
             end
         end
 
-        if Config.GrabGunAuto and root then
+        if (Config.GrabGunAuto or (Config.AutoGrabGunOnDrop and getPlayerRole(LocalPlayer) == "Murderer")) and root and not isFlinging and (now - lastGunDropAutoTick >= 0.12) then
             local drop = getGunDrop()
             local gunPart = getGunDropPart(drop)
-            if gunPart and (root.Position - gunPart.Position).Magnitude <= Config.GunGrabDist then
-                interactWithGunDrop(gunPart, drop)
+            if gunPart then
+                local dist = (root.Position - gunPart.Position).Magnitude
+                local maxGrab = Config.GrabGunAuto and Config.GunGrabDist or 120
+                if dist <= maxGrab then
+                    lastGunDropAutoTick = now
+                    if dist > 8 then
+                        local oldCF = root.CFrame
+                        root.CFrame = gunPart.CFrame * CFrame.new(0, 1.2, 0)
+                        interactWithGunDrop(gunPart, drop)
+                        if Config.ReturnAfterStrike and lastSafePosition then
+                            root.AssemblyLinearVelocity = Vector3.zero
+                            root.CFrame = oldCF
+                        end
+                    else
+                        interactWithGunDrop(gunPart, drop)
+                    end
+                end
             end
         end
 
@@ -4738,10 +4831,13 @@ local function Main()
             end
         end
 
-        -- Murderer Knife / Aura / Proximity / Silent Throw logic
+        -- Murderer Knife / Kill Aura (strictly respects AuraRange) / Proximity / Auto Throw
         if char and hum and root and hum.Health > 0 and not isFlinging and not isKillAllRunning then
             local knife = getKnifeTool(char)
             if knife then
+                local auraRadius = math.clamp(tonumber(Config.AuraRange) or 18, 1, 100)
+                local cooldown = math.clamp(tonumber(Config.KnifeCooldown) or 0.16, 0.05, 1.0)
+
                 local wantsEquip = false
                 if Config.AutoEquipKnife and (Config.KillAura or Config.AutoSilentKnife) then
                     wantsEquip = true
@@ -4761,12 +4857,64 @@ local function Main()
                     knife = ensureKnifeEquipped(char, hum)
                 end
 
-                if (Config.KillAura or Config.AutoSilentKnife) and knife and (now - lastKnifeTick >= 0.16) then
-                    local throwRemote = getKnifeThrowRemote(knife)
-                    local wantsThrow = Config.AutoSilentKnife or (Config.KillMode == "Throw")
+                -- 1) Kill Aura: strictly strikes targets inside Config.AuraRange
+                if Config.KillAura and knife and (now - lastAuraTick >= cooldown) then
+                    local auraCandidates = {}
+                    for _, p in ipairs(Players:GetPlayers()) do
+                        if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
+                            local tRoot = getRootPart(p.Character)
+                            if tRoot then
+                                local d = (root.Position - tRoot.Position).Magnitude
+                                if d <= auraRadius then
+                                    table.insert(auraCandidates, {
+                                        player = p,
+                                        root = tRoot,
+                                        dist = d,
+                                        isSheriff = (Config.PrioritizeSheriff and getPlayerRole(p) == "Sheriff")
+                                    })
+                                end
+                            end
+                        end
+                    end
 
-                    if wantsThrow and throwRemote then
-                        local target = getClosestKnifeTarget(Config.AutoSilentKnife and nil or Config.AuraRange)
+                    table.sort(auraCandidates, function(a, b)
+                        if a.isSheriff ~= b.isSheriff then
+                            return a.isSheriff
+                        end
+                        return a.dist < b.dist
+                    end)
+
+                    if #auraCandidates > 0 then
+                        local struck = false
+                        local oldCF = root.CFrame
+                        if Config.KillMode == "Legit" then
+                            local first = auraCandidates[1]
+                            if executeKnifeStrikeOnTarget(knife, root, first.root) then
+                                struck = true
+                            end
+                        else
+                            for _, entry in ipairs(auraCandidates) do
+                                if executeKnifeStrikeOnTarget(knife, root, entry.root) then
+                                    struck = true
+                                end
+                            end
+                        end
+
+                        if struck then
+                            lastAuraTick = now
+                            if Config.ReturnAfterStrike and root.Parent then
+                                root.AssemblyLinearVelocity = Vector3.zero
+                                root.CFrame = oldCF
+                            end
+                        end
+                    end
+                end
+
+                -- 2) Auto Silent Knife Throw
+                if Config.AutoSilentKnife and knife and (now - lastThrowTick >= cooldown) then
+                    local throwRemote = getKnifeThrowRemote(knife)
+                    if throwRemote then
+                        local target = getClosestKnifeTarget(nil)
                         if target and target.Character then
                             local tRoot = getRootPart(target.Character)
                             if tRoot then
@@ -4774,27 +4922,9 @@ local function Main()
                                 local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
                                 local targetPos = computeAimPos(target.Character)
                                 if fireKnifeThrowRemote(throwRemote, originCF, targetPos) then
-                                    lastKnifeTick = now
+                                    lastThrowTick = now
                                 end
                             end
-                        end
-                    elseif Config.KillAura and Config.KillMode ~= "Throw" then
-                        local struck = false
-                        for _, p in ipairs(Players:GetPlayers()) do
-                            if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
-                                local tRoot = getRootPart(p.Character)
-                                if tRoot and (root.Position - tRoot.Position).Magnitude <= Config.AuraRange then
-                                    if executeKnifeStrikeOnTarget(knife, root, tRoot) then
-                                        struck = true
-                                    end
-                                    if Config.KillMode == "Legit" then
-                                        break
-                                    end
-                                end
-                            end
-                        end
-                        if struck then
-                            lastKnifeTick = now
                         end
                     end
                 end
@@ -4995,7 +5125,7 @@ end
 
 local ok, err = pcall(Main)
 if not ok then
-    warn("[Kerr Hub V 1.2] Failed to load: " .. tostring(err))
+    warn("[Kerr Hub V 1.3] Failed to load: " .. tostring(err))
     pcall(function()
         local p = game:GetService("Players").LocalPlayer
         local errGui = Instance.new("ScreenGui")
@@ -5012,7 +5142,7 @@ if not ok then
         box.TextWrapped = true
         box.TextSize = 14
         box.Font = Enum.Font.Gotham
-        box.Text = "Kerr Hub V 1.2 failed to load:\n\n" .. tostring(err) .. "\n\nClick to close"
+        box.Text = "Kerr Hub V 1.3 failed to load:\n\n" .. tostring(err) .. "\n\nClick to close"
         box.Parent = errGui
         box.MouseButton1Click:Connect(function()
             errGui:Destroy()
