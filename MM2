@@ -465,7 +465,19 @@ local function computeAimPos(targetCharOrRoot)
 
     local head = tChar and tChar:FindFirstChild("Head")
     local aimPart = (head and head:IsA("BasePart")) and head or tRoot
-    return aimPart.Position
+    local aimPos = aimPart.Position
+
+    if Config.AimPrediction then
+        local vel = tRoot.AssemblyLinearVelocity or Vector3.zero
+        local horizVel = Vector3.new(vel.X, 0, vel.Z)
+        if horizVel.Magnitude > 1.5 then
+            local clampedHoriz = horizVel.Unit * math.min(horizVel.Magnitude, 48)
+            local vertVel = math.clamp(vel.Y, -25, 25)
+            aimPos = aimPos + Vector3.new(clampedHoriz.X * 0.1, vertVel * 0.05, clampedHoriz.Z * 0.1)
+        end
+    end
+
+    return aimPos
 end
 
 local function fireKnifeThrowRemote(remote, originCF, targetPos)
@@ -1678,18 +1690,18 @@ if hookmetamethod and getnamecallmethod then
                 local args = {...}
                 local target = getClosestKnifeTarget()
                 if target and target.Character then
-                    local tRoot = getRootPart(target.Character)
-                    if tRoot then
+                    local aimPos = computeAimPos(target.Character)
+                    if aimPos then
                         if typeof(args[2]) == "CFrame" then
-                            args[2] = CFrame.new(tRoot.Position)
+                            args[2] = CFrame.new(aimPos)
                         elseif typeof(args[2]) == "Vector3" then
-                            args[2] = tRoot.Position
+                            args[2] = aimPos
                         elseif typeof(args[1]) == "CFrame" then
-                            args[1] = CFrame.new(tRoot.Position)
+                            args[1] = CFrame.new(aimPos)
                         elseif typeof(args[1]) == "Vector3" then
-                            args[1] = tRoot.Position
+                            args[1] = aimPos
                         else
-                            args[2] = CFrame.new(tRoot.Position)
+                            args[2] = CFrame.new(aimPos)
                         end
                         if setnamecallmethod then setnamecallmethod(method) end
                         return oldNamecall(self, unpack(args))
@@ -1699,18 +1711,18 @@ if hookmetamethod and getnamecallmethod then
                 local args = {...}
                 local target = getClosestGunTarget(true)
                 if target and target.Character then
-                    local tRoot = getRootPart(target.Character)
-                    if tRoot then
+                    local aimPos = computeAimPos(target.Character)
+                    if aimPos then
                         if typeof(args[2]) == "CFrame" then
-                            args[2] = CFrame.new(tRoot.Position)
+                            args[2] = CFrame.new(aimPos)
                         elseif typeof(args[2]) == "Vector3" then
-                            args[2] = tRoot.Position
+                            args[2] = aimPos
                         elseif typeof(args[1]) == "CFrame" then
-                            args[1] = CFrame.new(tRoot.Position)
+                            args[1] = CFrame.new(aimPos)
                         elseif typeof(args[1]) == "Vector3" then
-                            args[1] = tRoot.Position
+                            args[1] = aimPos
                         else
-                            args[2] = CFrame.new(tRoot.Position)
+                            args[2] = CFrame.new(aimPos)
                         end
                         if setnamecallmethod then setnamecallmethod(method) end
                         return oldNamecall(self, unpack(args))
@@ -3224,8 +3236,8 @@ local function Main()
     local combatRight = column(combatTab, 0.5, 0.5, "MURDERER, KNIFE & HITBOX")
 
     ctrls.AutoShoot = toggleRow(combatLeft, 1, "Auto Shoot Murderer", "Auto-fires revolver with silent aim", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
-    ctrls.SilentAim = toggleRow(combatLeft, 2, "Sheriff Silent Aim", "Snaps gun shots to target root", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
-    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Toggles aim prediction option", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
+    ctrls.SilentAim = toggleRow(combatLeft, 2, "Sheriff Silent Aim", "Snaps gun shots to target aim point", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
+    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Leads moving targets smoothly", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
     ctrls.SingleShot = toggleRow(combatLeft, 4, "Single Shot Lock", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
     ctrls.AutoEquipGun = toggleRow(combatLeft, 5, "Auto Equip Gun", "Pulls out revolver when needed", nil, function(v) Config.AutoEquipGun = v end, Config.AutoEquipGun)
     ctrls.GrabGunAuto = toggleRow(combatLeft, 6, "Full Gun Grabber", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
