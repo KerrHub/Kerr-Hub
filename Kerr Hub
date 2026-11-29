@@ -296,12 +296,11 @@ end
 
 ShowNotification("Kerr Hub V 1.2", "Loading Kerr Hub V 1.2 UI...", "SUCCESS", 4)
 
-local SIDEBAR_W = 86
-local WIN_W, WIN_H = 840, 565
+local WIN_W, WIN_H = 820, 560
 local window = make("Frame", {
     Name = "Window",
     Size = UDim2.fromOffset(WIN_W, WIN_H),
-    Position = UDim2.new(0.5, 24, 0.5, 0),
+    Position = UDim2.new(0.5, -90, 0.5, 0),
     AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg,
     BorderSizePixel = 0,
@@ -328,10 +327,7 @@ local scale = make("UIScale", {Scale = 1}, window)
 local baseScale = 1
 pcall(function()
     local size = workspace.CurrentCamera.ViewportSize
-    local isTouchDevice = UIS.TouchEnabled and not UIS.KeyboardEnabled
-    local padX = isTouchDevice and 110 or 220
-    local padY = isTouchDevice and 36 or 44
-    baseScale = math.clamp(math.min((size.X - padX) / WIN_W, (size.Y - padY) / WIN_H), 0.45, 1.15)
+    baseScale = math.clamp(math.min((size.X - 280) / WIN_W, (size.Y - 40) / WIN_H), 0.5, 1)
 end)
 scale.Scale = baseScale
 
@@ -340,18 +336,12 @@ local header = make("Frame", {
     BackgroundTransparency = 1,
     ZIndex = 2
 }, window)
-make("Frame", {
-    Size = UDim2.new(0, 1, 1, 0),
-    Position = UDim2.fromOffset(SIDEBAR_W, 0),
-    BackgroundColor3 = C.stroke,
-    BorderSizePixel = 0,
-    ZIndex = 2
-}, window)
+make("Frame", {Size = UDim2.new(0, 1, 1, 0), Position = UDim2.fromOffset(100, 0), BackgroundColor3 = C.stroke, BorderSizePixel = 0, ZIndex = 2}, window)
 
 local searchFrame = make("Frame", {
     Name = "SearchContainer",
-    Size = UDim2.fromOffset(190, 36),
-    Position = UDim2.new(1, -288, 0, 14),
+    Size = UDim2.fromOffset(170, 30),
+    Position = UDim2.new(1, -258, 0, 17),
     BackgroundColor3 = C.chip,
     BorderSizePixel = 0
 }, header)
@@ -359,16 +349,16 @@ corner(searchFrame, 8)
 outline(searchFrame)
 
 local searchLens = make("Frame", {
-    Size = UDim2.fromOffset(11, 11),
-    Position = UDim2.fromOffset(11, 10),
+    Size = UDim2.fromOffset(9, 9),
+    Position = UDim2.fromOffset(10, 8),
     BackgroundTransparency = 1,
     BorderSizePixel = 0
 }, searchFrame)
 corner(searchLens, 8)
-make("UIStroke", {Color = C.sub, Thickness = 1.8}, searchLens)
+make("UIStroke", {Color = C.sub, Thickness = 1.7}, searchLens)
 make("Frame", {
-    Size = UDim2.fromOffset(7, 2),
-    Position = UDim2.fromOffset(20, 21),
+    Size = UDim2.fromOffset(6, 2),
+    Position = UDim2.fromOffset(17, 18),
     Rotation = 45,
     BackgroundColor3 = C.sub,
     BorderSizePixel = 0
@@ -376,15 +366,15 @@ make("Frame", {
 
 local searchBox = make("TextBox", {
     Name = "Search",
-    Size = UDim2.new(1, -36, 1, 0),
-    Position = UDim2.fromOffset(32, 0),
+    Size = UDim2.new(1, -34, 1, 0),
+    Position = UDim2.fromOffset(29, 0),
     BackgroundTransparency = 1,
     Text = "",
-    PlaceholderText = "Search features...",
+    PlaceholderText = "Search settings",
     PlaceholderColor3 = C.sub,
     TextColor3 = C.text,
     Font = Enum.Font.Gotham,
-    TextSize = 13,
+    TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
     ClearTextOnFocus = false,
     BorderSizePixel = 0
@@ -394,7 +384,7 @@ local searchBox = make("TextBox", {
 local logo = make("Frame", {
     Name = "Logo",
     Size = UDim2.fromOffset(44, 44),
-    Position = UDim2.fromOffset(21, 10),
+    Position = UDim2.fromOffset(28, 10),
     BackgroundColor3 = C.ACCENT,
     BorderSizePixel = 0,
     ClipsDescendants = true
@@ -447,24 +437,24 @@ local logoImage = make("ImageLabel", {
 corner(logoImage, 12)
 
 make("TextLabel", {
-    Size = UDim2.fromOffset(260, 22),
-    Position = UDim2.fromOffset(SIDEBAR_W + 16, 12),
+    Size = UDim2.fromOffset(240, 18),
+    Position = UDim2.fromOffset(120, 15),
     BackgroundTransparency = 1,
     Text = "Kerr Hub",
     Font = Enum.Font.GothamBold,
-    TextSize = 19,
+    TextSize = 16,
     TextColor3 = C.text,
     TextXAlignment = Enum.TextXAlignment.Left
 }, header)
 
 local gameTitleLabel = make("TextLabel", {
     Name = "ExperienceName",
-    Size = UDim2.fromOffset(290, 17),
-    Position = UDim2.fromOffset(SIDEBAR_W + 16, 35),
+    Size = UDim2.fromOffset(260, 14),
+    Position = UDim2.fromOffset(120, 35),
     BackgroundTransparency = 1,
     Text = "V 1.2 · by biyxznd · " .. DISCORD_INVITE,
     Font = Enum.Font.Gotham,
-    TextSize = 12,
+    TextSize = 10,
     TextColor3 = C.sub,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextTruncate = Enum.TextTruncate.AtEnd
@@ -472,23 +462,23 @@ local gameTitleLabel = make("TextLabel", {
 
 local function headerButton(txt, x)
     local b = make("TextButton", {
-        Size = UDim2.fromOffset(36, 32),
-        Position = UDim2.new(1, x, 0, 16),
+        Size = UDim2.fromOffset(30, 26),
+        Position = UDim2.new(1, x, 0, 19),
         BackgroundColor3 = C.row,
         Text = txt,
         TextColor3 = C.text,
         Font = Enum.Font.GothamBold,
-        TextSize = 15,
+        TextSize = 12,
         BorderSizePixel = 0,
         AutoButtonColor = false
     }, header)
-    corner(b, 8)
+    corner(b, 7)
     outline(b)
     return b
 end
 
-local closeBtn = headerButton("X", -48)
-local minBtn = headerButton("-", -90)
+local closeBtn = headerButton("X", -46)
+local minBtn = headerButton("-", -82)
 
 do
     local dragging, dragStart, startPos
@@ -515,15 +505,15 @@ do
 end
 
 local sidebar = make("Frame", {
-    Size = UDim2.new(0, SIDEBAR_W, 1, 0),
+    Size = UDim2.new(0, 100, 1, 0),
     Position = UDim2.fromOffset(0, 0),
     BackgroundTransparency = 1,
     ZIndex = 2
 }, window)
 
 local tabList = make("ScrollingFrame", {
-    Size = UDim2.new(1, -10, 1, -184),
-    Position = UDim2.fromOffset(5, 72),
+    Size = UDim2.new(1, -12, 1, -128),
+    Position = UDim2.fromOffset(6, 72),
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
     ScrollBarThickness = 2,
@@ -539,8 +529,8 @@ make("UIListLayout", {
 
 local profile = make("Frame", {
     Name = "PlayerProfile",
-    Size = UDim2.new(1, -10, 0, 102),
-    Position = UDim2.new(0, 5, 1, -108),
+    Size = UDim2.new(1, -12, 0, 106),
+    Position = UDim2.new(0, 6, 1, -112),
     BackgroundColor3 = C.row,
     BorderSizePixel = 0
 }, sidebar)
@@ -549,24 +539,24 @@ outline(profile)
 
 local avatar = make("ImageLabel", {
     Name = "Avatar",
-    Size = UDim2.fromOffset(32, 32),
-    Position = UDim2.new(0.5, -16, 0, 5),
+    Size = UDim2.fromOffset(34, 34),
+    Position = UDim2.new(0.5, -17, 0, 6),
     BackgroundColor3 = C.chip,
     Image = "",
     ScaleType = Enum.ScaleType.Crop,
     BorderSizePixel = 0
 }, profile)
-corner(avatar, 16)
+corner(avatar, 17)
 outline(avatar)
 
 make("TextLabel", {
     Name = "PlayerDisplayName",
-    Size = UDim2.new(1, -6, 0, 16),
-    Position = UDim2.fromOffset(3, 40),
+    Size = UDim2.new(1, -8, 0, 15),
+    Position = UDim2.fromOffset(4, 43),
     BackgroundTransparency = 1,
     Text = player.DisplayName,
     Font = Enum.Font.GothamBold,
-    TextSize = 11,
+    TextSize = 9,
     TextColor3 = C.text,
     TextXAlignment = Enum.TextXAlignment.Center,
     TextTruncate = Enum.TextTruncate.AtEnd
@@ -574,12 +564,12 @@ make("TextLabel", {
 
 make("TextLabel", {
     Name = "PlayerUsername",
-    Size = UDim2.new(1, -6, 0, 15),
-    Position = UDim2.fromOffset(3, 56),
+    Size = UDim2.new(1, -8, 0, 13),
+    Position = UDim2.fromOffset(4, 58),
     BackgroundTransparency = 1,
     Text = "@" .. player.Name,
     Font = Enum.Font.Gotham,
-    TextSize = 10,
+    TextSize = 8,
     TextColor3 = C.sub,
     TextXAlignment = Enum.TextXAlignment.Center,
     TextTruncate = Enum.TextTruncate.AtEnd
@@ -587,12 +577,12 @@ make("TextLabel", {
 
 local profileGameLabel = make("TextLabel", {
     Name = "CurrentExperience",
-    Size = UDim2.new(1, -6, 0, 16),
-    Position = UDim2.fromOffset(3, 74),
+    Size = UDim2.new(1, -8, 0, 15),
+    Position = UDim2.fromOffset(4, 77),
     BackgroundTransparency = 1,
     Text = game.Name,
     Font = Enum.Font.Gotham,
-    TextSize = 10,
+    TextSize = 7,
     TextColor3 = C.sub,
     TextXAlignment = Enum.TextXAlignment.Center,
     TextTruncate = Enum.TextTruncate.AtEnd
@@ -626,19 +616,19 @@ task.spawn(function()
 end)
 
 local content = make("Frame", {
-    Size = UDim2.new(1, -(SIDEBAR_W + 20), 1, -110),
-    Position = UDim2.fromOffset(SIDEBAR_W + 10, 68),
+    Size = UDim2.new(1, -126, 1, -112),
+    Position = UDim2.fromOffset(114, 70),
     BackgroundTransparency = 1,
     ZIndex = 2
 }, window)
 
 local status = make("TextLabel", {
-    Size = UDim2.new(1, -(SIDEBAR_W + 20), 0, 28),
-    Position = UDim2.new(0, SIDEBAR_W + 10, 1, -36),
+    Size = UDim2.new(1, -126, 0, 24),
+    Position = UDim2.new(0, 114, 1, -36),
     BackgroundTransparency = 1,
     Text = "READY",
     Font = Enum.Font.GothamBold,
-    TextSize = 13,
+    TextSize = 11,
     TextColor3 = C.good,
     TextXAlignment = Enum.TextXAlignment.Left,
     ZIndex = 2
@@ -652,32 +642,53 @@ local function setStatus(txt, col)
 end
 
 local pages, tabs = {}, {}
+local tabIcons = {
+    Fishing = "[F]",
+    Bosses = "[B]",
+    ["God Spirits"] = "[G]",
+    Quests = "[Q]",
+    ["Shop & Craft"] = "[$]",
+    Teleports = "[T]",
+    Visuals = "[V]",
+    Movement = "[M]",
+    Profiles = "[P]",
+    Settings = "[S]"
+}
 local activePage = "Fishing"
 local searchableRows = {}
+local showPage
 
 local function applySearchFilter()
     local q = searchBox.Text:lower():match("^%s*(.-)%s*$")
     if q == "" then
         for _, entry in ipairs(searchableRows) do
-            entry.row.Visible = true
+            if entry.row and entry.row.Parent then
+                entry.row.Visible = true
+            end
         end
         for n, p in pairs(pages) do
-            p.Visible = (n == activePage)
+            if p and p.Parent then
+                p.Visible = (n == activePage)
+            end
         end
         return
     end
 
     local pageMatches = {}
     for _, entry in ipairs(searchableRows) do
-        local matched = entry.text:find(q, 1, true) ~= nil
-        entry.row.Visible = matched
-        if matched and entry.pageName then
-            pageMatches[entry.pageName] = true
+        if entry.row and entry.row.Parent then
+            local matched = entry.text:find(q, 1, true) ~= nil
+            entry.row.Visible = matched
+            if matched and entry.pageName then
+                pageMatches[entry.pageName] = true
+            end
         end
     end
 
     for n, p in pairs(pages) do
-        p.Visible = (pageMatches[n] == true)
+        if p and p.Parent then
+            p.Visible = (pageMatches[n] == true)
+        end
     end
 end
 
@@ -702,7 +713,8 @@ local function registerSearchable(row, pageName, extraTexts)
     })
 end
 
-local function showPage(name)
+showPage = function(name)
+    if not pages[name] then return end
     activePage = name
     local q = searchBox.Text:lower():match("^%s*(.-)%s*$")
     if q ~= "" then
@@ -710,34 +722,47 @@ local function showPage(name)
         return
     end
 
-    for n, p in pairs(pages) do p.Visible = (n == name) end
+    for n, p in pairs(pages) do
+        if p and p.Parent then
+            p.Visible = (n == name)
+        end
+    end
     for n, t in pairs(tabs) do
-        local active = n == name
-        t.btn.BackgroundColor3 = active and C.row or C.side
-        t.btn.TextColor3 = active and C.text or C.sub
-        t.bar.Visible = active
+        local active = (n == name)
+        if t.btn and t.btn.Parent then
+            t.btn.BackgroundColor3 = active and C.row or C.side
+            t.btn.TextColor3 = active and C.text or C.sub
+        end
+        if t.bar and t.bar.Parent then
+            t.bar.Visible = active
+        end
     end
 end
 
 local function newTab(name, order)
+    local prefix = tabIcons[name] or "•"
     local b = make("TextButton", {
-        Size = UDim2.new(1, -4, 0, 34),
+        Size = UDim2.new(1, -6, 0, 38),
         BackgroundColor3 = C.side,
-        Text = name,
+        Text = prefix .. " " .. name,
         Font = Enum.Font.GothamBold,
-        TextSize = 11,
+        TextSize = 9,
         TextColor3 = C.sub,
-        TextXAlignment = Enum.TextXAlignment.Center,
+        TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
         AutoButtonColor = false,
         LayoutOrder = order,
         BorderSizePixel = 0
     }, tabList)
     corner(b, 7)
+    make("UIPadding", {
+        PaddingLeft = UDim.new(0, 8),
+        PaddingRight = UDim.new(0, 4)
+    }, b)
 
     local bar = make("Frame", {
-        Size = UDim2.fromOffset(3, 18),
-        Position = UDim2.new(0, 2, 0.5, -9),
+        Size = UDim2.fromOffset(2, 16),
+        Position = UDim2.new(0, -6, 0.5, -8),
         BackgroundColor3 = C.ACCENT,
         BorderSizePixel = 0,
         Visible = false
@@ -770,24 +795,23 @@ end
 
 local function column(page, x, w, title)
     make("TextLabel", {
-        Size = UDim2.new(w, -8, 0, 24),
+        Size = UDim2.new(w, -8, 0, 18),
         Position = UDim2.new(x, 0, 0, 0),
         BackgroundTransparency = 1,
         Text = title,
         Font = Enum.Font.GothamBold,
-        TextSize = 15,
+        TextSize = 12,
         TextColor3 = C.text,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd
+        TextXAlignment = Enum.TextXAlignment.Left
     }, page)
 
     local col = make("ScrollingFrame", {
-        Size = UDim2.new(w, -8, 1, -30),
-        Position = UDim2.new(x, 0, 0, 30),
+        Size = UDim2.new(w, -8, 1, -26),
+        Position = UDim2.new(x, 0, 0, 26),
         BackgroundColor3 = C.side,
         BackgroundTransparency = 0,
         BorderSizePixel = 0,
-        ScrollBarThickness = 5,
+        ScrollBarThickness = 3,
         ScrollBarImageColor3 = C.off,
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.new()
@@ -796,20 +820,20 @@ local function column(page, x, w, title)
     corner(col, 10)
     outline(col)
     make("UIPadding", {
-        PaddingTop = UDim.new(0, 10),
-        PaddingLeft = UDim.new(0, 10),
-        PaddingRight = UDim.new(0, 10),
-        PaddingBottom = UDim.new(0, 12)
+        PaddingTop = UDim.new(0, 8),
+        PaddingLeft = UDim.new(0, 8),
+        PaddingRight = UDim.new(0, 8),
+        PaddingBottom = UDim.new(0, 8)
     }, col)
     make("UIListLayout", {
-        Padding = UDim.new(0, 10),
+        Padding = UDim.new(0, 8),
         SortOrder = Enum.SortOrder.LayoutOrder
     }, col)
 
     return col
 end
 
--- Big Touch-Friendly Feature Rows & Large Readable Font Builders
+-- Helper builders matching Kerr Hub V 1.2 styling
 local nextOrderMap = setmetatable({}, {__index = function() return 1 end})
 local function getOrder(parent)
     local o = nextOrderMap[parent]
@@ -819,7 +843,7 @@ end
 
 local function createCategoryHeader(parent, text)
     local hdr = make("Frame", {
-        Size = UDim2.new(1, 0, 0, 28),
+        Size = UDim2.new(1, 0, 0, 22),
         BackgroundTransparency = 1,
         LayoutOrder = getOrder(parent)
     }, parent)
@@ -829,9 +853,8 @@ local function createCategoryHeader(parent, text)
         Font = Enum.Font.GothamBold,
         Text = string.upper(text),
         TextColor3 = C.ACCENT,
-        TextSize = 14,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left
     }, hdr)
     return hdr
 end
@@ -845,58 +868,57 @@ local function createCardGroup(parent)
         LayoutOrder = getOrder(parent)
     }, parent)
     outline(group)
-    corner(group, 10)
+    corner(group, 9)
     make("UIListLayout", {
         SortOrder = Enum.SortOrder.LayoutOrder,
-        Padding = UDim.new(0, 8)
+        Padding = UDim.new(0, 6)
     }, group)
     make("UIPadding", {
-        PaddingTop = UDim.new(0, 8),
-        PaddingBottom = UDim.new(0, 8),
-        PaddingLeft = UDim.new(0, 8),
-        PaddingRight = UDim.new(0, 8)
+        PaddingTop = UDim.new(0, 6),
+        PaddingBottom = UDim.new(0, 6),
+        PaddingLeft = UDim.new(0, 6),
+        PaddingRight = UDim.new(0, 6)
     }, group)
     return group
 end
 
-local function createBaseRow(parent, labelText, descText, indexSearch, rightReserve)
+local function createBaseRow(parent, labelText, descText, indexSearch)
     local hasDesc = descText and descText ~= ""
-    local reserve = rightReserve or 136
     local row = make("Frame", {
-        Size = UDim2.new(1, 0, 0, hasDesc and 66 or 56),
+        Size = UDim2.new(1, 0, 0, hasDesc and 44 or 38),
         BackgroundColor3 = C.row,
         BorderSizePixel = 0,
         LayoutOrder = getOrder(parent)
     }, parent)
-    corner(row, 10)
+    corner(row, 8)
 
     local tf = make("Frame", {
-        Size = UDim2.new(1, -reserve, 1, 0),
-        Position = UDim2.fromOffset(14, 0),
+        Size = UDim2.new(1, -155, 1, 0),
+        Position = UDim2.fromOffset(12, 0),
         BackgroundTransparency = 1
     }, row)
 
     make("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 24),
-        Position = UDim2.new(0, 0, 0, hasDesc and 8 or 16),
+        Size = UDim2.new(1, 0, 0, 18),
+        Position = UDim2.new(0, 0, 0, hasDesc and 4 or 10),
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamBold,
         Text = labelText,
         TextColor3 = C.text,
-        TextSize = 15,
+        TextSize = 11,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd
     }, tf)
 
     if hasDesc then
         make("TextLabel", {
-            Size = UDim2.new(1, 0, 0, 20),
-            Position = UDim2.fromOffset(0, 35),
+            Size = UDim2.new(1, 0, 0, 14),
+            Position = UDim2.fromOffset(0, 22),
             BackgroundTransparency = 1,
             Font = Enum.Font.Gotham,
             Text = descText,
             TextColor3 = C.sub,
-            TextSize = 12,
+            TextSize = 9,
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd
         }, tf)
@@ -917,30 +939,30 @@ local function createToggleRow(parent, labelText, descText, initialVal, callback
         callback = initialVal
         initialVal = false
     end
-    local row = createBaseRow(parent, labelText, descText, indexSearch, 94)
+    local row = createBaseRow(parent, labelText, descText, indexSearch)
     local state = initialVal or false
 
     local btn = make("TextButton", {
-        Size = UDim2.fromOffset(62, 34),
-        Position = UDim2.new(1, -76, 0.5, -17),
+        Size = UDim2.fromOffset(42, 22),
+        Position = UDim2.new(1, -54, 0.5, -11),
         BackgroundColor3 = state and C.ACCENT or C.off,
         Text = "",
         BorderSizePixel = 0,
         AutoButtonColor = false
     }, row)
-    corner(btn, 17)
+    corner(btn, 11)
 
     local knob = make("Frame", {
-        Size = UDim2.fromOffset(26, 26),
-        Position = state and UDim2.new(1, -30, 0.5, -13) or UDim2.fromOffset(4, 4),
+        Size = UDim2.fromOffset(16, 16),
+        Position = state and UDim2.new(1, -19, 0.5, -8) or UDim2.fromOffset(3, 3),
         BackgroundColor3 = C.text,
         BorderSizePixel = 0
     }, btn)
-    corner(knob, 13)
+    corner(knob, 8)
 
     local function updateVisuals()
         tween(btn, 0.15, {BackgroundColor3 = state and C.ACCENT or C.off})
-        tween(knob, 0.15, {Position = state and UDim2.new(1, -30, 0.5, -13) or UDim2.fromOffset(4, 4)})
+        tween(knob, 0.15, {Position = state and UDim2.new(1, -19, 0.5, -8) or UDim2.fromOffset(3, 3)})
     end
 
     btn.MouseButton1Click:Connect(function()
@@ -953,74 +975,58 @@ local function createToggleRow(parent, labelText, descText, initialVal, callback
 end
 
 local function createSliderRow(parent, labelText, descText, minVal, maxVal, initialVal, isFloat, suffix, callback, indexSearch)
-    local hasDesc = descText and descText ~= ""
     local row = make("Frame", {
-        Size = UDim2.new(1, 0, 0, hasDesc and 82 or 72),
+        Size = UDim2.new(1, 0, 0, 52),
         BackgroundColor3 = C.row,
         BorderSizePixel = 0,
         LayoutOrder = getOrder(parent)
     }, parent)
-    corner(row, 10)
+    corner(row, 8)
 
     local currentVal = initialVal or minVal
     suffix = suffix or ""
 
     make("TextLabel", {
-        Size = UDim2.new(0.64, -14, 0, 22),
-        Position = UDim2.fromOffset(14, 9),
+        Size = UDim2.new(0.62, -12, 0, 16),
+        Position = UDim2.fromOffset(12, 7),
         BackgroundTransparency = 1,
         Text = labelText,
         Font = Enum.Font.GothamBold,
-        TextSize = 15,
+        TextSize = 11,
         TextColor3 = C.text,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd
     }, row)
 
     local valLabel = make("TextLabel", {
-        Size = UDim2.new(0.36, -14, 0, 22),
-        Position = UDim2.new(0.64, 0, 0, 9),
+        Size = UDim2.new(0.38, -12, 0, 16),
+        Position = UDim2.new(0.62, 0, 0, 7),
         BackgroundTransparency = 1,
         Text = "",
         Font = Enum.Font.GothamBold,
-        TextSize = 15,
+        TextSize = 11,
         TextColor3 = C.ACCENT,
         TextXAlignment = Enum.TextXAlignment.Right
     }, row)
 
-    if hasDesc then
-        make("TextLabel", {
-            Size = UDim2.new(1, -28, 0, 16),
-            Position = UDim2.fromOffset(14, 31),
-            BackgroundTransparency = 1,
-            Text = descText,
-            Font = Enum.Font.Gotham,
-            TextSize = 11,
-            TextColor3 = C.sub,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd
-        }, row)
-    end
-
-    local trackY = hasDesc and 60 or 51
     local track = make("Frame", {
-        Size = UDim2.new(1, -28, 0, 8),
-        Position = UDim2.fromOffset(14, trackY),
+        Size = UDim2.new(1, -24, 0, 4),
+        Position = UDim2.fromOffset(12, 37),
         BackgroundColor3 = C.off,
         BorderSizePixel = 0
     }, row)
-    corner(track, 4)
+    corner(track, 2)
 
     local fill = make("Frame", {
         Size = UDim2.fromScale(0, 1),
         BackgroundColor3 = C.ACCENT,
         BorderSizePixel = 0
     }, track)
-    corner(fill, 4)
+    corner(fill, 2)
 
     local hit = make("TextButton", {
-        Size = UDim2.new(1, -28, 0, 34),
-        Position = UDim2.fromOffset(14, trackY - 13),
+        Size = UDim2.new(1, -24, 0, 24),
+        Position = UDim2.fromOffset(12, 27),
         BackgroundTransparency = 1,
         Text = ""
     }, row)
@@ -1084,72 +1090,69 @@ local function createDropdownRow(parent, labelText, descText, options, initialVa
         initialVal = options[1]
     end
     local selected = initialVal or options[1]
-    local hasDesc = descText and descText ~= ""
 
     local row = make("Frame", {
-        Size = UDim2.new(1, 0, 0, hasDesc and 66 or 56),
+        Size = UDim2.new(1, 0, 0, 44),
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundColor3 = C.row,
         BorderSizePixel = 0,
         ClipsDescendants = true,
         LayoutOrder = getOrder(parent)
     }, parent)
-    corner(row, 10)
+    corner(row, 8)
     make("UIListLayout", {
         SortOrder = Enum.SortOrder.LayoutOrder,
-        Padding = UDim.new(0, 6)
+        Padding = UDim.new(0, 4)
     }, row)
 
     local headerRow = make("Frame", {
-        Size = UDim2.new(1, 0, 0, hasDesc and 66 or 56),
+        Size = UDim2.new(1, 0, 0, 44),
         BackgroundTransparency = 1
     }, row)
 
     local tf = make("Frame", {
-        Size = UDim2.new(1, -186, 1, 0),
-        Position = UDim2.fromOffset(14, 0),
+        Size = UDim2.new(1, -155, 1, 0),
+        Position = UDim2.fromOffset(12, 0),
         BackgroundTransparency = 1
     }, headerRow)
 
     make("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 24),
-        Position = UDim2.new(0, 0, 0, hasDesc and 8 or 16),
+        Size = UDim2.new(1, 0, 0, 18),
+        Position = UDim2.fromOffset(0, 4),
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamBold,
         Text = labelText,
         TextColor3 = C.text,
-        TextSize = 15,
+        TextSize = 11,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd
     }, tf)
 
-    if hasDesc then
-        make("TextLabel", {
-            Size = UDim2.new(1, 0, 0, 20),
-            Position = UDim2.fromOffset(0, 35),
-            BackgroundTransparency = 1,
-            Font = Enum.Font.Gotham,
-            Text = descText,
-            TextColor3 = C.sub,
-            TextSize = 12,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd
-        }, tf)
-    end
+    make("TextLabel", {
+        Size = UDim2.new(1, 0, 0, 14),
+        Position = UDim2.fromOffset(0, 22),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.Gotham,
+        Text = descText or "",
+        TextColor3 = C.sub,
+        TextSize = 9,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd
+    }, tf)
 
     local ddBtn = make("TextButton", {
-        Size = UDim2.fromOffset(162, 36),
-        Position = UDim2.new(1, -176, 0.5, -18),
+        Size = UDim2.fromOffset(132, 24),
+        Position = UDim2.new(1, -144, 0.5, -12),
         BackgroundColor3 = C.chip,
         Font = Enum.Font.GothamBold,
         Text = tostring(selected) .. "  v",
         TextColor3 = C.ACCENT,
-        TextSize = 13,
+        TextSize = 10,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BorderSizePixel = 0,
         AutoButtonColor = false
     }, headerRow)
-    corner(ddBtn, 8)
+    corner(ddBtn, 6)
     outline(ddBtn)
 
     local optC = make("Frame", {
@@ -1159,31 +1162,30 @@ local function createDropdownRow(parent, labelText, descText, options, initialVa
         Visible = false
     }, row)
     make("UIPadding", {
-        PaddingLeft = UDim.new(0, 12),
-        PaddingRight = UDim.new(0, 12),
-        PaddingBottom = UDim.new(0, 12)
+        PaddingLeft = UDim.new(0, 10),
+        PaddingRight = UDim.new(0, 10),
+        PaddingBottom = UDim.new(0, 8)
     }, optC)
     make("UIListLayout", {
         SortOrder = Enum.SortOrder.LayoutOrder,
-        Padding = UDim.new(0, 6)
+        Padding = UDim.new(0, 3)
     }, optC)
 
     local optButtons = {}
     for _, opt in ipairs(options) do
         local isSel = (opt == selected)
         local ob = make("TextButton", {
-            Size = UDim2.new(1, 0, 0, 36),
+            Size = UDim2.new(1, 0, 0, 24),
             BackgroundColor3 = isSel and C.rowHover or C.chip,
-            Font = Enum.Font.GothamBold,
+            Font = Enum.Font.Gotham,
             Text = (isSel and "> " or "   ") .. tostring(opt),
             TextColor3 = isSel and C.ACCENT or C.text,
-            TextSize = 13,
+            TextSize = 10,
             TextXAlignment = Enum.TextXAlignment.Left,
-            TextTruncate = Enum.TextTruncate.AtEnd,
             BorderSizePixel = 0,
             AutoButtonColor = false
         }, optC)
-        corner(ob, 7)
+        corner(ob, 5)
         optButtons[opt] = ob
 
         ob.MouseEnter:Connect(function()
@@ -1243,20 +1245,19 @@ local function createButtonRow(parent, labelText, descText, btnText, callback, i
         btnText = descText
         descText = ""
     end
-    local row = createBaseRow(parent, labelText, descText, indexSearch, 142)
+    local row = createBaseRow(parent, labelText, descText, indexSearch)
     local btn = make("TextButton", {
-        Size = UDim2.fromOffset(116, 36),
-        Position = UDim2.new(1, -130, 0.5, -18),
+        Size = UDim2.fromOffset(92, 24),
+        Position = UDim2.new(1, -104, 0.5, -12),
         BackgroundColor3 = C.chip,
         Font = Enum.Font.GothamBold,
         Text = btnText or "Execute",
         TextColor3 = C.ACCENT,
-        TextSize = 13,
-        TextTruncate = Enum.TextTruncate.AtEnd,
+        TextSize = 10,
         BorderSizePixel = 0,
         AutoButtonColor = false
     }, row)
-    corner(btn, 8)
+    corner(btn, 6)
     outline(btn)
 
     btn.MouseEnter:Connect(function() tween(btn, 0.15, {BackgroundColor3 = C.rowHover, TextColor3 = C.text}) end)
@@ -1268,30 +1269,30 @@ local function createButtonRow(parent, labelText, descText, btnText, callback, i
 end
 
 local function createInfoRow(parent, labelText, valueText, indexSearch)
-    local row = createBaseRow(parent, labelText, "", indexSearch, 175)
+    local row = createBaseRow(parent, labelText, "", indexSearch)
     local vl = make("TextLabel", {
-        Size = UDim2.new(0, 158, 1, 0),
-        Position = UDim2.new(1, -172, 0, 0),
+        Size = UDim2.new(0, 145, 1, 0),
+        Position = UDim2.new(1, -157, 0, 0),
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamBold,
         Text = valueText,
         TextColor3 = C.ACCENT,
-        TextSize = 14,
+        TextSize = 10,
         TextXAlignment = Enum.TextXAlignment.Right,
         TextTruncate = Enum.TextTruncate.AtEnd
     }, row)
     return {frame = row, Set = function(nv) vl.Text = nv end}
 end
 
--- TABS (Compact tabs, big feature panes)
+-- TABS (Kerr Hub V 1.2 layout)
 local tabFishing   = newTab("Fishing", 1)
 local tabBoss      = newTab("Bosses", 2)
-local tabGod       = newTab("Gods", 3)
+local tabGod       = newTab("God Spirits", 3)
 local tabQuests    = newTab("Quests", 4)
-local tabShop      = newTab("Shop", 5)
+local tabShop      = newTab("Shop & Craft", 5)
 local tabTeleports = newTab("Teleports", 6)
 local tabVisuals   = newTab("Visuals", 7)
-local tabPlayer    = newTab("Move", 8)
+local tabPlayer    = newTab("Movement", 8)
 local tabProfiles  = newTab("Profiles", 9)
 local settingsTab  = newTab("Settings", 10)
 
@@ -1489,7 +1490,7 @@ end)
 createCategoryHeader(godLeft, "God Spirit Interactions & Status")
 local godCard = createCardGroup(godLeft)
 
-createButtonRow(godCard, "Check God Spirit Status", "Checks active blessings (Yellow / Blue / Green)", "Check", function()
+createButtonRow(godCard, "Check God Spirit Status", "Checks active blessings (Yellow / Blue / Green)", "Check Status", function()
     local pData = ReplicatedStorage:FindFirstChild("Data") and ReplicatedStorage.Data:FindFirstChild(LocalPlayer.UserId)
     if pData and pData:FindFirstChild("GodSpirit") then
         local y = pData.GodSpirit:FindFirstChild("Yellow") and pData.GodSpirit.Yellow.Value or false
@@ -1583,14 +1584,14 @@ local questCard = createCardGroup(questLeft)
 createToggleRow(questCard, "Auto Ticket Quest", "Automatically accepts & turns in ticket quests", Config.AutoTicketQuest, function(v) Config.AutoTicketQuest = v end)
 createDropdownRow(questCard, "Difficulty", "Ticket quest difficulty", {"Easy", "Hard"}, Config.TicketDifficulty, function(v) Config.TicketDifficulty = v end)
 
-createButtonRow(questCard, "Manual Turn-in (Easy)", "Instantly submit Easy Quest", "Easy", function()
+createButtonRow(questCard, "Manual Turn-in (Easy)", "Instantly submit Easy Quest", "Submit Easy", function()
     if Events and Events:FindFirstChild("ClaimQuest") then
         Events.ClaimQuest:FireServer("Ticket", "Easy")
         ShowNotification("Quest", "Submitted Easy Ticket Quest!", "SUCCESS")
     end
 end)
 
-createButtonRow(questCard, "Manual Turn-in (Hard)", "Instantly submit Hard Quest", "Hard", function()
+createButtonRow(questCard, "Manual Turn-in (Hard)", "Instantly submit Hard Quest", "Submit Hard", function()
     if Events and Events:FindFirstChild("ClaimQuest") then
         Events.ClaimQuest:FireServer("Ticket", "Hard")
         ShowNotification("Quest", "Submitted Hard Ticket Quest!", "SUCCESS")
@@ -1888,7 +1889,7 @@ createToggleRow(perfCard, "Hide Game UI", "Hides Roblox game UI for clean view",
     end
 end)
 
-createButtonRow(perfCard, "Unlock All Index", "Reveals all 109 fish & items in game index", "Unlock", function()
+createButtonRow(perfCard, "Unlock All Index", "Reveals all 109 fish & items in game index", "Unlock Index", function()
     local count = 0
     local pData = ReplicatedStorage:FindFirstChild("Data") and ReplicatedStorage.Data:FindFirstChild(LocalPlayer.UserId)
     if pData and pData:FindFirstChild("Index") then
@@ -1954,7 +1955,7 @@ createToggleRow(stabCard, "Auto Rejoin on Kick", "Automatically reconnects to se
 createCategoryHeader(profLeft, "Profile Management")
 local profCard = createCardGroup(profLeft)
 
-createButtonRow(profCard, "Save Config Profile", "Saves all settings to JSON file", "Save", function()
+createButtonRow(profCard, "Save Config Profile", "Saves all settings to JSON file", "Save Profile", function()
     if SaveProfile() then
         ShowNotification("Config Saved", "Profile 'default.json' saved successfully!", "SUCCESS")
     else
@@ -1962,7 +1963,7 @@ createButtonRow(profCard, "Save Config Profile", "Saves all settings to JSON fil
     end
 end)
 
-createButtonRow(profCard, "Load Config Profile", "Loads settings from JSON file", "Load", function()
+createButtonRow(profCard, "Load Config Profile", "Loads settings from JSON file", "Load Profile", function()
     if LoadProfile() then
         ShowNotification("Config Loaded", "Profile 'default.json' loaded successfully!", "SUCCESS")
     else
@@ -2026,36 +2027,36 @@ local colorNames = {
 
 for i, key in ipairs(colorNames) do
     local row = make("Frame", {
-        Size = UDim2.new(1, 0, 0, 54),
+        Size = UDim2.new(1, 0, 0, 44),
         BackgroundColor3 = C.row,
         BorderSizePixel = 0,
         LayoutOrder = i
     }, settingsLeft)
-    corner(row, 10)
+    corner(row, 8)
 
     make("TextLabel", {
         Size = UDim2.new(0.42, 0, 1, 0),
-        Position = UDim2.fromOffset(14, 0),
+        Position = UDim2.fromOffset(10, 0),
         BackgroundTransparency = 1,
         Text = key,
         Font = Enum.Font.GothamBold,
-        TextSize = 15,
+        TextSize = 11,
         TextColor3 = C.text,
         TextXAlignment = Enum.TextXAlignment.Left
     }, row)
 
     local input = make("TextBox", {
-        Size = UDim2.new(0.52, 0, 0, 36),
-        Position = UDim2.new(0.45, 0, 0.5, -18),
+        Size = UDim2.new(0.52, 0, 0, 28),
+        Position = UDim2.new(0.45, 0, 0.5, -14),
         BackgroundColor3 = C.chip,
         Text = toHex(C[key]),
         Font = Enum.Font.GothamBold,
-        TextSize = 14,
+        TextSize = 11,
         TextColor3 = C.text,
         ClearTextOnFocus = false,
         BorderSizePixel = 0
     }, row)
-    corner(input, 8)
+    corner(input, 6)
 
     input.FocusLost:Connect(function()
         local color = parseHex(input.Text)
@@ -2383,23 +2384,23 @@ local function ToggleUiVisibility()
     setOpen(not isOpen)
 end
 
--- TOUCH-FRIENDLY FLOATING TOGGLE BUTTON (72x72 + CUSTOM LOGO + DRAGGABLE + CLICK TO OPEN/CLOSE)
+-- BIG FLOATING TOGGLE BUTTON (64x64 + CUSTOM LOGO + DRAGGABLE + CLICK TO OPEN/CLOSE)
 toggleBtn = make("TextButton", {
     Name = "KerrHubToggle",
-    Size = UDim2.fromOffset(72, 72),
-    Position = UDim2.new(0, 14, 0.5, -36),
+    Size = UDim2.fromOffset(64, 64),
+    Position = UDim2.new(0, 18, 0.5, -32),
     BackgroundColor3 = C.row,
     Text = "KH",
     Font = Enum.Font.GothamBlack,
-    TextSize = 20,
+    TextSize = 18,
     TextColor3 = C.ACCENT,
     BorderSizePixel = 0,
     AutoButtonColor = false,
     ClipsDescendants = true,
     ZIndex = 50
 }, gui)
-corner(toggleBtn, 18)
-toggleStroke = make("UIStroke", {Color = C.ACCENT, Thickness = 1.8}, toggleBtn)
+corner(toggleBtn, 16)
+toggleStroke = make("UIStroke", {Color = C.ACCENT, Thickness = 1.5}, toggleBtn)
 
 toggleLogoImage = make("ImageLabel", {
     Name = "CustomToggleLogo",
@@ -2411,7 +2412,7 @@ toggleLogoImage = make("ImageLabel", {
     ZIndex = 51,
     Visible = false
 }, toggleBtn)
-corner(toggleLogoImage, 18)
+corner(toggleLogoImage, 16)
 
 do
     local toggleDragging = false
@@ -2430,7 +2431,7 @@ do
     table.insert(activeConnections, UIS.InputChanged:Connect(function(input)
         if toggleDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - toggleDragStart
-            if delta.Magnitude > 10 then
+            if delta.Magnitude > 8 then
                 toggleMoved = true
             end
             toggleBtn.Position = UDim2.new(
