@@ -1,706 +1,946 @@
--- Kerr Hub UI (Large Panel + Bottom-Right Resize + Mobile Top-Right / PC Top-Center Notification)
+-- Kerr Hub Roblox UI Library (Luau)
+-- Matches the Kerr Hub preview: draggable window, [E] toggle, search, tabs, accent & background themes, and output bar.
 
 local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
-local CoreGui = game:GetService("CoreGui")
+local UserInputService = game:GetService("UserInputService")
 
-local player = Players.LocalPlayer
-if not player then
-	Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
-	player = Players.LocalPlayer
-end
+local KerrHubUI = {}
+KerrHubUI.__index = KerrHubUI
 
--- Safe parent resolver: tries gethui(), then CoreGui, then PlayerGui
-local function getUiParent()
-	if typeof(gethui) == "function" then
-		local ok, hui = pcall(gethui)
-		if ok and typeof(hui) == "Instance" then
-			local testOk = pcall(function()
-				local probe = Instance.new("Folder")
-				probe.Name = "KerrProbe"
-				probe.Parent = hui
-				probe:Destroy()
-			end)
-			if testOk then
-				return hui
-			end
-		end
-	end
+local DEFAULT_LOGO = "rbxassetid://0" -- Replace with your rbxassetid if desired
 
-	local coreOk = pcall(function()
-		local probe = Instance.new("Folder")
-		probe.Name = "KerrCoreProbe"
-		probe.Parent = CoreGui
-		probe:Destroy()
-	end)
-	if coreOk then
-		return CoreGui
-	end
-
-	return player:WaitForChild("PlayerGui", 10)
-end
-
-local parentTarget = getUiParent()
-if not parentTarget then
-	return
-end
-
-local existing = parentTarget:FindFirstChild("KerrHubUI")
-if existing then
-	existing:Destroy()
-end
-
--- Color Palette
-local Theme = {
-	Background = Color3.fromRGB(18, 19, 24),
-	Panel = Color3.fromRGB(25, 27, 34),
-	PanelHover = Color3.fromRGB(32, 35, 44),
-	Accent = Color3.fromRGB(99, 102, 241),
-	AccentSoft = Color3.fromRGB(67, 56, 202),
-	Text = Color3.fromRGB(241, 245, 249),
-	SubText = Color3.fromRGB(148, 163, 184),
-	Border = Color3.fromRGB(42, 46, 58),
-	ToggleOff = Color3.fromRGB(51, 65, 85),
-	ResizeGrip = Color3.fromRGB(129, 140, 248),
+local ACCENT_PRESETS = {
+	{ Name = "Sky Blue", Color = Color3.fromRGB(0, 170, 255) },
+	{ Name = "Emerald", Color = Color3.fromRGB(16, 185, 129) },
+	{ Name = "Purple", Color = Color3.fromRGB(139, 92, 246) },
+	{ Name = "Rose", Color = Color3.fromRGB(239, 68, 68) },
+	{ Name = "Amber", Color = Color3.fromRGB(245, 158, 11) },
 }
 
-local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local BG_PRESETS = {
+	{ Name = "Default Dark", Color = Color3.fromRGB(22, 24, 33) },
+	{ Name = "Deep Slate", Color = Color3.fromRGB(15, 23, 42) },
+	{ Name = "Midnight", Color = Color3.fromRGB(24, 24, 27) },
+	{ Name = "Dark Ruby", Color = Color3.fromRGB(49, 16, 29) },
+	{ Name = "Charcoal", Color = Color3.fromRGB(17, 24, 39) },
+}
 
-local function addCorner(instance, radius)
+local function addCorner(parent: Instance, radius: number)
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, radius or 8)
-	corner.Parent = instance
+	corner.CornerRadius = UDim.new(0, radius)
+	corner.Parent = parent
 	return corner
 end
 
-local function addStroke(instance, color, thickness)
+local function addStroke(parent: Instance, color: Color3, thickness: number?, transparency: number?)
 	local stroke = Instance.new("UIStroke")
-	stroke.Color = color or Theme.Border
+	stroke.Color = color
 	stroke.Thickness = thickness or 1
+	stroke.Transparency = transparency or 0.85
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Parent = instance
+	stroke.Parent = parent
 	return stroke
 end
 
-local function makeDraggable(dragHandle, targetFrame, canDragFn)
-	local dragging = false
-	local dragInput = nil
-	local dragStart = nil
-	local startPos = nil
-
-	local function update(input)
-		local delta = input.Position - dragStart
-		targetFrame.Position = UDim2.new(
-			startPos.X.Scale,
-			startPos.X.Offset + delta.X,
-			startPos.Y.Scale,
-			startPos.Y.Offset + delta.Y
-		)
+function KerrHubUI:Log(message: string)
+	local text = tostring(message)
+	if self.OutputLabel then
+		self.OutputLabel.Text = "[Kerr Hub]: " .. text
 	end
+	if self.ToastLabel and self.ToastFrame then
+		self.ToastLabel.Text = string.format('print("%s")', text)
+		self.ToastFrame.Visible = true
+		TweenService:Create(self.ToastFrame, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = UDim2.new(1, -24, 1, -110),
+			GroupTransparency = 0,
+		}):Play()
 
-	dragHandle.InputBegan:Connect(function(input)
-		if canDragFn and not canDragFn() then
-			return
-		end
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			dragStart = input.Position
-			startPos = targetFrame.Position
-
-			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					dragging = false
-				end
-			end)
-		end
-	end)
-
-	dragHandle.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			dragInput = input
-		end
-	end)
-
-	UserInputService.InputChanged:Connect(function(input)
-		if input == dragInput and dragging then
-			update(input)
-		end
-	end)
+		self._toastToken += 1
+		local token = self._toastToken
+		task.delay(1.8, function()
+			if self._toastToken == token and self.ToastFrame then
+				local hideTween = TweenService:Create(self.ToastFrame, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Position = UDim2.new(1, -24, 1, -92),
+					GroupTransparency = 1,
+				})
+				hideTween:Play()
+				hideTween.Completed:Once(function()
+					if self._toastToken == token and self.ToastFrame then
+						self.ToastFrame.Visible = false
+					end
+				end)
+			end
+		end)
+	end
+	print("[Kerr Hub]: " .. text)
 end
 
--- ScreenGui Setup
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "KerrHubUI"
-screenGui.ResetOnSpawn = false
-screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.IgnoreGuiInset = true
-screenGui.Parent = parentTarget
-
--- Notification Banner (Mobile: Top-Right Corner | PC: Top-Center)
-local notifShownPos = isMobile and UDim2.new(1, -18, 0, 18) or UDim2.new(0.5, 0, 0, 18)
-local notifHiddenPos = isMobile and UDim2.new(1, -18, 0, -64) or UDim2.new(0.5, 0, 0, -64)
-
-local notifFrame = Instance.new("Frame")
-notifFrame.Name = "Notification"
-notifFrame.AnchorPoint = isMobile and Vector2.new(1, 0) or Vector2.new(0.5, 0)
-notifFrame.Size = isMobile and UDim2.new(0, 260, 0, 44) or UDim2.new(0, 310, 0, 46)
-notifFrame.Position = notifHiddenPos
-notifFrame.BackgroundColor3 = Theme.Panel
-notifFrame.ZIndex = 20
-notifFrame.Parent = screenGui
-addCorner(notifFrame, 8)
-addStroke(notifFrame, Theme.Accent, 1.2)
-
-local notifLabel = Instance.new("TextLabel")
-notifLabel.Size = UDim2.new(1, -20, 1, 0)
-notifLabel.Position = UDim2.new(0, 10, 0, 0)
-notifLabel.BackgroundTransparency = 1
-notifLabel.Text = "Kerr Hub Loaded"
-notifLabel.TextColor3 = Theme.Text
-notifLabel.Font = Enum.Font.GothamMedium
-notifLabel.TextSize = 13
-notifLabel.TextXAlignment = isMobile and Enum.TextXAlignment.Right or Enum.TextXAlignment.Center
-notifLabel.ZIndex = 21
-notifLabel.Parent = notifFrame
-
-local notifToken = 0
-local function notify(message)
-	notifToken += 1
-	local currentToken = notifToken
-	notifLabel.Text = message
-
-	TweenService:Create(notifFrame, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Position = notifShownPos
+function KerrHubUI:CenterPanel()
+	if not self.Panel then
+		return
+	end
+	self._isCentered = true
+	TweenService:Create(self.Panel, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = UDim2.new(0.5, 0, 0.5, -16),
 	}):Play()
-
-	task.delay(2.2, function()
-		if currentToken == notifToken and notifFrame and notifFrame.Parent then
-			TweenService:Create(notifFrame, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-				Position = notifHiddenPos
-			}):Play()
-		end
-	end)
+	self:Log("Panel centered.")
 end
 
--- Large Default Panel Dimensions
-local currentWidth = isMobile and 620 or 760
-local currentHeight = isMobile and 410 or 490
-local minWidth = isMobile and 420 or 480
-local minHeight = isMobile and 280 or 320
-local maxWidth = 1150
-local maxHeight = 820
-
-local mainFrame = Instance.new("Frame")
-mainFrame.Name = "MainWindow"
-mainFrame.Size = UDim2.new(0, currentWidth, 0, currentHeight)
-mainFrame.Position = UDim2.new(0.5, -currentWidth / 2, 0.5, -currentHeight / 2)
-mainFrame.BackgroundColor3 = Theme.Background
-mainFrame.ClipsDescendants = true
-mainFrame.Visible = true
-mainFrame.Parent = screenGui
-addCorner(mainFrame, 12)
-addStroke(mainFrame, Theme.Border, 1.2)
-
-local uiScale = Instance.new("UIScale")
-uiScale.Parent = mainFrame
-
-local function refreshScale()
-	local cam = workspace.CurrentCamera
-	local viewport = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
-	local scaleX = (viewport.X - 24) / math.max(currentWidth, 1)
-	local scaleY = (viewport.Y - 24) / math.max(currentHeight, 1)
-	uiScale.Scale = math.clamp(math.min(scaleX, scaleY, 1), 0.55, 1)
-end
-refreshScale()
-
-if workspace.CurrentCamera then
-	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(refreshScale)
-end
-
--- Top Bar
-local topBarHeight = 46
-local topBar = Instance.new("Frame")
-topBar.Name = "TopBar"
-topBar.Size = UDim2.new(1, 0, 0, topBarHeight)
-topBar.BackgroundColor3 = Theme.Panel
-topBar.BorderSizePixel = 0
-topBar.Parent = mainFrame
-addCorner(topBar, 12)
-
-local topBarCover = Instance.new("Frame")
-topBarCover.Size = UDim2.new(1, 0, 0, 12)
-topBarCover.Position = UDim2.new(0, 0, 1, -12)
-topBarCover.BackgroundColor3 = Theme.Panel
-topBarCover.BorderSizePixel = 0
-topBarCover.Parent = topBar
-
-local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(0, 140, 1, 0)
-titleLabel.Position = UDim2.new(0, 16, 0, 0)
-titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "KERR HUB"
-titleLabel.TextColor3 = Theme.Text
-titleLabel.Font = Enum.Font.GothamBold
-titleLabel.TextSize = 16
-titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-titleLabel.Parent = topBar
-
-local badgeLabel = Instance.new("TextLabel")
-badgeLabel.Size = UDim2.new(0, 96, 0, 22)
-badgeLabel.Position = UDim2.new(0, 118, 0.5, -11)
-badgeLabel.BackgroundColor3 = Theme.AccentSoft
-badgeLabel.Text = isMobile and "MOBILE" or "DESKTOP"
-badgeLabel.TextColor3 = Theme.Text
-badgeLabel.Font = Enum.Font.GothamBold
-badgeLabel.TextSize = 10
-badgeLabel.Parent = topBar
-addCorner(badgeLabel, 6)
-
-local sizeLabel = Instance.new("TextLabel")
-sizeLabel.Name = "SizeIndicator"
-sizeLabel.Size = UDim2.new(0, 120, 1, 0)
-sizeLabel.Position = UDim2.new(1, -210, 0, 0)
-sizeLabel.BackgroundTransparency = 1
-sizeLabel.Text = string.format("%dx%d", currentWidth, currentHeight)
-sizeLabel.TextColor3 = Theme.SubText
-sizeLabel.Font = Enum.Font.GothamMedium
-sizeLabel.TextSize = 11
-sizeLabel.TextXAlignment = Enum.TextXAlignment.Right
-sizeLabel.Parent = topBar
-
-local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 30, 0, 30)
-closeBtn.Position = UDim2.new(1, -38, 0.5, -15)
-closeBtn.BackgroundColor3 = Theme.PanelHover
-closeBtn.Text = "X"
-closeBtn.TextColor3 = Theme.Text
-closeBtn.Font = Enum.Font.GothamBold
-closeBtn.TextSize = 13
-closeBtn.Parent = topBar
-addCorner(closeBtn, 6)
-
-local minimizeBtn = Instance.new("TextButton")
-minimizeBtn.Size = UDim2.new(0, 30, 0, 30)
-minimizeBtn.Position = UDim2.new(1, -74, 0.5, -15)
-minimizeBtn.BackgroundColor3 = Theme.PanelHover
-minimizeBtn.Text = "-"
-minimizeBtn.TextColor3 = Theme.Text
-minimizeBtn.Font = Enum.Font.GothamBold
-minimizeBtn.TextSize = 16
-minimizeBtn.Parent = topBar
-addCorner(minimizeBtn, 6)
-
--- Resize state shared so dragging the top bar doesn't conflict with resizing
-local resizing = false
-makeDraggable(topBar, mainFrame, function()
-	return not resizing
-end)
-
--- Floating Quick-Toggle Button (Mobile + Quick Access)
-local toggleFloatBtn = Instance.new("TextButton")
-toggleFloatBtn.Name = "KerrFloatToggle"
-toggleFloatBtn.Size = UDim2.new(0, 50, 0, 50)
-toggleFloatBtn.Position = UDim2.new(0, 16, 0.5, -25)
-toggleFloatBtn.BackgroundColor3 = Theme.Accent
-toggleFloatBtn.Text = "KH"
-toggleFloatBtn.TextColor3 = Theme.Text
-toggleFloatBtn.Font = Enum.Font.GothamBold
-toggleFloatBtn.TextSize = 15
-toggleFloatBtn.ZIndex = 15
-toggleFloatBtn.Parent = screenGui
-addCorner(toggleFloatBtn, 25)
-addStroke(toggleFloatBtn, Theme.Text, 1.5)
-makeDraggable(toggleFloatBtn, toggleFloatBtn)
-
-local function setHubVisible(visible)
-	mainFrame.Visible = visible
-end
-
-toggleFloatBtn.MouseButton1Click:Connect(function()
-	setHubVisible(not mainFrame.Visible)
-end)
-
-minimizeBtn.MouseButton1Click:Connect(function()
-	setHubVisible(false)
-end)
-
-closeBtn.MouseButton1Click:Connect(function()
-	screenGui:Destroy()
-end)
-
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed then return end
-	if input.KeyCode == Enum.KeyCode.RightShift and screenGui.Parent then
-		setHubVisible(not mainFrame.Visible)
+function KerrHubUI:SetDraggable(enabled: boolean)
+	self.IsDraggable = enabled
+	if enabled then
+		self.DragStatusLabel.Text = "ON"
+		self.DragStatusLabel.TextColor3 = self.AccentColor
+		self.DragStroke.Color = self.AccentColor
+		self.DragStroke.Transparency = 0
+		self:Log("Draggable mode enabled.")
+	else
+		self._dragging = false
+		self.DragStatusLabel.Text = "OFF"
+		self.DragStatusLabel.TextColor3 = Color3.fromRGB(148, 163, 184)
+		self.DragStroke.Color = Color3.fromRGB(255, 255, 255)
+		self.DragStroke.Transparency = 0.85
+		self:Log("Draggable mode disabled.")
 	end
-end)
+end
 
--- Left Sidebar
-local sidebarWidth = isMobile and 140 or 165
-local sidebar = Instance.new("Frame")
-sidebar.Name = "Sidebar"
-sidebar.Size = UDim2.new(0, sidebarWidth, 1, -topBarHeight)
-sidebar.Position = UDim2.new(0, 0, 0, topBarHeight)
-sidebar.BackgroundColor3 = Theme.Panel
-sidebar.BorderSizePixel = 0
-sidebar.Parent = mainFrame
-addCorner(sidebar, 12)
+function KerrHubUI:SetAccentColor(color: Color3, labelName: string?)
+	self.AccentColor = color
 
-local sidebarList = Instance.new("UIListLayout")
-sidebarList.Padding = UDim.new(0, 8)
-sidebarList.SortOrder = Enum.SortOrder.LayoutOrder
-sidebarList.Parent = sidebar
+	for _, obj in ipairs(self._accentTintables) do
+		if obj and obj.Parent then
+			if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("ImageLabel") then
+				if obj:GetAttribute("AccentRole") == "Text" then
+					obj.TextColor3 = color
+				elseif obj:GetAttribute("AccentRole") == "Fill" then
+					obj.BackgroundColor3 = color
+				elseif obj:GetAttribute("AccentRole") == "Image" then
+					obj.ImageColor3 = color
+				end
+			elseif obj:IsA("Frame") or obj:IsA("TextButton") then
+				if obj:GetAttribute("AccentRole") == "Fill" then
+					obj.BackgroundColor3 = color
+				end
+			elseif obj:IsA("UIStroke") then
+				obj.Color = color
+			end
+		end
+	end
 
-local sidebarPad = Instance.new("UIPadding")
-sidebarPad.PaddingTop = UDim.new(0, 12)
-sidebarPad.PaddingLeft = UDim.new(0, 10)
-sidebarPad.PaddingRight = UDim.new(0, 10)
-sidebarPad.Parent = sidebar
+	if self.IsDraggable then
+		self.DragStatusLabel.TextColor3 = color
+		self.DragStroke.Color = color
+		self.DragStroke.Transparency = 0
+	end
 
--- Content Area
-local contentArea = Instance.new("Frame")
-contentArea.Name = "ContentArea"
-contentArea.Size = UDim2.new(1, -sidebarWidth, 1, -topBarHeight)
-contentArea.Position = UDim2.new(0, sidebarWidth, 0, topBarHeight)
-contentArea.BackgroundTransparency = 1
-contentArea.Parent = mainFrame
+	-- Refresh active tab icon color
+	for tabName, data in pairs(self._tabs) do
+		if tabName == self.ActiveTab then
+			data.Icon.TextColor3 = color
+		else
+			data.Icon.TextColor3 = Color3.fromRGB(148, 163, 184)
+		end
+	end
 
--- Tab Factory
-local tabs = {}
+	self:Log(string.format("Accent set to %s.", labelName or "Custom"))
+end
 
-local function createTab(name)
-	local tabBtn = Instance.new("TextButton")
-	tabBtn.Name = name .. "TabBtn"
-	tabBtn.Size = UDim2.new(1, 0, 0, 38)
-	tabBtn.BackgroundColor3 = Theme.Background
-	tabBtn.Text = name
-	tabBtn.TextColor3 = Theme.SubText
-	tabBtn.Font = Enum.Font.GothamMedium
-	tabBtn.TextSize = 13
-	tabBtn.Parent = sidebar
-	addCorner(tabBtn, 8)
+function KerrHubUI:SetPanelBackground(color: Color3, labelName: string?)
+	self.BackgroundColor = color
+	if self.Panel then
+		self.Panel.BackgroundColor3 = color
+	end
+	self:Log(string.format("Panel background set to %s.", labelName or "Custom"))
+end
+
+function KerrHubUI:ToggleWindow(forceState: boolean?)
+	local nextState = if typeof(forceState) == "boolean" then forceState else not self.IsOpen
+	self.IsOpen = nextState
+
+	if nextState then
+		self.Panel.Visible = true
+		self.Panel.Size = UDim2.new(0, 680, 0, 390)
+		TweenService:Create(self.Panel, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Size = UDim2.new(0, 760, 0, 440),
+		}):Play()
+		self:Log("Window opened.")
+	else
+		local closeTween = TweenService:Create(self.Panel, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Size = UDim2.new(0, 680, 0, 390),
+		})
+		closeTween:Play()
+		closeTween.Completed:Once(function()
+			if not self.IsOpen and self.Panel then
+				self.Panel.Visible = false
+			end
+		end)
+		self:Log("Window closed.")
+	end
+end
+
+function KerrHubUI:FilterCurrentTab(query: string)
+	local active = self._tabs[self.ActiveTab]
+	if not active then
+		return
+	end
+	local q = string.lower(query)
+	for _, child in ipairs(active.Page:GetChildren()) do
+		if child:IsA("GuiObject") and child:GetAttribute("Searchable") then
+			local hay = string.lower(child:GetAttribute("SearchText") or child.Name)
+			child.Visible = (q == "") or (string.find(hay, q, 1, true) ~= nil)
+		end
+	end
+end
+
+function KerrHubUI:SwitchTab(tabName: string)
+	local target = self._tabs[tabName]
+	if not target then
+		return
+	end
+
+	self.ActiveTab = tabName
+
+	for name, data in pairs(self._tabs) do
+		local isCurrent = (name == tabName)
+		data.Page.Visible = isCurrent
+		data.Button.BackgroundColor3 = if isCurrent then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(255, 255, 255)
+		data.Button.BackgroundTransparency = if isCurrent then 0.9 else 0.95
+		data.Label.TextColor3 = if isCurrent then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(203, 213, 225)
+		data.Icon.TextColor3 = if isCurrent then self.AccentColor else Color3.fromRGB(148, 163, 184)
+	end
+
+	if self.SearchInput and self.SearchInput.Text ~= "" then
+		self:FilterCurrentTab(self.SearchInput.Text)
+	end
+
+	self:Log("Switched to " .. target.Title .. " Tab.")
+end
+
+function KerrHubUI:CreateTab(options: { Name: string?, Title: string, Icon: string? })
+	local tabTitle = options.Title or "Tab"
+	local tabKey = options.Name or string.lower(string.gsub(tabTitle, "%s+", "_"))
+	local tabIcon = options.Icon or "◈"
+
+	local btn = Instance.new("TextButton")
+	btn.Name = "TabBtn_" .. tabKey
+	btn.Size = UDim2.new(1, 0, 0, 38)
+	btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	btn.BackgroundTransparency = 0.95
+	btn.Text = ""
+	btn.AutoButtonColor = true
+	btn.Parent = self.SidebarList
+	addCorner(btn, 10)
+
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.VerticalAlignment = Enum.VerticalAlignment.Center
+	layout.Padding = UDim.new(0, 10)
+	layout.Parent = btn
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 12)
+	pad.PaddingRight = UDim.new(0, 12)
+	pad.Parent = btn
+
+	local iconLbl = Instance.new("TextLabel")
+	iconLbl.Size = UDim2.new(0, 18, 0, 18)
+	iconLbl.BackgroundTransparency = 1
+	iconLbl.Font = Enum.Font.GothamBold
+	iconLbl.TextSize = 14
+	iconLbl.Text = tabIcon
+	iconLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
+	iconLbl.Parent = btn
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.AutomaticSize = Enum.AutomaticSize.XY
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Font = Enum.Font.GothamSemiBold
+	titleLbl.TextSize = 12
+	titleLbl.Text = tabTitle
+	titleLbl.TextColor3 = Color3.fromRGB(203, 213, 225)
+	titleLbl.Parent = btn
 
 	local page = Instance.new("ScrollingFrame")
-	page.Name = name .. "Page"
+	page.Name = "Page_" .. tabKey
 	page.Size = UDim2.new(1, 0, 1, 0)
 	page.BackgroundTransparency = 1
-	page.ScrollBarThickness = isMobile and 6 or 4
-	page.ScrollBarImageColor3 = Theme.Accent
+	page.BorderSizePixel = 0
+	page.ScrollBarThickness = 4
+	page.ScrollBarImageColor3 = Color3.fromRGB(255, 255, 255)
+	page.ScrollBarImageTransparency = 0.75
 	page.CanvasSize = UDim2.new(0, 0, 0, 0)
 	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	page.Visible = false
-	page.Parent = contentArea
+	page.Parent = self.ContentArea
 
-	local pageList = Instance.new("UIListLayout")
-	pageList.Padding = UDim.new(0, 10)
-	pageList.SortOrder = Enum.SortOrder.LayoutOrder
-	pageList.Parent = page
+	local pageLayout = Instance.new("UIListLayout")
+	pageLayout.FillDirection = Enum.FillDirection.Vertical
+	pageLayout.Padding = UDim.new(0, 10)
+	pageLayout.Parent = page
 
 	local pagePad = Instance.new("UIPadding")
-	pagePad.PaddingTop = UDim.new(0, 12)
-	pagePad.PaddingLeft = UDim.new(0, 14)
-	pagePad.PaddingRight = UDim.new(0, 14)
-	pagePad.PaddingBottom = UDim.new(0, 32)
+	pagePad.PaddingTop = UDim.new(0, 2)
+	pagePad.PaddingBottom = UDim.new(0, 6)
+	pagePad.PaddingLeft = UDim.new(0, 2)
+	pagePad.PaddingRight = UDim.new(0, 6)
 	pagePad.Parent = page
 
-	local function activate()
-		for _, t in ipairs(tabs) do
-			t.Page.Visible = false
-			t.Button.BackgroundColor3 = Theme.Background
-			t.Button.TextColor3 = Theme.SubText
-		end
-		page.Visible = true
-		tabBtn.BackgroundColor3 = Theme.Accent
-		tabBtn.TextColor3 = Theme.Text
-	end
-
-	tabBtn.MouseButton1Click:Connect(activate)
-
-	local tabObj = {
-		Name = name,
-		Button = tabBtn,
+	self._tabs[tabKey] = {
+		Name = tabKey,
+		Title = tabTitle,
+		Button = btn,
+		Icon = iconLbl,
+		Label = titleLbl,
 		Page = page,
-		Activate = activate,
 	}
-	table.insert(tabs, tabObj)
-
-	if #tabs == 1 then
-		activate()
-	end
-
-	return tabObj
-end
-
--- Component Builders
-local function addButton(tab, labelText, callback)
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, 0, 0, 42)
-	btn.BackgroundColor3 = Theme.Panel
-	btn.Text = labelText
-	btn.TextColor3 = Theme.Text
-	btn.Font = Enum.Font.GothamMedium
-	btn.TextSize = 13
-	btn.Parent = tab.Page
-	addCorner(btn, 8)
-	addStroke(btn, Theme.Border, 1)
 
 	btn.MouseButton1Click:Connect(function()
-		TweenService:Create(btn, TweenInfo.new(0.1), {BackgroundColor3 = Theme.AccentSoft}):Play()
-		task.delay(0.12, function()
-			if btn and btn.Parent then
-				TweenService:Create(btn, TweenInfo.new(0.15), {BackgroundColor3 = Theme.Panel}):Play()
+		self:SwitchTab(tabKey)
+	end)
+
+	if not self.ActiveTab then
+		self:SwitchTab(tabKey)
+	end
+
+	-- Tab helper methods for adding buttons, toggles, and labels
+	local tabApi = {}
+
+	function tabApi:AddLabel(text: string)
+		local card = Instance.new("Frame")
+		card.Size = UDim2.new(1, 0, 0, 42)
+		card.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+		card.BackgroundTransparency = 0.6
+		card:SetAttribute("Searchable", true)
+		card:SetAttribute("SearchText", text)
+		card.Parent = page
+		addCorner(card, 10)
+		addStroke(card, Color3.fromRGB(255, 255, 255), 1, 0.9)
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -24, 1, 0)
+		lbl.Position = UDim2.new(0, 12, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.Code
+		lbl.TextSize = 12
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextColor3 = Color3.fromRGB(203, 213, 225)
+		lbl.Text = text
+		lbl.Parent = card
+		return card
+	end
+
+	function tabApi:AddButton(opts: { Text: string, Callback: (() -> ())? })
+		local btnCard = Instance.new("TextButton")
+		btnCard.Size = UDim2.new(1, 0, 0, 40)
+		btnCard.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		btnCard.BackgroundTransparency = 0.92
+		btnCard.Font = Enum.Font.GothamBold
+		btnCard.TextSize = 12
+		btnCard.TextColor3 = Color3.fromRGB(255, 255, 255)
+		btnCard.Text = opts.Text
+		btnCard:SetAttribute("Searchable", true)
+		btnCard:SetAttribute("SearchText", opts.Text)
+		btnCard.Parent = page
+		addCorner(btnCard, 10)
+		addStroke(btnCard, Color3.fromRGB(255, 255, 255), 1, 0.88)
+
+		btnCard.MouseButton1Click:Connect(function()
+			self:Log("Clicked: " .. opts.Text)
+			if opts.Callback then
+				opts.Callback()
 			end
 		end)
-		if callback then
-			callback()
-		end
-	end)
-
-	return btn
-end
-
-local function addToggle(tab, labelText, defaultState, callback)
-	local state = defaultState or false
-
-	local row = Instance.new("Frame")
-	row.Size = UDim2.new(1, 0, 0, 44)
-	row.BackgroundColor3 = Theme.Panel
-	row.Parent = tab.Page
-	addCorner(row, 8)
-	addStroke(row, Theme.Border, 1)
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, -72, 1, 0)
-	label.Position = UDim2.new(0, 14, 0, 0)
-	label.BackgroundTransparency = 1
-	label.Text = labelText
-	label.TextColor3 = Theme.Text
-	label.Font = Enum.Font.GothamMedium
-	label.TextSize = 13
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Parent = row
-
-	local switch = Instance.new("TextButton")
-	switch.Size = UDim2.new(0, 46, 0, 24)
-	switch.Position = UDim2.new(1, -58, 0.5, -12)
-	switch.BackgroundColor3 = state and Theme.Accent or Theme.ToggleOff
-	switch.Text = ""
-	switch.Parent = row
-	addCorner(switch, 12)
-
-	local knob = Instance.new("Frame")
-	knob.Size = UDim2.new(0, 18, 0, 18)
-	knob.Position = state and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
-	knob.BackgroundColor3 = Theme.Text
-	knob.Parent = switch
-	addCorner(knob, 9)
-
-	local function setState(newState, fireCallback)
-		state = newState
-		TweenService:Create(switch, TweenInfo.new(0.16), {
-			BackgroundColor3 = state and Theme.Accent or Theme.ToggleOff
-		}):Play()
-		TweenService:Create(knob, TweenInfo.new(0.16), {
-			Position = state and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
-		}):Play()
-		if fireCallback and callback then
-			callback(state)
-		end
+		return btnCard
 	end
 
-	switch.MouseButton1Click:Connect(function()
-		setState(not state, true)
-	end)
+	function tabApi:AddToggle(opts: { Text: string, Default: boolean?, Callback: ((boolean) -> ())? })
+		local state = opts.Default == true
 
-	return {
-		Set = function(val) setState(val, true) end,
-		Get = function() return state end
-	}
-end
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, 0, 0, 42)
+		row.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+		row.BackgroundTransparency = 0.6
+		row:SetAttribute("Searchable", true)
+		row:SetAttribute("SearchText", opts.Text)
+		row.Parent = page
+		addCorner(row, 10)
+		addStroke(row, Color3.fromRGB(255, 255, 255), 1, 0.9)
 
-local function addSlider(tab, labelText, minVal, maxVal, defaultVal, callback)
-	local currentVal = math.clamp(defaultVal or minVal, minVal, maxVal)
-	local sliding = false
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -76, 1, 0)
+		lbl.Position = UDim2.new(0, 12, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.GothamSemiBold
+		lbl.TextSize = 12
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextColor3 = Color3.fromRGB(226, 232, 240)
+		lbl.Text = opts.Text
+		lbl.Parent = row
 
-	local container = Instance.new("Frame")
-	container.Size = UDim2.new(1, 0, 0, 56)
-	container.BackgroundColor3 = Theme.Panel
-	container.Parent = tab.Page
-	addCorner(container, 8)
-	addStroke(container, Theme.Border, 1)
+		local pill = Instance.new("TextButton")
+		pill.Size = UDim2.new(0, 46, 0, 24)
+		pill.Position = UDim2.new(1, -58, 0.5, -12)
+		pill.Font = Enum.Font.GothamBold
+		pill.TextSize = 10
+		pill.TextColor3 = Color3.fromRGB(255, 255, 255)
+		pill.Parent = row
+		addCorner(pill, 12)
 
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(0.7, 0, 0, 24)
-	title.Position = UDim2.new(0, 14, 0, 4)
-	title.BackgroundTransparency = 1
-	title.Text = labelText
-	title.TextColor3 = Theme.Text
-	title.Font = Enum.Font.GothamMedium
-	title.TextSize = 13
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Parent = container
-
-	local valueLbl = Instance.new("TextLabel")
-	valueLbl.Size = UDim2.new(0.3, -14, 0, 24)
-	valueLbl.Position = UDim2.new(0.7, 0, 0, 4)
-	valueLbl.BackgroundTransparency = 1
-	valueLbl.Text = tostring(currentVal)
-	valueLbl.TextColor3 = Theme.SubText
-	valueLbl.Font = Enum.Font.GothamBold
-	valueLbl.TextSize = 13
-	valueLbl.TextXAlignment = Enum.TextXAlignment.Right
-	valueLbl.Parent = container
-
-	local track = Instance.new("Frame")
-	track.Size = UDim2.new(1, -28, 0, 8)
-	track.Position = UDim2.new(0, 14, 0, 36)
-	track.BackgroundColor3 = Theme.ToggleOff
-	track.Parent = container
-	addCorner(track, 4)
-
-	local fill = Instance.new("Frame")
-	local initRatio = (currentVal - minVal) / math.max(maxVal - minVal, 1)
-	fill.Size = UDim2.new(initRatio, 0, 1, 0)
-	fill.BackgroundColor3 = Theme.Accent
-	fill.Parent = track
-	addCorner(fill, 4)
-
-	local function updateFromInput(input)
-		local absPos = track.AbsolutePosition.X
-		local absSize = math.max(track.AbsoluteSize.X, 1)
-		local ratio = math.clamp((input.Position.X - absPos) / absSize, 0, 1)
-		local snapped = math.floor((minVal + (maxVal - minVal) * ratio) + 0.5)
-		currentVal = snapped
-		local finalRatio = (currentVal - minVal) / math.max(maxVal - minVal, 1)
-		fill.Size = UDim2.new(finalRatio, 0, 1, 0)
-		valueLbl.Text = tostring(currentVal)
-		if callback then
-			callback(currentVal)
+		local function refreshVisual()
+			if state then
+				pill.BackgroundColor3 = self.AccentColor
+				pill.Text = "ON"
+			else
+				pill.BackgroundColor3 = Color3.fromRGB(51, 65, 85)
+				pill.Text = "OFF"
+			end
 		end
-	end
 
-	track.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			sliding = true
-			updateFromInput(input)
-		end
-	end)
+		refreshVisual()
 
-	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			sliding = false
-		end
-	end)
-
-	UserInputService.InputChanged:Connect(function(input)
-		if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-			updateFromInput(input)
-		end
-	end)
-end
-
--- Sample Tabs & Controls
-local mainTab = createTab("Main")
-local playerTab = createTab("Player")
-local miscTab = createTab("Misc")
-
-addButton(mainTab, "Test Notification", function()
-	notify("Kerr Hub action triggered!")
-end)
-
-addToggle(mainTab, "Auto Farm (Example)", false, function(enabled)
-	notify("Auto Farm: " .. (enabled and "ON" or "OFF"))
-end)
-
-addSlider(playerTab, "WalkSpeed", 16, 120, 16, function(val)
-	local char = player.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if hum then
-		hum.WalkSpeed = val
-	end
-end)
-
-addSlider(playerTab, "JumpPower", 50, 200, 50, function(val)
-	local char = player.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if hum then
-		hum.JumpPower = val
-	end
-end)
-
-addButton(miscTab, "Rejoin Server", function()
-	local TeleportService = game:GetService("TeleportService")
-	TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
-end)
-
--- Bottom-Right Resize Handle (Mouse & Touch)
-local handleSize = isMobile and 30 or 24
-local resizeHandle = Instance.new("TextButton")
-resizeHandle.Name = "ResizeHandle"
-resizeHandle.Size = UDim2.new(0, handleSize, 0, handleSize)
-resizeHandle.Position = UDim2.new(1, -handleSize, 1, -handleSize)
-resizeHandle.BackgroundColor3 = Theme.PanelHover
-resizeHandle.Text = "◢"
-resizeHandle.TextColor3 = Theme.ResizeGrip
-resizeHandle.Font = Enum.Font.GothamBold
-resizeHandle.TextSize = isMobile and 16 or 14
-resizeHandle.AutoButtonColor = false
-resizeHandle.ZIndex = 10
-resizeHandle.Parent = mainFrame
-addCorner(resizeHandle, 6)
-addStroke(resizeHandle, Theme.Border, 1)
-
-local resizeInput = nil
-local resizeStartPos = nil
-local startWidth = currentWidth
-local startHeight = currentHeight
-
-local function applyResize(input)
-	local scale = math.max(uiScale.Scale, 0.01)
-	local deltaX = (input.Position.X - resizeStartPos.X) / scale
-	local deltaY = (input.Position.Y - resizeStartPos.Y) / scale
-
-	currentWidth = math.clamp(math.floor(startWidth + deltaX + 0.5), minWidth, maxWidth)
-	currentHeight = math.clamp(math.floor(startHeight + deltaY + 0.5), minHeight, maxHeight)
-
-	mainFrame.Size = UDim2.new(0, currentWidth, 0, currentHeight)
-	sizeLabel.Text = string.format("%dx%d", currentWidth, currentHeight)
-	refreshScale()
-end
-
-resizeHandle.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		resizing = true
-		resizeInput = input
-		resizeStartPos = input.Position
-		startWidth = currentWidth
-		startHeight = currentHeight
-
-		input.Changed:Connect(function()
-			if input.UserInputState == Enum.UserInputState.End then
-				if input == resizeInput then
-					resizing = false
-					resizeInput = nil
-				end
+		pill.MouseButton1Click:Connect(function()
+			state = not state
+			refreshVisual()
+			self:Log(string.format("%s -> %s", opts.Text, state and "ON" or "OFF"))
+			if opts.Callback then
+				opts.Callback(state)
 			end
 		end)
-	end
-end)
 
-UserInputService.InputChanged:Connect(function(input)
-	if resizing and input == resizeInput then
+		return row
+	end
+
+	return tabApi
+end
+
+function KerrHubUI.new(options: { Title: string?, Logo: string?, AccentColor: Color3?, BackgroundColor: Color3?, ToggleKey: Enum.KeyCode? }?)
+	local opts = options or {}
+	local player = Players.LocalPlayer
+	local playerGui = player:WaitForChild("PlayerGui")
+
+	local self = setmetatable({}, KerrHubUI)
+	self.Title = opts.Title or "Kerr Hub"
+	self.Logo = opts.Logo or DEFAULT_LOGO
+	self.AccentColor = opts.AccentColor or Color3.fromRGB(0, 170, 255)
+	self.BackgroundColor = opts.BackgroundColor or Color3.fromRGB(22, 24, 33)
+	self.ToggleKey = opts.ToggleKey or Enum.KeyCode.E
+	self.IsOpen = true
+	self.IsDraggable = true
+	self._tabs = {}
+	self._accentTintables = {}
+	self._toastToken = 0
+	self._dragging = false
+
+	local function registerAccent(instance: Instance, role: string)
+		instance:SetAttribute("AccentRole", role)
+		table.insert(self._accentTintables, instance)
+		return instance
+	end
+
+	-- Root ScreenGui
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "KerrHubUI"
+	screenGui.ResetOnSpawn = false
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	screenGui.Parent = playerGui
+	self.ScreenGui = screenGui
+
+	-- Top Header Bar (Draggable toggle + Settings shortcut)
+	local topBar = Instance.new("Frame")
+	topBar.Name = "TopBar"
+	topBar.Size = UDim2.new(1, -24, 0, 44)
+	topBar.Position = UDim2.new(0, 12, 0, 12)
+	topBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	topBar.BackgroundTransparency = 0.65
+	topBar.Parent = screenGui
+	addCorner(topBar, 12)
+	addStroke(topBar, Color3.fromRGB(255, 255, 255), 1, 0.88)
+
+	local statusBadge = Instance.new("TextLabel")
+	statusBadge.Size = UDim2.new(0, 230, 0, 28)
+	statusBadge.Position = UDim2.new(0, 12, 0.5, -14)
+	statusBadge.BackgroundColor3 = Color3.fromRGB(15, 18, 25)
+	statusBadge.BackgroundTransparency = 0.3
+	statusBadge.Font = Enum.Font.GothamSemiBold
+	statusBadge.TextSize = 11
+	statusBadge.TextColor3 = Color3.fromRGB(203, 213, 225)
+	statusBadge.Text = "●  Kerr Hub UI Library Loaded"
+	statusBadge.Parent = topBar
+	addCorner(statusBadge, 14)
+	addStroke(statusBadge, Color3.fromRGB(255, 255, 255), 1, 0.9)
+
+	local dragBtn = Instance.new("TextButton")
+	dragBtn.Name = "DraggableToggle"
+	dragBtn.Size = UDim2.new(0, 128, 0, 30)
+	dragBtn.Position = UDim2.new(1, -180, 0.5, -15)
+	dragBtn.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	dragBtn.Font = Enum.Font.GothamBold
+	dragBtn.TextSize = 11
+	dragBtn.TextColor3 = Color3.fromRGB(226, 232, 240)
+	dragBtn.Text = "Draggable: "
+	dragBtn.Parent = topBar
+	addCorner(dragBtn, 10)
+	self.DragStroke = addStroke(dragBtn, self.AccentColor, 1.2, 0)
+
+	local dragStatus = Instance.new("TextLabel")
+	dragStatus.Size = UDim2.new(0, 30, 1, 0)
+	dragStatus.Position = UDim2.new(1, -34, 0, 0)
+	dragStatus.BackgroundTransparency = 1
+	dragStatus.Font = Enum.Font.GothamBlack
+	dragStatus.TextSize = 11
+	dragStatus.TextColor3 = self.AccentColor
+	dragStatus.Text = "ON"
+	dragStatus.Parent = dragBtn
+	self.DragStatusLabel = dragStatus
+
+	local quickSettingsBtn = Instance.new("TextButton")
+	quickSettingsBtn.Size = UDim2.new(0, 30, 0, 30)
+	quickSettingsBtn.Position = UDim2.new(1, -42, 0.5, -15)
+	quickSettingsBtn.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	quickSettingsBtn.Font = Enum.Font.GothamBold
+	quickSettingsBtn.TextSize = 13
+	quickSettingsBtn.TextColor3 = Color3.fromRGB(203, 213, 225)
+	quickSettingsBtn.Text = "⚙"
+	quickSettingsBtn.Parent = topBar
+	addCorner(quickSettingsBtn, 10)
+	addStroke(quickSettingsBtn, Color3.fromRGB(255, 255, 255), 1, 0.85)
+
+	-- Main Draggable Window Panel
+	local panel = Instance.new("Frame")
+	panel.Name = "MainWindow"
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Size = UDim2.new(0, 760, 0, 440)
+	panel.Position = UDim2.new(0.5, 0, 0.5, -16)
+	panel.BackgroundColor3 = self.BackgroundColor
+	panel.BackgroundTransparency = 0.05
+	panel.BorderSizePixel = 0
+	panel.Parent = screenGui
+	self.Panel = panel
+	addCorner(panel, 16)
+	addStroke(panel, Color3.fromRGB(255, 255, 255), 1, 0.85)
+
+	-- Header Bar inside Panel
+	local header = Instance.new("Frame")
+	header.Name = "PanelHeader"
+	header.Size = UDim2.new(1, 0, 0, 52)
+	header.BackgroundColor3 = Color3.fromRGB(16, 18, 25)
+	header.BackgroundTransparency = 0.1
+	header.BorderSizePixel = 0
+	header.Parent = panel
+	addCorner(header, 16)
+
+	local headerBottomCover = Instance.new("Frame")
+	headerBottomCover.Size = UDim2.new(1, 0, 0, 12)
+	headerBottomCover.Position = UDim2.new(0, 0, 1, -12)
+	headerBottomCover.BackgroundColor3 = Color3.fromRGB(16, 18, 25)
+	headerBottomCover.BackgroundTransparency = 0.1
+	headerBottomCover.BorderSizePixel = 0
+	headerBottomCover.Parent = header
+
+	local logoBox = Instance.new("Frame")
+	logoBox.Size = UDim2.new(0, 32, 0, 32)
+	logoBox.Position = UDim2.new(0, 16, 0.5, -16)
+	logoBox.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	logoBox.BackgroundTransparency = 0.4
+	logoBox.Parent = header
+	addCorner(logoBox, 10)
+	registerAccent(addStroke(logoBox, self.AccentColor, 1.2, 0.35), "Stroke")
+
+	local logoImg = Instance.new("ImageLabel")
+	logoImg.Size = UDim2.new(1, 0, 1, 0)
+	logoImg.BackgroundTransparency = 1
+	logoImg.Image = self.Logo
+	logoImg.ScaleType = Enum.ScaleType.Crop
+	logoImg.Parent = logoBox
+	addCorner(logoImg, 10)
+
+	local logoFallback = Instance.new("TextLabel")
+	logoFallback.Size = UDim2.new(1, 0, 1, 0)
+	logoFallback.BackgroundTransparency = 1
+	logoFallback.Font = Enum.Font.GothamBlack
+	logoFallback.TextSize = 13
+	logoFallback.TextColor3 = Color3.fromRGB(255, 255, 255)
+	logoFallback.Text = string.sub(self.Title, 1, 1)
+	logoFallback.Visible = (self.Logo == "" or self.Logo == "rbxassetid://0")
+	logoFallback.Parent = logoBox
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Size = UDim2.new(0, 220, 1, 0)
+	titleLbl.Position = UDim2.new(0, 58, 0, 0)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Font = Enum.Font.Code
+	titleLbl.TextSize = 18
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	titleLbl.Text = string.upper(self.Title)
+	titleLbl.Parent = header
+
+	-- Search Box + Close Button on Header Right
+	local searchBox = Instance.new("Frame")
+	searchBox.Name = "SearchBox"
+	searchBox.Size = UDim2.new(0, 170, 0, 32)
+	searchBox.Position = UDim2.new(1, -124, 0.5, -16)
+	searchBox.BackgroundColor3 = Color3.fromRGB(13, 15, 21)
+	searchBox.Parent = header
+	addCorner(searchBox, 10)
+	addStroke(searchBox, Color3.fromRGB(255, 255, 255), 1, 0.85)
+
+	local searchIcon = Instance.new("TextLabel")
+	searchIcon.Size = UDim2.new(0, 26, 1, 0)
+	searchIcon.BackgroundTransparency = 1
+	searchIcon.Font = Enum.Font.GothamBold
+	searchIcon.TextSize = 12
+	searchIcon.TextColor3 = Color3.fromRGB(148, 163, 184)
+	searchIcon.Text = "🔍"
+	searchIcon.Parent = searchBox
+
+	local searchInput = Instance.new("TextBox")
+	searchInput.Size = UDim2.new(1, -30, 1, 0)
+	searchInput.Position = UDim2.new(0, 28, 0, 0)
+	searchInput.BackgroundTransparency = 1
+	searchInput.Font = Enum.Font.Gotham
+	searchInput.TextSize = 11
+	searchInput.PlaceholderText = "Search items..."
+	searchInput.PlaceholderColor3 = Color3.fromRGB(100, 116, 139)
+	searchInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+	searchInput.TextXAlignment = Enum.TextXAlignment.Left
+	searchInput.ClearTextOnFocus = false
+	searchInput.Text = ""
+	searchInput.Parent = searchBox
+	self.SearchInput = searchInput
+
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Name = "CloseButton"
+	closeBtn.Size = UDim2.new(0, 30, 0, 30)
+	closeBtn.Position = UDim2.new(1, -42, 0.5, -15)
+	closeBtn.BackgroundColor3 = Color3.fromRGB(244, 63, 94)
+	closeBtn.Font = Enum.Font.GothamBlack
+	closeBtn.TextSize = 13
+	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	closeBtn.Text = "✕"
+	closeBtn.Parent = header
+	addCorner(closeBtn, 10)
+
+	-- Body Container (Sidebar + Page Content)
+	local body = Instance.new("Frame")
+	body.Name = "Body"
+	body.Size = UDim2.new(1, 0, 1, -52)
+	body.Position = UDim2.new(0, 0, 0, 52)
+	body.BackgroundTransparency = 1
+	body.Parent = panel
+
+	local sidebar = Instance.new("Frame")
+	sidebar.Name = "Sidebar"
+	sidebar.Size = UDim2.new(0, 175, 1, 0)
+	sidebar.BackgroundColor3 = Color3.fromRGB(16, 18, 25)
+	sidebar.BackgroundTransparency = 0.15
+	sidebar.BorderSizePixel = 0
+	sidebar.Parent = body
+	addCorner(sidebar, 14)
+
+	local sidebarList = Instance.new("UIListLayout")
+	sidebarList.FillDirection = Enum.FillDirection.Vertical
+	sidebarList.Padding = UDim.new(0, 8)
+	sidebarList.Parent = sidebar
+	self.SidebarList = sidebarList
+
+	local sidebarPad = Instance.new("UIPadding")
+	sidebarPad.PaddingTop = UDim.new(0, 12)
+	sidebarPad.PaddingBottom = UDim.new(0, 12)
+	sidebarPad.PaddingLeft = UDim.new(0, 10)
+	sidebarPad.PaddingRight = UDim.new(0, 10)
+	sidebarPad.Parent = sidebar
+
+	local contentArea = Instance.new("Frame")
+	contentArea.Name = "ContentArea"
+	contentArea.Size = UDim2.new(1, -187, 1, -24)
+	contentArea.Position = UDim2.new(0, 181, 0, 12)
+	contentArea.BackgroundTransparency = 1
+	contentArea.Parent = body
+	self.ContentArea = contentArea
+
+	-- Bottom Bar: Toggle Button + Center Button + Output Console
+	local bottomBar = Instance.new("Frame")
+	bottomBar.Name = "BottomBar"
+	bottomBar.Size = UDim2.new(1, -24, 0, 74)
+	bottomBar.Position = UDim2.new(0, 12, 1, -86)
+	bottomBar.BackgroundTransparency = 1
+	bottomBar.Parent = screenGui
+
+	local keyLabel = string.upper(self.ToggleKey.Name)
+	local toggleBtn = Instance.new("TextButton")
+	toggleBtn.Name = "MainToggleBtn"
+	toggleBtn.Size = UDim2.new(0, 148, 0, 32)
+	toggleBtn.Position = UDim2.new(0.5, -94, 0, 0)
+	toggleBtn.BackgroundColor3 = self.AccentColor
+	toggleBtn.Font = Enum.Font.GothamBlack
+	toggleBtn.TextSize = 11
+	toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	toggleBtn.Text = string.format("%s [%s]", string.upper(self.Title), keyLabel)
+	toggleBtn.Parent = bottomBar
+	registerAccent(toggleBtn, "Fill")
+	addCorner(toggleBtn, 16)
+
+	local centerBtn = Instance.new("TextButton")
+	centerBtn.Name = "CenterBtn"
+	centerBtn.Size = UDim2.new(0, 32, 0, 32)
+	centerBtn.Position = UDim2.new(0.5, 62, 0, 0)
+	centerBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 33)
+	centerBtn.Font = Enum.Font.GothamBold
+	centerBtn.TextSize = 13
+	centerBtn.TextColor3 = self.AccentColor
+	centerBtn.Text = "⌖"
+	centerBtn.Parent = bottomBar
+	registerAccent(centerBtn, "Text")
+	addCorner(centerBtn, 16)
+	addStroke(centerBtn, Color3.fromRGB(255, 255, 255), 1, 0.85)
+
+	local outputBar = Instance.new("Frame")
+	outputBar.Name = "OutputBar"
+	outputBar.Size = UDim2.new(1, 0, 0, 34)
+	outputBar.Position = UDim2.new(0, 0, 0, 40)
+	outputBar.BackgroundColor3 = Color3.fromRGB(13, 15, 21)
+	outputBar.BackgroundTransparency = 0.08
+	outputBar.Parent = bottomBar
+	addCorner(outputBar, 10)
+	addStroke(outputBar, Color3.fromRGB(255, 255, 255), 1, 0.9)
+
+	local outputBadge = Instance.new("TextLabel")
+	outputBadge.Size = UDim2.new(0, 68, 0, 20)
+	outputBadge.Position = UDim2.new(0, 8, 0.5, -10)
+	outputBadge.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	outputBadge.BackgroundTransparency = 0.9
+	outputBadge.Font = Enum.Font.Code
+	outputBadge.TextSize = 10
+	outputBadge.TextColor3 = Color3.fromRGB(203, 213, 225)
+	outputBadge.Text = ">_ Output"
+	outputBadge.Parent = outputBar
+	addCorner(outputBadge, 6)
+
+	local outputLbl = Instance.new("TextLabel")
+	outputLbl.Size = UDim2.new(1, -88, 1, 0)
+	outputLbl.Position = UDim2.new(0, 82, 0, 0)
+	outputLbl.BackgroundTransparency = 1
+	outputLbl.Font = Enum.Font.Code
+	outputLbl.TextSize = 11
+	outputLbl.TextXAlignment = Enum.TextXAlignment.Left
+	outputLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	outputLbl.TextColor3 = Color3.fromRGB(203, 213, 225)
+	outputLbl.Text = string.format("[%s]: Initialized successfully. Press [%s] or click button to toggle.", self.Title, keyLabel)
+	outputLbl.Parent = outputBar
+	self.OutputLabel = outputLbl
+
+	-- Toast Notification
+	local toast = Instance.new("CanvasGroup")
+	toast.Name = "PrintToast"
+	toast.Size = UDim2.new(0, 280, 0, 36)
+	toast.Position = UDim2.new(1, -24, 1, -92)
+	toast.AnchorPoint = Vector2.new(1, 0)
+	toast.BackgroundColor3 = Color3.fromRGB(16, 18, 25)
+	toast.GroupTransparency = 1
+	toast.Visible = false
+	toast.Parent = screenGui
+	self.ToastFrame = toast
+	addCorner(toast, 10)
+	registerAccent(addStroke(toast, self.AccentColor, 1.2, 0), "Stroke")
+
+	local toastLbl = Instance.new("TextLabel")
+	toastLbl.Size = UDim2.new(1, -16, 1, 0)
+	toastLbl.Position = UDim2.new(0, 8, 0, 0)
+	toastLbl.BackgroundTransparency = 1
+	toastLbl.Font = Enum.Font.Code
+	toastLbl.TextSize = 11
+	toastLbl.TextXAlignment = Enum.TextXAlignment.Left
+	toastLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	toastLbl.TextColor3 = self.AccentColor
+	toastLbl.Text = 'print("...")'
+	toastLbl.Parent = toast
+	registerAccent(toastLbl, "Text")
+	self.ToastLabel = toastLbl
+
+	-- Built-in Home Tab
+	local homeTab = self:CreateTab({ Name = "home", Title = "Home", Icon = "⌂" })
+	homeTab:AddLabel(self.Title .. " Home Ready. Select Settings from the sidebar or top icon.")
+
+	-- Built-in Settings Tab (Theme Accent, Panel Background, Center Panel)
+	local settingsTab = self:CreateTab({ Name = "settings", Title = "Settings", Icon = "⚙" })
+
+	local accentCard = Instance.new("Frame")
+	accentCard.Size = UDim2.new(1, 0, 0, 68)
+	accentCard.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	accentCard.BackgroundTransparency = 0.6
+	accentCard:SetAttribute("Searchable", true)
+	accentCard:SetAttribute("SearchText", "Theme Accent Color")
+	accentCard.Parent = settingsTab.Page
+	addCorner(accentCard, 10)
+	addStroke(accentCard, Color3.fromRGB(255, 255, 255), 1, 0.9)
+
+	local accentTitle = Instance.new("TextLabel")
+	accentTitle.Size = UDim2.new(1, -24, 0, 22)
+	accentTitle.Position = UDim2.new(0, 12, 0, 8)
+	accentTitle.BackgroundTransparency = 1
+	accentTitle.Font = Enum.Font.GothamBold
+	accentTitle.TextSize = 12
+	accentTitle.TextXAlignment = Enum.TextXAlignment.Left
+	accentTitle.TextColor3 = Color3.fromRGB(226, 232, 240)
+	accentTitle.Text = "Theme Accent Color"
+	accentTitle.Parent = accentCard
+
+	local accentSwatches = Instance.new("Frame")
+	accentSwatches.Size = UDim2.new(1, -24, 0, 26)
+	accentSwatches.Position = UDim2.new(0, 12, 0, 34)
+	accentSwatches.BackgroundTransparency = 1
+	accentSwatches.Parent = accentCard
+
+	local accentLayout = Instance.new("UIListLayout")
+	accentLayout.FillDirection = Enum.FillDirection.Horizontal
+	accentLayout.Padding = UDim.new(0, 8)
+	accentLayout.Parent = accentSwatches
+
+	for _, preset in ipairs(ACCENT_PRESETS) do
+		local swatch = Instance.new("TextButton")
+		swatch.Size = UDim2.new(0, 24, 0, 24)
+		swatch.BackgroundColor3 = preset.Color
+		swatch.Text = ""
+		swatch.Parent = accentSwatches
+		addCorner(swatch, 12)
+		addStroke(swatch, Color3.fromRGB(255, 255, 255), 1, 0.7)
+		swatch.MouseButton1Click:Connect(function()
+			self:SetAccentColor(preset.Color, preset.Name)
+		end)
+	end
+
+	local bgCard = Instance.new("Frame")
+	bgCard.Size = UDim2.new(1, 0, 0, 68)
+	bgCard.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	bgCard.BackgroundTransparency = 0.6
+	bgCard:SetAttribute("Searchable", true)
+	bgCard:SetAttribute("SearchText", "Panel Background Color")
+	bgCard.Parent = settingsTab.Page
+	addCorner(bgCard, 10)
+	addStroke(bgCard, Color3.fromRGB(255, 255, 255), 1, 0.9)
+
+	local bgTitle = Instance.new("TextLabel")
+	bgTitle.Size = UDim2.new(1, -24, 0, 22)
+	bgTitle.Position = UDim2.new(0, 12, 0, 8)
+	bgTitle.BackgroundTransparency = 1
+	bgTitle.Font = Enum.Font.GothamBold
+	bgTitle.TextSize = 12
+	bgTitle.TextXAlignment = Enum.TextXAlignment.Left
+	bgTitle.TextColor3 = Color3.fromRGB(226, 232, 240)
+	bgTitle.Text = "Panel Background Color"
+	bgTitle.Parent = bgCard
+
+	local bgSwatches = Instance.new("Frame")
+	bgSwatches.Size = UDim2.new(1, -24, 0, 26)
+	bgSwatches.Position = UDim2.new(0, 12, 0, 34)
+	bgSwatches.BackgroundTransparency = 1
+	bgSwatches.Parent = bgCard
+
+	local bgLayout = Instance.new("UIListLayout")
+	bgLayout.FillDirection = Enum.FillDirection.Horizontal
+	bgLayout.Padding = UDim.new(0, 8)
+	bgLayout.Parent = bgSwatches
+
+	for _, preset in ipairs(BG_PRESETS) do
+		local swatch = Instance.new("TextButton")
+		swatch.Size = UDim2.new(0, 24, 0, 24)
+		swatch.BackgroundColor3 = preset.Color
+		swatch.Text = ""
+		swatch.Parent = bgSwatches
+		addCorner(swatch, 12)
+		addStroke(swatch, Color3.fromRGB(255, 255, 255), 1, 0.7)
+		swatch.MouseButton1Click:Connect(function()
+			self:SetPanelBackground(preset.Color, preset.Name)
+		end)
+	end
+
+	settingsTab:AddButton({
+		Text = "⌖  Center Panel",
+		Callback = function()
+			self:CenterPanel()
+		end,
+	})
+
+	self:SwitchTab("home")
+
+	-- Wire up events
+	dragBtn.MouseButton1Click:Connect(function()
+		self:SetDraggable(not self.IsDraggable)
+	end)
+
+	quickSettingsBtn.MouseButton1Click:Connect(function()
+		if not self.IsOpen then
+			self:ToggleWindow(true)
+		end
+		self:SwitchTab("settings")
+	end)
+
+	closeBtn.MouseButton1Click:Connect(function()
+		self:ToggleWindow(false)
+	end)
+
+	toggleBtn.MouseButton1Click:Connect(function()
+		self:ToggleWindow()
+	end)
+
+	centerBtn.MouseButton1Click:Connect(function()
+		self:CenterPanel()
+	end)
+
+	searchInput:GetPropertyChangedSignal("Text"):Connect(function()
+		self:Log(string.format('Searching: "%s"', searchInput.Text))
+		self:FilterCurrentTab(searchInput.Text)
+	end)
+
+	-- Smooth pointer/mouse dragging on PanelHeader
+	local dragStartPos: Vector2?
+	local panelStartPos: UDim2?
+
+	header.InputBegan:Connect(function(input: InputObject)
+		if not self.IsDraggable then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			self._dragging = true
+			dragStartPos = Vector2.new(input.Position.X, input.Position.Y)
+			panelStartPos = panel.Position
+		end
+	end)
+
+	header.InputEnded:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			self._dragging = false
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input: InputObject)
+		if not self._dragging or not self.IsDraggable or not dragStartPos or not panelStartPos then
+			return
+		end
 		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			applyResize(input)
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStartPos
+			panel.Position = UDim2.new(
+				panelStartPos.X.Scale,
+				panelStartPos.X.Offset + delta.X,
+				panelStartPos.Y.Scale,
+				panelStartPos.Y.Offset + delta.Y
+			)
 		end
-	end
-end)
+	end)
 
-UserInputService.InputEnded:Connect(function(input)
-	if resizing and input == resizeInput then
-		resizing = false
-		resizeInput = nil
-	end
-end)
+	-- Keybind toggle ([E] by default)
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed then
+			return
+		end
+		if input.KeyCode == self.ToggleKey then
+			self:ToggleWindow()
+		end
+	end)
 
-notify("Welcome to Kerr Hub (" .. (isMobile and "Mobile" or "Windows") .. ")")
+	return self
+end
+
+return KerrHubUI
