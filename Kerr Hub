@@ -1,4 +1,4 @@
--- Kerr Hub UI (Large Panel + Bottom-Right Resize Handle - Windows & Mobile Compatible)
+-- Kerr Hub UI (Large Panel + Bottom-Right Resize + Mobile Top-Right / PC Top-Center Notification)
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -137,11 +137,15 @@ screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.IgnoreGuiInset = true
 screenGui.Parent = parentTarget
 
--- Notification Banner
+-- Notification Banner (Mobile: Top-Right Corner | PC: Top-Center)
+local notifShownPos = isMobile and UDim2.new(1, -18, 0, 18) or UDim2.new(0.5, 0, 0, 18)
+local notifHiddenPos = isMobile and UDim2.new(1, -18, 0, -64) or UDim2.new(0.5, 0, 0, -64)
+
 local notifFrame = Instance.new("Frame")
 notifFrame.Name = "Notification"
-notifFrame.Size = UDim2.new(0, 300, 0, 46)
-notifFrame.Position = UDim2.new(0.5, -150, 0, -64)
+notifFrame.AnchorPoint = isMobile and Vector2.new(1, 0) or Vector2.new(0.5, 0)
+notifFrame.Size = isMobile and UDim2.new(0, 260, 0, 44) or UDim2.new(0, 310, 0, 46)
+notifFrame.Position = notifHiddenPos
 notifFrame.BackgroundColor3 = Theme.Panel
 notifFrame.ZIndex = 20
 notifFrame.Parent = screenGui
@@ -156,19 +160,24 @@ notifLabel.Text = "Kerr Hub Loaded"
 notifLabel.TextColor3 = Theme.Text
 notifLabel.Font = Enum.Font.GothamMedium
 notifLabel.TextSize = 13
-notifLabel.TextXAlignment = Enum.TextXAlignment.Center
+notifLabel.TextXAlignment = isMobile and Enum.TextXAlignment.Right or Enum.TextXAlignment.Center
 notifLabel.ZIndex = 21
 notifLabel.Parent = notifFrame
 
+local notifToken = 0
 local function notify(message)
+	notifToken += 1
+	local currentToken = notifToken
 	notifLabel.Text = message
+
 	TweenService:Create(notifFrame, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, -150, 0, 18)
+		Position = notifShownPos
 	}):Play()
+
 	task.delay(2.2, function()
-		if notifFrame and notifFrame.Parent then
+		if currentToken == notifToken and notifFrame and notifFrame.Parent then
 			TweenService:Create(notifFrame, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-				Position = UDim2.new(0.5, -150, 0, -64)
+				Position = notifHiddenPos
 			}):Play()
 		end
 	end)
