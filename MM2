@@ -73,8 +73,6 @@ local Config = {
     FollowMurderer = false,
     FollowDist = 18,
 
-    -- ESP & Round-Start Role ESP options
-    RoundStartRoleESP = true,
     RoleESP = true,
     ESPSkeleton = true,
     ESPCornerBox = true,
@@ -797,7 +795,7 @@ end
 
 local Actions = {}
 
--- Executes an instant sweep across living targets within a ~1.0 second window
+-- Executes a fast sweep across living targets within a ~1.0 second window
 function Actions.KillAllInstant()
     if isKillAllRunning then
         SendNotification("Kill All", "1s kill pass already running...", 1.5)
@@ -837,25 +835,39 @@ function Actions.KillAllInstant()
             end
         end
 
-        local stepDelay = (#targets > 1) and math.min(0.08, 0.9 / #targets) or 0
+        -- Prioritize Sheriff and Murderer first
+        table.sort(targets, function(a, b)
+            local ra = getPlayerRole(a.player)
+            local rb = getPlayerRole(b.player)
+            local pa = (ra == "Sheriff" and 1) or (ra == "Murderer" and 2) or 3
+            local pb = (rb == "Sheriff" and 1) or (rb == "Murderer" and 2) or 3
+            if pa ~= pb then return pa < pb end
+            return (root.Position - a.root.Position).Magnitude < (root.Position - b.root.Position).Magnitude
+        end)
 
-        for _, entry in ipairs(targets) do
-            if tick() >= deadline then break end
+        local passes = 0
+        while tick() < deadline and passes < 3 do
+            passes = passes + 1
             local cNow = LocalPlayer.Character
             local hNow = getHumanoid(cNow)
             local rNow = getRootPart(cNow)
             if not cNow or not hNow or not rNow or hNow.Health <= 0 then break end
 
             local activeKnife = ensureKnifeEquipped(cNow, hNow)
-            local tRoot = entry.root
-            if activeKnife and tRoot and tRoot.Parent and isPlayerAlive(entry.player) then
-                if executeKnifeStrikeOnTarget(activeKnife, rNow, tRoot) then
-                    hitCount = hitCount + 1
+            if not activeKnife then break end
+
+            for _, entry in ipairs(targets) do
+                if tick() >= deadline then break end
+                local tRoot = entry.root
+                if tRoot and tRoot.Parent and isPlayerAlive(entry.player) then
+                    if executeKnifeStrikeOnTarget(activeKnife, rNow, tRoot) then
+                        hitCount = hitCount + 1
+                    end
                 end
             end
 
-            if stepDelay > 0 and tick() < deadline then
-                task.wait(stepDelay)
+            if tick() < deadline and passes < 3 then
+                task.wait(0.06)
             end
         end
 
@@ -866,7 +878,7 @@ function Actions.KillAllInstant()
         end
 
         if hitCount > 0 then
-            SendNotification("Kill All (1s)", "Struck " .. tostring(hitCount) .. " targets in 1s pass.", 2)
+            SendNotification("Kill All (1s)", "Struck " .. tostring(hitCount) .. " hits across targets in 1s pass.", 2)
         else
             SendNotification("Kill All (1s)", "No targets or knife remotes triggered.", 2)
         end
@@ -2729,7 +2741,7 @@ local function Main()
     ctrls.FOVRadius = sliderRow(combatLeft, 9, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
     ctrls.GunGrabDist = sliderRow(combatLeft, 10, "Gun Grab Distance", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
 
-    ctrls.KillAll1s = toggleRow(combatRight, 1, "Kill All (1s)", "Triggers 1s kill pass across targets", nil, function(v)
+    ctrls.KillAll1s = toggleRow(combatRight, 1, "Kill All (1s)", "Triggers fast 1s kill pass across targets", nil, function(v)
         Config.KillAll1s = v
         if v then
             Actions.KillAllInstant()
@@ -2763,36 +2775,32 @@ local function Main()
     ctrls.FollowMurderer = toggleRow(combatRight, 15, "Murderer Follow", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
     ctrls.FollowDist = sliderRow(combatRight, 16, "Follow Offset", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
 
-    -- 3. VISUALS TAB (CS2 + BONE + ROUND-START MURDERER & SHERIFF ESP)
+    -- 3. VISUALS TAB (CS2 + BONE + PRE-ROUND ESP)
     local visualsTab = newTab("Visuals", 3)
-    local visualsLeft = column(visualsTab, 0, 0.5, "CS2, BONE & ROLE ESP")
+    local visualsLeft = column(visualsTab, 0, 0.5, "CS2, BONE & PRE-ROUND ESP")
     local visualsRight = column(visualsTab, 0.5, 0.5, "WORLD & PICKUP VISUALS")
 
-    ctrls.RoundStartRoleESP = toggleRow(visualsLeft, 1, "Round Start Murder/Sheriff ESP", "Highlights Murderer & Sheriff at round start", nil, function(v)
-        Config.RoundStartRoleESP = v
-        if not v then clearESPCategory("round_role_") end
-    end, Config.RoundStartRoleESP)
-    ctrls.RoleESP = toggleRow(visualsLeft, 2, "Player Visuals", "Master toggle for CS2 & bone visuals", nil, function(v)
+    ctrls.RoleESP = toggleRow(visualsLeft, 1, "Player ESP (Pre-Round)", "Shows roles & visuals before round starts too", nil, function(v)
         Config.RoleESP = v
         if not v then clearESPCategory("mm2_") end
     end, Config.RoleESP)
-    ctrls.ESPSkeleton = toggleRow(visualsLeft, 3, "Bone Visuals", "Draws R6 & R15 skeleton lines", nil, function(v)
+    ctrls.ESPSkeleton = toggleRow(visualsLeft, 2, "Bone Visuals", "Draws R6 & R15 skeleton lines", nil, function(v)
         Config.ESPSkeleton = v
         if not v then clearSkeletons() end
     end, Config.ESPSkeleton)
-    ctrls.ESPCornerBox = toggleRow(visualsLeft, 4, "Corner Box Visuals", "Draws CS2 corner brackets", nil, function(v)
+    ctrls.ESPCornerBox = toggleRow(visualsLeft, 3, "Corner Box Visuals", "Draws CS2 corner brackets", nil, function(v)
         Config.ESPCornerBox = v
         if not v then clearCS2Boxes() end
     end, Config.ESPCornerBox)
-    ctrls.ESPHeaderTag = toggleRow(visualsLeft, 5, "Name & Distance Tags", "Top role/name tag & bottom distance", nil, function(v)
+    ctrls.ESPHeaderTag = toggleRow(visualsLeft, 4, "Name & Distance Tags", "Top role/name tag & bottom distance", nil, function(v)
         Config.ESPHeaderTag = v
         if not v then clearESPCategory("mm2_") end
     end, Config.ESPHeaderTag)
-    ctrls.ESPChams = toggleRow(visualsLeft, 6, "3D Highlight", "Renders 3D highlight on players", nil, function(v)
+    ctrls.ESPChams = toggleRow(visualsLeft, 5, "3D Highlight", "Renders 3D highlight on players", nil, function(v)
         Config.ESPChams = v
         if not v then clearESPCategory("cham_") end
     end, Config.ESPChams)
-    ctrls.ESPTracers = toggleRow(visualsLeft, 7, "Tracer Lines", "Draws tracer lines to players", nil, function(v)
+    ctrls.ESPTracers = toggleRow(visualsLeft, 6, "Tracer Lines", "Draws tracer lines to players", nil, function(v)
         Config.ESPTracers = v
         if not v then
             for _, line in pairs(trackedTracers) do
@@ -2800,7 +2808,7 @@ local function Main()
             end
         end
     end, Config.ESPTracers)
-    ctrls.ESPDistanceMax = sliderRow(visualsLeft, 8, "Max Visual Range", 50, 1000, Config.ESPDistanceMax, " studs", function(v) Config.ESPDistanceMax = v end)
+    ctrls.ESPDistanceMax = sliderRow(visualsLeft, 7, "Max Visual Range", 50, 1000, Config.ESPDistanceMax, " studs", function(v) Config.ESPDistanceMax = v end)
 
     ctrls.GunESP = toggleRow(visualsRight, 1, "Weapon Drop Tag", "Highlights dropped revolver", nil, function(v)
         Config.GunESP = v
@@ -3475,7 +3483,7 @@ local function Main()
     print("DISCORD: " .. DISCORD_INVITE)
     print("RIGHT SHIFT = MENU")
 
-    -- CS2 ESP + SKELETON ESP + ROUND-START ROLE ESP + RUNTIME LOOPS
+    -- CS2 ESP + SKELETON ESP + PRE-ROUND ESP + RUNTIME LOOPS
     local function getOrCreateESP(id, adornee, text, color, offset)
         if not espFolder then return nil end
         local bb = trackedESPElements[id]
@@ -3530,59 +3538,6 @@ local function Main()
         hl.Adornee = targetChar
         hl.FillColor = color
         return hl
-    end
-
-    local function syncRoundStartRoleESP(murderer, sheriff, isRoundActive)
-        if not Config.RoundStartRoleESP or not isRoundActive then
-            clearESPCategory("round_role_")
-            return
-        end
-
-        local activeKeys = {}
-        if murderer and murderer.Character and isPlayerAlive(murderer) then
-            local mRoot = getRootPart(murderer.Character)
-            if mRoot then
-                local k = "round_role_m_" .. tostring(murderer.UserId)
-                activeKeys[k] = true
-                getOrCreateESP(k, mRoot, "[ROUND MURDERER] " .. murderer.Name, Colors.AccentRed, Vector3.new(0, 4.4, 0))
-                getOrCreateCham("round_role_cham_m_" .. tostring(murderer.UserId), murderer.Character, Colors.AccentRed)
-            end
-        end
-
-        if sheriff and sheriff.Character and isPlayerAlive(sheriff) then
-            local sRoot = getRootPart(sheriff.Character)
-            if sRoot then
-                local k = "round_role_s_" .. tostring(sheriff.UserId)
-                activeKeys[k] = true
-                getOrCreateESP(k, sRoot, "[ROUND SHERIFF] " .. sheriff.Name, Colors.AccentBlue, Vector3.new(0, 4.4, 0))
-                getOrCreateCham("round_role_cham_s_" .. tostring(sheriff.UserId), sheriff.Character, Colors.AccentBlue)
-            end
-        end
-
-        for id, obj in pairs(trackedESPElements) do
-            if string.sub(id, 1, 11) == "round_role_" and not activeKeys[id] then
-                if not string.find(id, "cham_", 1, true) then
-                    pcall(function() obj:Destroy() end)
-                    trackedESPElements[id] = nil
-                end
-            end
-        end
-
-        for id, obj in pairs(trackedESPElements) do
-            if string.find(id, "cham_round_role_", 1, true) then
-                local stillValid = false
-                if murderer and murderer.Character and isPlayerAlive(murderer) and string.find(id, tostring(murderer.UserId), 1, true) then
-                    stillValid = true
-                end
-                if sheriff and sheriff.Character and isPlayerAlive(sheriff) and string.find(id, tostring(sheriff.UserId), 1, true) then
-                    stillValid = true
-                end
-                if not stillValid then
-                    pcall(function() obj:Destroy() end)
-                    trackedESPElements[id] = nil
-                end
-            end
-        end
     end
 
     local function getCharacterScreenBox(char)
@@ -4044,8 +3999,7 @@ local function Main()
         murdererRow.SetValue(murderer and (murderer.Name .. (isPlayerAlive(murderer) and "" or " [DEAD]")) or "Undetected")
         sheriffRow.SetValue(sheriff and (sheriff.Name .. (isPlayerAlive(sheriff) and "" or " [DEAD]")) or "Undetected")
 
-        syncRoundStartRoleESP(murderer, sheriff, isRoundActive)
-
+        -- Pre-round & active ESP (works even before round starts)
         if Config.RoleESP and root then
             for _, p in ipairs(Players:GetPlayers()) do
                 if p ~= LocalPlayer and p.Character and isPlayerAlive(p) then
@@ -4063,7 +4017,10 @@ local function Main()
                         local inRange = dist <= Config.ESPDistanceMax
                         if inRange then
                             if Config.ESPHeaderTag then
-                                getOrCreateESP("mm2_" .. p.UserId, pRoot, "[" .. string.upper(role) .. "] " .. p.Name, col, Vector3.new(0, 3.3, 0))
+                                local tagLabel = (not isRoundActive and role == "Innocent")
+                                    and ("[PRE-ROUND] " .. p.Name)
+                                    or ("[" .. string.upper(role) .. "] " .. p.Name)
+                                getOrCreateESP("mm2_" .. p.UserId, pRoot, tagLabel, col, Vector3.new(0, 3.3, 0))
                                 getOrCreateESP("mm2_dist_" .. p.UserId, pRoot, dist .. "m", C.text, Vector3.new(0, -3.3, 0))
                             else
                                 if trackedESPElements["mm2_" .. p.UserId] then
