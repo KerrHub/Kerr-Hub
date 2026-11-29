@@ -51,16 +51,14 @@ local Config = {
     GunGrabDist = 300,
 
     KillAura = false,
-    AutoKill = false,
     KillMode = "Legit",
     KnifeSilentAim = true,
     AutoSilentKnife = false,
-    AuraRange = 15,
-    KillAll = false,
+    AuraRange = 18,
     ShowAuraRing = false,
     AutoEquipKnife = true,
     ProximityKnife = true,
-    KnifeProxDist = 18,
+    KnifeProxDist = 20,
 
     HitboxExpander = false,
     HitboxSize = 10,
@@ -74,7 +72,7 @@ local Config = {
     FollowMurderer = false,
     FollowDist = 18,
 
-    -- Renamed CS2 + Skeleton ESP options
+    -- Renamed ESP options
     RoleESP = true,
     ESPSkeleton = true,
     ESPCornerBox = true,
@@ -96,7 +94,6 @@ local Config = {
     FlingStyle = "Orbit",
     FlingPower = 110,
 
-    AutoDrop = false,
     SaveSlot1 = nil,
     SaveSlot2 = nil,
 
@@ -231,6 +228,7 @@ local trackedSkeletons = {}
 local deadPlayersList = {}
 local originalHitboxSizes = {}
 local isFlinging = false
+local isKillAllRunning = false
 local selectedFlingPlayerName = nil
 
 local function safeDrawingNew(className)
@@ -407,6 +405,17 @@ local function getKnifeTool(char)
     return nil, nil
 end
 
+local function ensureKnifeEquipped(char, hum)
+    if not char or not hum or hum.Health <= 0 then return nil end
+    local knife, knifeParent = getKnifeTool(char)
+    if not knife then return nil end
+    local bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+    if knifeParent == bp and knife.Parent == bp then
+        pcall(function() hum:EquipTool(knife) end)
+    end
+    return knife
+end
+
 local function getKnifeThrowRemote(knife)
     if not knife then return nil end
     local events = knife:FindFirstChild("Events")
@@ -486,6 +495,35 @@ local function fireKnifeThrowRemote(remote, originCF, targetPos)
     end
 
     return ok
+end
+
+local function executeKnifeStrikeOnTarget(knife, root, targetRoot)
+    if not knife or not root or not targetRoot then return false end
+    local fired = false
+    local events = knife:FindFirstChild("Events")
+    local handleTouched = events and events:FindFirstChild("HandleTouched")
+    local knifeStabbed = events and events:FindFirstChild("KnifeStabbed")
+
+    if handleTouched and handleTouched:IsA("RemoteEvent") then
+        if pcall(function() handleTouched:FireServer(targetRoot) end) then
+            fired = true
+        end
+        if knifeStabbed and knifeStabbed:IsA("RemoteEvent") then
+            pcall(function() knifeStabbed:FireServer() end)
+        end
+    end
+
+    local throwRemote = getKnifeThrowRemote(knife)
+    if throwRemote then
+        local originPart = getKnifeOriginPart(knife, root)
+        local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
+        local aimPos = computeKnifeAimPos(targetRoot) or targetRoot.Position
+        if fireKnifeThrowRemote(throwRemote, originCF, aimPos) then
+            fired = true
+        end
+    end
+
+    return fired
 end
 
 local function getPlayerRole(p)
@@ -723,7 +761,106 @@ local timerRoundRow = { SetValue = function(_) end, SetColor = function(_) end }
 local murdererRow = { SetValue = function(_) end, SetColor = function(_) end }
 local sheriffRow = { SetValue = function(_) end, SetColor = function(_) end }
 
+local roundRolesAnnouncedThisRound = false
+local roundAlertTaskRunning = false
+
+local function announceRoundStartRoles()
+    if roundRolesAnnouncedThisRound or roundAlertTaskRunning then return end
+    roundAlertTaskRunning = true
+
+    task.spawn(function()
+        local murderer, sheriff
+        for _ = 1, 10 do
+            murderer, sheriff = getRolePlayers()
+            if murderer or sheriff then
+                break
+            end
+            task.wait(0.25)
+        end
+
+        murderer, sheriff = getRolePlayers()
+        roundAlertTaskRunning = false
+        roundRolesAnnouncedThisRound = true
+
+        local mName = murderer and murderer.Name or "Unknown"
+        local sName = sheriff and sheriff.Name or "Unknown"
+        murdererRow.SetValue(murderer and (murderer.Name .. (isPlayerAlive(murderer) and "" or " [DEAD]")) or "Undetected")
+        sheriffRow.SetValue(sheriff and (sheriff.Name .. (isPlayerAlive(sheriff) and "" or " [DEAD]")) or "Undetected")
+
+        if Config.RoleReveals then
+            SendNotification("Round Started", "Murderer: " .. mName .. " | Sheriff: " .. sName, 5)
+        end
+    end)
+end
+
 local Actions = {}
+
+-- Executes an instant sweep across living targets within a ~1.0 second window
+function Actions.KillAllInstant()
+    if isKillAllRunning then
+        SendNotification("Kill All", "1s kill pass already running...", 1.5)
+        return
+    end
+
+    local char = LocalPlayer.Character
+    local hum = getHumanoid(char)
+    local root = getRootPart(char)
+    if not char or not hum or not root or hum.Health <= 0 then
+        SendNotification("Kill All", "Character not ready.", 2)
+        return
+    end
+
+    local knife = ensureKnifeEquipped(char, hum)
+    if not knife then
+        SendNotification("Kill All", "No knife found in inventory.", 2)
+        return
+    end
+
+    isKillAllRunning = true
+    task.spawn(function()
+        local hitCount = 0
+        local deadline = tick() + 1.0
+
+        local targets = {}
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
+                local tRoot = getRootPart(p.Character)
+                if tRoot then
+                    table.insert(targets, {player = p, root = tRoot})
+                end
+            end
+        end
+
+        local stepDelay = (#targets > 1) and math.min(0.08, 0.9 / #targets) or 0
+
+        for _, entry in ipairs(targets) do
+            if tick() >= deadline then break end
+            local cNow = LocalPlayer.Character
+            local hNow = getHumanoid(cNow)
+            local rNow = getRootPart(cNow)
+            if not cNow or not hNow or not rNow or hNow.Health <= 0 then break end
+
+            local activeKnife = ensureKnifeEquipped(cNow, hNow)
+            local tRoot = entry.root
+            if activeKnife and tRoot and tRoot.Parent and isPlayerAlive(entry.player) then
+                if executeKnifeStrikeOnTarget(activeKnife, rNow, tRoot) then
+                    hitCount = hitCount + 1
+                end
+            end
+
+            if stepDelay > 0 and tick() < deadline then
+                task.wait(stepDelay)
+            end
+        end
+
+        isKillAllRunning = false
+        if hitCount > 0 then
+            SendNotification("Kill All (1s)", "Struck " .. tostring(hitCount) .. " targets in 1s pass.", 2)
+        else
+            SendNotification("Kill All (1s)", "No targets or knife remotes triggered.", 2)
+        end
+    end)
+end
 
 function Actions.ShootMurderer()
     local murderer = nil
@@ -1356,7 +1493,7 @@ function Actions.Unload()
     end
 end
 
-local function getClosestKnifeTarget()
+local function getClosestKnifeTarget(maxRange)
     local char = LocalPlayer.Character
     local root = getRootPart(char)
     if not root then return nil end
@@ -1369,11 +1506,14 @@ local function getClosestKnifeTarget()
         if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
             local tRoot = getRootPart(p.Character)
             if tRoot then
-                local screenPos = Camera:WorldToViewportPoint(tRoot.Position)
-                local dist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
-                if (not Config.ShowFOV or dist <= Config.FOVRadius) and dist < bestDist then
-                    bestDist = dist
-                    bestTarget = p
+                local worldDist = (root.Position - tRoot.Position).Magnitude
+                if not maxRange or worldDist <= maxRange then
+                    local screenPos = Camera:WorldToViewportPoint(tRoot.Position)
+                    local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+                    if (not Config.ShowFOV or screenDist <= Config.FOVRadius) and screenDist < bestDist then
+                        bestDist = screenDist
+                        bestTarget = p
+                    end
                 end
             end
         end
@@ -1386,7 +1526,7 @@ local function getClosestKnifeTarget()
                 local tRoot = getRootPart(p.Character)
                 if tRoot then
                     local d = (root.Position - tRoot.Position).Magnitude
-                    if d < minDist then
+                    if (not maxRange or d <= maxRange) and d < minDist then
                         minDist = d
                         bestTarget = p
                     end
@@ -1523,58 +1663,66 @@ local function Main()
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     }, parent)
 
-    -- BIG PING / FPS & ROUND TIMER PILL
+    -- WHITE NON-BOLD DRAGGABLE FPS / PING / TIME PILL
     local telemetryPill = make("Frame", {
         Name = "KerrHubTelemetryPill",
-        Size = UDim2.fromOffset(390, 44),
+        Size = UDim2.fromOffset(360, 42),
         Position = UDim2.new(0.5, 0, 0, 14),
         AnchorPoint = Vector2.new(0.5, 0),
-        BackgroundColor3 = C.bg,
-        BackgroundTransparency = 0.08,
+        BackgroundColor3 = Color3.fromRGB(22, 22, 24),
+        BackgroundTransparency = 0.14,
         BorderSizePixel = 0,
         ZIndex = 45,
         Visible = Config.ShowTelemetryPill
     }, gui)
-    corner(telemetryPill, 22)
+    corner(telemetryPill, 21)
     local pillStroke = make("UIStroke", {
-        Color = C.ACCENT,
-        Thickness = 1.8
+        Color = Color3.fromRGB(255, 255, 255),
+        Thickness = 1.2
     }, telemetryPill)
 
-    local fpsPingLabel = make("TextLabel", {
-        Name = "FpsPingLabel",
-        Size = UDim2.new(0.52, -10, 1, 0),
+    local pillTextLabel = make("TextLabel", {
+        Name = "PillTextLabel",
+        Size = UDim2.new(1, -24, 1, 0),
         Position = UDim2.fromOffset(12, 0),
         BackgroundTransparency = 1,
-        Text = "FPS: 60  |  PING: 0ms",
-        Font = Enum.Font.GothamBlack,
+        Text = "FPS: 60  |  PING: 0ms  |  TIME 0:00",
+        Font = Enum.Font.Gotham,
         TextSize = 13,
-        TextColor3 = C.good,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        ZIndex = 46
-    }, telemetryPill)
-
-    local pillDivider = make("Frame", {
-        Size = UDim2.fromOffset(2, 22),
-        Position = UDim2.new(0.52, 0, 0.5, -11),
-        BackgroundColor3 = C.stroke,
-        BorderSizePixel = 0,
-        ZIndex = 46
-    }, telemetryPill)
-
-    local timerPillLabel = make("TextLabel", {
-        Name = "TimerPillLabel",
-        Size = UDim2.new(0.46, -12, 1, 0),
-        Position = UDim2.new(0.54, 0, 0, 0),
-        BackgroundTransparency = 1,
-        Text = "ROUND 0:00",
-        Font = Enum.Font.GothamBlack,
-        TextSize = 13,
-        TextColor3 = C.ACCENT,
-        TextXAlignment = Enum.TextXAlignment.Right,
+        TextColor3 = Color3.fromRGB(255, 255, 255),
+        TextXAlignment = Enum.TextXAlignment.Center,
         TextTruncate = Enum.TextTruncate.AtEnd,
         ZIndex = 46
     }, telemetryPill)
+
+    local pillDragging = false
+    local pillDragStart, pillStartPos
+
+    telemetryPill.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            pillDragging = true
+            pillDragStart = input.Position
+            pillStartPos = telemetryPill.Position
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if pillDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - pillDragStart
+            telemetryPill.Position = UDim2.new(
+                pillStartPos.X.Scale,
+                pillStartPos.X.Offset + delta.X,
+                pillStartPos.Y.Scale,
+                pillStartPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            pillDragging = false
+        end
+    end)
 
     local WIN_W, WIN_H = 820, 560
     local window = make("Frame", {
@@ -2536,13 +2684,13 @@ local function Main()
     murdererRow = infoRow(homeLeft, 3, "Murderer", "Undetected", C.bad)
     sheriffRow = infoRow(homeLeft, 4, "Sheriff", "Undetected", Color3.fromRGB(96, 165, 250))
 
-    ctrls.ShowTelemetryPill = toggleRow(homeLeft, 5, "Big Ping / FPS & Timer Pill", "Top HUD pill for FPS, Ping & Round Timer", nil, function(v)
+    ctrls.ShowTelemetryPill = toggleRow(homeLeft, 5, "FPS / PING / TIME Pill", "Draggable white pill on screen", nil, function(v)
         Config.ShowTelemetryPill = v
         telemetryPill.Visible = v
     end, Config.ShowTelemetryPill)
     ctrls.RoundTimer = toggleRow(homeLeft, 6, "Round Timer", "Tracks active match timer", nil, function(v) Config.RoundTimer = v end, Config.RoundTimer)
     ctrls.DeathNotifs = toggleRow(homeLeft, 7, "Death Notifications", "Alerts when players die", nil, function(v) Config.DeathNotifs = v end, Config.DeathNotifs)
-    ctrls.RoleReveals = toggleRow(homeLeft, 8, "Role Reveals", "Detects Murderer and Sheriff", nil, function(v) Config.RoleReveals = v end, Config.RoleReveals)
+    ctrls.RoleReveals = toggleRow(homeLeft, 8, "Round Start Role Alert", "Shows Murderer & Sheriff at round start", nil, function(v) Config.RoleReveals = v end, Config.RoleReveals)
     ctrls.AnnounceRoles = toggleRow(homeLeft, 9, "Auto Announce Roles", "Enables role announcement toggle state", nil, function(v) Config.AnnounceRoles = v end, Config.AnnounceRoles)
 
     buttonRow(homeRight, 1, "SHOOT MURDERER", C.row, Actions.ShootMurderer)
@@ -2570,19 +2718,18 @@ local function Main()
     ctrls.FOVRadius = sliderRow(combatLeft, 9, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
     ctrls.GunGrabDist = sliderRow(combatLeft, 10, "Gun Grab Distance", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
 
-    ctrls.KillAura = toggleRow(combatRight, 1, "Kill Aura", "Strikes players inside aura reach", nil, function(v) Config.KillAura = v end, Config.KillAura)
-    ctrls.AutoKill = toggleRow(combatRight, 2, "Auto Kill Innocents", "Eliminates targets with knife", nil, function(v) Config.AutoKill = v end, Config.AutoKill)
+    buttonRow(combatRight, 1, "KILL ALL INSTANT (1S)", C.bad, Actions.KillAllInstant)
+    ctrls.KillAura = toggleRow(combatRight, 2, "Kill Aura", "Strikes players inside aura reach", nil, function(v) Config.KillAura = v end, Config.KillAura)
     ctrls.KillMode = dropdownRow(combatRight, 3, "Kill Mode", {"Legit", "Blatant", "Throw"}, Config.KillMode, function(v) Config.KillMode = v end)
     ctrls.KnifeSilentAim = toggleRow(combatRight, 4, "Knife Silent Aim", "Redirects thrown knives to target", nil, function(v) Config.KnifeSilentAim = v end, Config.KnifeSilentAim)
     ctrls.AutoSilentKnife = toggleRow(combatRight, 5, "Auto Silent Knife Throw", "Automatically throws knife silently at target", nil, function(v) Config.AutoSilentKnife = v end, Config.AutoSilentKnife)
-    ctrls.KillAll = toggleRow(combatRight, 6, "Kill All (No Limit)", "Hits all living players in range", nil, function(v) Config.KillAll = v end, Config.KillAll)
-    ctrls.AuraRange = sliderRow(combatRight, 7, "Aura Range", 5, 45, Config.AuraRange, " studs", function(v) Config.AuraRange = v end)
-    ctrls.ShowAuraRing = toggleRow(combatRight, 8, "Show Aura Ring", "Draws aura ring under character", nil, function(v) Config.ShowAuraRing = v end, Config.ShowAuraRing)
-    ctrls.AutoEquipKnife = toggleRow(combatRight, 9, "Auto Equip Knife", "Equips knife automatically", nil, function(v) Config.AutoEquipKnife = v end, Config.AutoEquipKnife)
-    ctrls.ProximityKnife = toggleRow(combatRight, 10, "Proximity Knife", "Draws blade when enemy nears", nil, function(v) Config.ProximityKnife = v end, Config.ProximityKnife)
-    ctrls.KnifeProxDist = sliderRow(combatRight, 11, "Proximity Distance", 5, 50, Config.KnifeProxDist, " studs", function(v) Config.KnifeProxDist = v end)
+    ctrls.AuraRange = sliderRow(combatRight, 6, "Aura Range", 5, 45, Config.AuraRange, " studs", function(v) Config.AuraRange = v end)
+    ctrls.ShowAuraRing = toggleRow(combatRight, 7, "Show Aura Ring", "Draws aura ring under character", nil, function(v) Config.ShowAuraRing = v end, Config.ShowAuraRing)
+    ctrls.AutoEquipKnife = toggleRow(combatRight, 8, "Auto Equip Knife", "Equips knife automatically", nil, function(v) Config.AutoEquipKnife = v end, Config.AutoEquipKnife)
+    ctrls.ProximityKnife = toggleRow(combatRight, 9, "Proximity Knife", "Draws blade when enemy nears", nil, function(v) Config.ProximityKnife = v end, Config.ProximityKnife)
+    ctrls.KnifeProxDist = sliderRow(combatRight, 10, "Proximity Distance", 5, 50, Config.KnifeProxDist, " studs", function(v) Config.KnifeProxDist = v end)
 
-    ctrls.HitboxExpander = toggleRow(combatRight, 12, "Hitbox Expander", "Expands target root hitboxes", nil, function(v)
+    ctrls.HitboxExpander = toggleRow(combatRight, 11, "Hitbox Expander", "Expands target root hitboxes", nil, function(v)
         Config.HitboxExpander = v
         if not v then
             for part, sz in pairs(originalHitboxSizes) do
@@ -2594,37 +2741,37 @@ local function Main()
             originalHitboxSizes = {}
         end
     end, Config.HitboxExpander)
-    ctrls.HitboxSize = sliderRow(combatRight, 13, "Hitbox Size", 4, 30, Config.HitboxSize, " studs", function(v) Config.HitboxSize = v end)
-    ctrls.HitboxTransparency = sliderRow(combatRight, 14, "Hitbox Transparency", 0, 1, Config.HitboxTransparency, "", function(v) Config.HitboxTransparency = v end, true)
-    ctrls.FollowMurderer = toggleRow(combatRight, 15, "Murderer Follow", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
-    ctrls.FollowDist = sliderRow(combatRight, 16, "Follow Offset", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
+    ctrls.HitboxSize = sliderRow(combatRight, 12, "Hitbox Size", 4, 30, Config.HitboxSize, " studs", function(v) Config.HitboxSize = v end)
+    ctrls.HitboxTransparency = sliderRow(combatRight, 13, "Hitbox Transparency", 0, 1, Config.HitboxTransparency, "", function(v) Config.HitboxTransparency = v end, true)
+    ctrls.FollowMurderer = toggleRow(combatRight, 14, "Murderer Follow", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
+    ctrls.FollowDist = sliderRow(combatRight, 15, "Follow Offset", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
 
-    -- 3. VISUALS TAB (CS2 + SKELETON ESP)
+    -- 3. VISUALS TAB (RENAMED CS2 + BONE VISUALS)
     local visualsTab = newTab("Visuals", 3)
-    local visualsLeft = column(visualsTab, 0, 0.5, "CS2 & SKELETON ESP")
-    local visualsRight = column(visualsTab, 0.5, 0.5, "WORLD & ITEM ESP")
+    local visualsLeft = column(visualsTab, 0, 0.5, "CS2 & BONE VISUALS")
+    local visualsRight = column(visualsTab, 0.5, 0.5, "WORLD & PICKUP VISUALS")
 
-    ctrls.RoleESP = toggleRow(visualsLeft, 1, "CS2 ESP Master", "Master toggle for CS2 & Skeleton ESP", nil, function(v)
+    ctrls.RoleESP = toggleRow(visualsLeft, 1, "Player Visuals", "Master toggle for CS2 & bone visuals", nil, function(v)
         Config.RoleESP = v
         if not v then clearESPCategory("mm2_") end
     end, Config.RoleESP)
-    ctrls.ESPSkeleton = toggleRow(visualsLeft, 2, "Skeleton ESP", "Draws R6 & R15 bone lines on players", nil, function(v)
+    ctrls.ESPSkeleton = toggleRow(visualsLeft, 2, "Bone Visuals", "Draws R6 & R15 skeleton lines", nil, function(v)
         Config.ESPSkeleton = v
         if not v then clearSkeletons() end
     end, Config.ESPSkeleton)
-    ctrls.ESPCornerBox = toggleRow(visualsLeft, 3, "CS2 Corner Box", "Draws crisp CS2 corner brackets", nil, function(v)
+    ctrls.ESPCornerBox = toggleRow(visualsLeft, 3, "Corner Box Visuals", "Draws CS2 corner brackets", nil, function(v)
         Config.ESPCornerBox = v
         if not v then clearCS2Boxes() end
     end, Config.ESPCornerBox)
-    ctrls.ESPHeaderTag = toggleRow(visualsLeft, 4, "CS2 Header & Distance", "Top role/name tag & bottom distance", nil, function(v)
+    ctrls.ESPHeaderTag = toggleRow(visualsLeft, 4, "Name & Distance Tags", "Top role/name tag & bottom distance", nil, function(v)
         Config.ESPHeaderTag = v
         if not v then clearESPCategory("mm2_") end
     end, Config.ESPHeaderTag)
-    ctrls.ESPChams = toggleRow(visualsLeft, 5, "3D Chams Highlight", "Renders 3D highlight on targets", nil, function(v)
+    ctrls.ESPChams = toggleRow(visualsLeft, 5, "3D Highlight", "Renders 3D highlight on players", nil, function(v)
         Config.ESPChams = v
         if not v then clearESPCategory("cham_") end
     end, Config.ESPChams)
-    ctrls.ESPTracers = toggleRow(visualsLeft, 6, "Snapline Tracers", "Draws tracer lines to targets", nil, function(v)
+    ctrls.ESPTracers = toggleRow(visualsLeft, 6, "Tracer Lines", "Draws tracer lines to players", nil, function(v)
         Config.ESPTracers = v
         if not v then
             for _, line in pairs(trackedTracers) do
@@ -2632,13 +2779,13 @@ local function Main()
             end
         end
     end, Config.ESPTracers)
-    ctrls.ESPDistanceMax = sliderRow(visualsLeft, 7, "Max ESP Distance", 50, 1000, Config.ESPDistanceMax, " studs", function(v) Config.ESPDistanceMax = v end)
+    ctrls.ESPDistanceMax = sliderRow(visualsLeft, 7, "Max Visual Range", 50, 1000, Config.ESPDistanceMax, " studs", function(v) Config.ESPDistanceMax = v end)
 
-    ctrls.GunESP = toggleRow(visualsRight, 1, "Dropped Gun ESP", "Highlights dropped revolver", nil, function(v)
+    ctrls.GunESP = toggleRow(visualsRight, 1, "Weapon Drop Tag", "Highlights dropped revolver", nil, function(v)
         Config.GunESP = v
         if not v then clearESPCategory("gun_") end
     end, Config.GunESP)
-    ctrls.CoinESP = toggleRow(visualsRight, 2, "Coin ESP", "Highlights active coins on map", nil, function(v)
+    ctrls.CoinESP = toggleRow(visualsRight, 2, "Coin Tag", "Highlights active coins on map", nil, function(v)
         Config.CoinESP = v
         if not v then clearESPCategory("coin_") end
     end, Config.CoinESP)
@@ -2679,7 +2826,6 @@ local function Main()
     buttonRow(teleLeft, 2, "TELEPORT TO SHERIFF", C.row, Actions.TeleportToSheriff)
     buttonRow(teleLeft, 3, "TELEPORT TO ACTIVE MAP", C.row, Actions.TeleportToActiveMap)
     buttonRow(teleLeft, 4, "TELEPORT TO LOBBY", C.row, Actions.TeleportToLobby)
-    ctrls.AutoDrop = toggleRow(teleLeft, 5, "Auto Drop at Round Start", "Teleports to map when round starts", nil, function(v) Config.AutoDrop = v end, Config.AutoDrop)
 
     buttonRow(teleRight, 1, "SAVE LOCATION 1", C.row, Actions.SaveLocation1)
     buttonRow(teleRight, 2, "TELEPORT LOCATION 1", C.row, Actions.TeleportLocation1)
@@ -2787,20 +2933,22 @@ local function Main()
         C[key] = newColor
 
         for _, obj in ipairs(gui:GetDescendants()) do
-            pcall(function()
-                if obj:IsA("GuiObject") and obj.BackgroundColor3 == oldColor then
-                    obj.BackgroundColor3 = newColor
-                end
-                if (obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox")) and obj.TextColor3 == oldColor then
-                    obj.TextColor3 = newColor
-                end
-                if obj:IsA("UIStroke") and obj.Color == oldColor then
-                    obj.Color = newColor
-                end
-                if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
-                    if obj.ImageColor3 == oldColor then obj.ImageColor3 = newColor end
-                end
-            end)
+            if obj ~= telemetryPill and not obj:IsDescendantOf(telemetryPill) then
+                pcall(function()
+                    if obj:IsA("GuiObject") and obj.BackgroundColor3 == oldColor then
+                        obj.BackgroundColor3 = newColor
+                    end
+                    if (obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox")) and obj.TextColor3 == oldColor then
+                        obj.TextColor3 = newColor
+                    end
+                    if obj:IsA("UIStroke") and obj.Color == oldColor then
+                        obj.Color = newColor
+                    end
+                    if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+                        if obj.ImageColor3 == oldColor then obj.ImageColor3 = newColor end
+                    end
+                end)
+            end
         end
 
         for _, tObj in ipairs(allToggles) do
@@ -2812,10 +2960,10 @@ local function Main()
         logo.BackgroundColor3 = C.ACCENT
         logoGradient.Color = ColorSequence.new(C.ACCENT, Color3.fromRGB(157, 116, 190))
         if pillStroke and pillStroke.Parent then
-            pillStroke.Color = C.ACCENT
+            pillStroke.Color = Color3.fromRGB(255, 255, 255)
         end
-        if timerPillLabel and timerPillLabel.Parent then
-            timerPillLabel.TextColor3 = C.ACCENT
+        if pillTextLabel and pillTextLabel.Parent then
+            pillTextLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
         end
         if toggleBtn and toggleBtn.Parent then
             toggleBtn.TextColor3 = C.ACCENT
@@ -3283,7 +3431,6 @@ local function Main()
             Config.KillAura = false
             Config.AutoShoot = false
             Config.CoinFarm = false
-            Config.AutoKill = false
             Config.AutoSilentKnife = false
             SyncUIWithConfig()
             SendNotification("Kerr Hub", "EMERGENCY STOP: Features halted.", 2)
@@ -3479,7 +3626,6 @@ local function Main()
 
     -- SKELETON ESP (R6 + R15)
     local SKELETON_LINKS = {
-        -- R15 + shared
         {"Head", "UpperTorso"},
         {"UpperTorso", "LowerTorso"},
         {"UpperTorso", "LeftUpperArm"},
@@ -3494,7 +3640,6 @@ local function Main()
         {"LowerTorso", "RightUpperLeg"},
         {"RightUpperLeg", "RightLowerLeg"},
         {"RightLowerLeg", "RightFoot"},
-        -- R6 fallback links
         {"Head", "Torso"},
         {"Torso", "Left Arm"},
         {"Torso", "Right Arm"},
@@ -3728,7 +3873,7 @@ local function Main()
         local hum = getHumanoid(char)
         local now = tick()
 
-        -- Update FPS & Ping Pill
+        -- Update FPS, Ping & Time Pill (White, Non-Bold)
         fpsAccum = fpsAccum + (dt or 0)
         fpsFrames = fpsFrames + 1
         if fpsAccum >= 0.35 then
@@ -3743,31 +3888,24 @@ local function Main()
         if telemetryPill and telemetryPill.Parent then
             telemetryPill.Visible = Config.ShowTelemetryPill and true or false
             if Config.ShowTelemetryPill then
-                fpsPingLabel.Text = string.format("FPS: %d  |  PING: %dms", currentFps, pingMs)
-                fpsPingLabel.TextColor3 = currentFps >= 45 and C.good or (currentFps >= 25 and Colors.AccentYellow or C.bad)
-                timerPillLabel.Text = string.format("TIMER %s", rTimer)
+                pillTextLabel.Text = string.format("FPS: %d  |  PING: %dms  |  TIME %s", currentFps, pingMs, rTimer)
+                pillTextLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
             end
         end
 
         statusRoundRow.SetValue(rState)
         timerRoundRow.SetValue(rTimer)
 
-        if rState == "Current Round" and not roundStartedFlag then
+        local isRoundActive = (string.find(string.lower(rState), "round", 1, true) ~= nil and string.find(string.lower(rState), "intermission", 1, true) == nil)
+            or (getActiveMap() ~= nil and rTimer ~= "0:00")
+
+        if isRoundActive and not roundStartedFlag then
             roundStartedFlag = true
-            if Config.AutoDrop then
-                local map = getActiveMap()
-                if map and root then
-                    local p = map:FindFirstChild("Spawns") or map:FindFirstChildWhichIsA("BasePart")
-                    if p then
-                        local sp = p:IsA("Model") and p:FindFirstChildWhichIsA("BasePart") or p
-                        if sp and sp:IsA("BasePart") then
-                            root.CFrame = sp.CFrame * CFrame.new(0, 4, 0)
-                        end
-                    end
-                end
-            end
-        elseif rState ~= "Current Round" then
+            deadPlayersList = {}
+            announceRoundStartRoles()
+        elseif not isRoundActive then
             roundStartedFlag = false
+            roundRolesAnnouncedThisRound = false
         end
 
         updateAuraRing(root)
@@ -3966,75 +4104,63 @@ local function Main()
             end
         end
 
-        if (Config.KillAura or Config.AutoKill or Config.AutoSilentKnife) and root and (now - lastKnifeTick >= 0.22) then
-            local knife, knifeParent = getKnifeTool(char)
+        -- Improved Murderer Knife / Aura / Proximity / Silent Throw logic
+        if char and hum and root and hum.Health > 0 and not isFlinging and not isKillAllRunning then
+            local knife = getKnifeTool(char)
             if knife then
-                local bp = LocalPlayer:FindFirstChild("Backpack")
-                if Config.AutoEquipKnife and hum and bp and knifeParent == bp then
-                    hum:EquipTool(knife)
-                end
-
-                local throwRemote = getKnifeThrowRemote(knife)
-                local wantsThrow = Config.AutoSilentKnife or (Config.KillMode == "Throw")
-
-                if wantsThrow and throwRemote then
-                    local originPart = getKnifeOriginPart(knife, root)
-                    local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
-
-                    if Config.KillAll then
-                        local threwAny = false
-                        for _, p in ipairs(Players:GetPlayers()) do
-                            if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
-                                local tRoot = getRootPart(p.Character)
-                                if tRoot then
-                                    local d = (root.Position - tRoot.Position).Magnitude
-                                    if Config.AutoSilentKnife or d <= Config.AuraRange then
-                                        local targetPos = computeKnifeAimPos(tRoot)
-                                        if fireKnifeThrowRemote(throwRemote, originCF, targetPos) then
-                                            threwAny = true
-                                        end
-                                    end
-                                end
-                            end
-                        end
-                        if threwAny then
-                            lastKnifeTick = now
-                        end
-                    else
-                        local target = getClosestKnifeTarget()
-                        if target and target.Character then
-                            local tRoot = getRootPart(target.Character)
-                            if tRoot then
-                                local d = (root.Position - tRoot.Position).Magnitude
-                                if Config.AutoSilentKnife or d <= Config.AuraRange then
-                                    local targetPos = computeKnifeAimPos(tRoot)
-                                    if fireKnifeThrowRemote(throwRemote, originCF, targetPos) then
-                                        lastKnifeTick = now
-                                    end
-                                end
+                local wantsEquip = false
+                if Config.AutoEquipKnife and (Config.KillAura or Config.AutoSilentKnife) then
+                    wantsEquip = true
+                elseif Config.ProximityKnife then
+                    for _, p in ipairs(Players:GetPlayers()) do
+                        if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
+                            local tRoot = getRootPart(p.Character)
+                            if tRoot and (root.Position - tRoot.Position).Magnitude <= Config.KnifeProxDist then
+                                wantsEquip = true
+                                break
                             end
                         end
                     end
-                elseif (Config.KillAura or Config.AutoKill) and Config.KillMode ~= "Throw" then
-                    local events = knife:FindFirstChild("Events")
-                    if events and events:FindFirstChild("HandleTouched") then
+                end
+
+                if wantsEquip then
+                    knife = ensureKnifeEquipped(char, hum)
+                end
+
+                if (Config.KillAura or Config.AutoSilentKnife) and knife and (now - lastKnifeTick >= 0.16) then
+                    local throwRemote = getKnifeThrowRemote(knife)
+                    local wantsThrow = Config.AutoSilentKnife or (Config.KillMode == "Throw")
+
+                    if wantsThrow and throwRemote then
+                        local target = getClosestKnifeTarget(Config.AutoSilentKnife and nil or Config.AuraRange)
+                        if target and target.Character then
+                            local tRoot = getRootPart(target.Character)
+                            if tRoot then
+                                local originPart = getKnifeOriginPart(knife, root)
+                                local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
+                                local targetPos = computeKnifeAimPos(tRoot)
+                                if fireKnifeThrowRemote(throwRemote, originCF, targetPos) then
+                                    lastKnifeTick = now
+                                end
+                            end
+                        end
+                    elseif Config.KillAura and Config.KillMode ~= "Throw" then
+                        local struck = false
                         for _, p in ipairs(Players:GetPlayers()) do
-                            if p ~= LocalPlayer and isPlayerAlive(p) then
+                            if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
                                 local tRoot = getRootPart(p.Character)
-                                if tRoot then
-                                    local d = (root.Position - tRoot.Position).Magnitude
-                                    if Config.KillAll or d <= Config.AuraRange then
-                                        events.HandleTouched:FireServer(tRoot)
-                                        if events:FindFirstChild("KnifeStabbed") then
-                                            events.KnifeStabbed:FireServer()
-                                        end
-                                        lastKnifeTick = now
-                                        if not Config.KillAll then
-                                            break
-                                        end
+                                if tRoot and (root.Position - tRoot.Position).Magnitude <= Config.AuraRange then
+                                    if executeKnifeStrikeOnTarget(knife, root, tRoot) then
+                                        struck = true
+                                    end
+                                    if Config.KillMode == "Legit" then
+                                        break
                                     end
                                 end
                             end
+                        end
+                        if struck then
+                            lastKnifeTick = now
                         end
                     end
                 end
@@ -4085,7 +4211,7 @@ local function Main()
             local mRoot = getRootPart(murderer.Character)
             if mRoot then
                 local targetPos = mRoot.Position - (mRoot.CFrame.LookVector * Config.FollowDist)
-                root.CFrame = root.CFrame:Lerp(CFrame.new(targetPos, mRoot.Position), 0.15)
+                root.CFrame = root.CFrame:Lerp(CFrame.new(targetPos, mRoot.Position), 0.18)
             end
         end
 
