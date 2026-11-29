@@ -25,6 +25,7 @@ local TextChatService = game:GetService("TextChatService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local SoundService = game:GetService("SoundService")
 local CollectionService = game:GetService("CollectionService")
+local Stats = game:GetService("Stats")
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
@@ -44,10 +45,11 @@ local Config = {
     AutoShoot = false,
     SilentAim = false,
     AimPrediction = true,
+    AimPredictionLead = 0.11,
+    AimTargetPart = "Head",
     SingleShot = false,
     FOVRadius = 160,
     ShowFOV = false,
-    AutoEquipGun = true,
     GrabGunAuto = false,
     GunGrabDist = 300,
 
@@ -245,6 +247,39 @@ local function fireTouch(part1, part2)
         pcall(ft, part1, part2, false)
         pcall(ft, part1, part2, 1)
     end
+end
+
+local function getCurrentPingMs()
+    local pingVal = nil
+    pcall(function()
+        local perf = Stats and Stats:FindFirstChild("PerformanceStats")
+        if perf then
+            local pingItem = perf:FindFirstChild("Ping")
+            if pingItem and type(pingItem.GetValue) == "function" then
+                pingVal = pingItem:GetValue()
+            end
+        end
+    end)
+    if type(pingVal) ~= "number" or pingVal <= 0 or pingVal > 5000 then
+        pcall(function()
+            local netItem = Stats and Stats:FindFirstChild("Network") and Stats.Network:FindFirstChild("ServerStatsItem") and Stats.Network.ServerStatsItem:FindFirstChild("Data Ping")
+            if netItem and type(netItem.GetValue) == "function" then
+                pingVal = netItem:GetValue()
+            end
+        end)
+    end
+    if type(pingVal) ~= "number" or pingVal <= 0 or pingVal > 5000 then
+        pcall(function()
+            local rawPing = LocalPlayer and LocalPlayer:GetNetworkPing()
+            if type(rawPing) == "number" and rawPing > 0 then
+                pingVal = rawPing * 1000
+            end
+        end)
+    end
+    if type(pingVal) == "number" and pingVal >= 0 and pingVal <= 5000 then
+        return math.clamp(math.floor(pingVal + 0.5), 1, 999)
+    end
+    return nil
 end
 
 local function removeCS2BoxForId(userId)
@@ -463,17 +498,43 @@ local function computeAimPos(targetCharOrRoot)
     local tChar = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot.Parent or targetCharOrRoot
     if not tRoot then return nil end
 
-    local head = tChar and tChar:FindFirstChild("Head")
-    local aimPart = (head and head:IsA("BasePart")) and head or tRoot
+    local aimPart = tRoot
+    if Config.AimTargetPart == "Head" and tChar then
+        local head = tChar:FindFirstChild("Head")
+        if head and head:IsA("BasePart") then
+            aimPart = head
+        end
+    end
+
     local aimPos = aimPart.Position
 
     if Config.AimPrediction then
-        local vel = tRoot.AssemblyLinearVelocity or Vector3.zero
+        local leadSec = math.clamp(tonumber(Config.AimPredictionLead) or 0.11, 0, 0.35)
+        local vel = aimPart.AssemblyLinearVelocity or tRoot.AssemblyLinearVelocity or Vector3.zero
         local horizVel = Vector3.new(vel.X, 0, vel.Z)
-        if horizVel.Magnitude > 1.5 then
-            local clampedHoriz = horizVel.Unit * math.min(horizVel.Magnitude, 48)
-            local vertVel = math.clamp(vel.Y, -25, 25)
-            aimPos = aimPos + Vector3.new(clampedHoriz.X * 0.1, vertVel * 0.05, clampedHoriz.Z * 0.1)
+        local horizSpeed = horizVel.Magnitude
+
+        if horizSpeed > 1.2 then
+            local clampedSpeed = math.min(horizSpeed, 52)
+            local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
+            local distScale = 1
+            if myRoot then
+                local dist = (myRoot.Position - tRoot.Position).Magnitude
+                distScale = math.clamp(0.75 + (dist / 140), 0.72, 1.35)
+            end
+            local effectiveLead = leadSec * distScale
+            local clampedHoriz = horizVel.Unit * clampedSpeed
+            local vertVel = math.clamp(vel.Y, -28, 28)
+            aimPos = aimPos + Vector3.new(
+                clampedHoriz.X * effectiveLead,
+                vertVel * (effectiveLead * 0.45),
+                clampedHoriz.Z * effectiveLead
+            )
+        else
+            local vertVel = math.clamp(vel.Y, -22, 22)
+            if math.abs(vertVel) > 2 then
+                aimPos = aimPos + Vector3.new(0, vertVel * (leadSec * 0.35), 0)
+            end
         end
     end
 
@@ -602,17 +663,6 @@ local function getGunTool(char)
         end
     end
     return nil, nil
-end
-
-local function ensureGunEquipped(char, hum)
-    if not char or not hum or hum.Health <= 0 then return nil end
-    local gun, gunParent = getGunTool(char)
-    if not gun then return nil end
-    local bp = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
-    if gunParent == bp and gun.Parent == bp then
-        pcall(function() hum:EquipTool(gun) end)
-    end
-    return gun
 end
 
 local function getGunShootRemote(gun)
@@ -1039,7 +1089,6 @@ end
 
 function Actions.ShootMurderer()
     local char = LocalPlayer.Character
-    local hum = getHumanoid(char)
     local root = getRootPart(char)
     local gun = getGunTool(char)
 
@@ -1052,11 +1101,6 @@ function Actions.ShootMurderer()
     if not target or not target.Character or not isPlayerAlive(target) then
         SendNotification("Sheriff", "Murderer or valid target not found!", 2)
         return
-    end
-
-    if Config.AutoEquipGun and hum then
-        gun = ensureGunEquipped(char, hum) or gun
-        task.wait(0.05)
     end
 
     local aimPos = computeAimPos(target.Character)
@@ -2050,7 +2094,7 @@ local function Main()
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     }, parent)
 
-    -- SMALL COMPACT TELEMETRY PILL (BIG BOLD WHITE "Kerr hub" | FPS)
+    -- COMPACT TELEMETRY PILL ("Kerr hub" | FPS | PING)
     local pillGreen = Color3.fromRGB(74, 222, 128)
     local pillMuted = Color3.fromRGB(148, 163, 184)
     local pillWhiteText = Color3.fromRGB(255, 255, 255)
@@ -2058,7 +2102,7 @@ local function Main()
 
     local telemetryPill = make("Frame", {
         Name = "KerrHubTelemetryPill",
-        Size = UDim2.fromOffset(204, 34),
+        Size = UDim2.fromOffset(252, 34),
         Position = UDim2.new(0.5, 0, 0, 12),
         AnchorPoint = Vector2.new(0.5, 0),
         BackgroundColor3 = Color3.fromRGB(9, 11, 17),
@@ -2087,7 +2131,7 @@ local function Main()
     local pillAccentDot = make("Frame", {
         Name = "PillAccentDot",
         Size = UDim2.fromOffset(6, 6),
-        Position = UDim2.fromOffset(10, 14),
+        Position = UDim2.fromOffset(9, 14),
         BackgroundColor3 = pillWhiteText,
         BorderSizePixel = 0,
         ZIndex = 46
@@ -2096,12 +2140,12 @@ local function Main()
 
     local pillBrandShadow = make("TextLabel", {
         Name = "PillBrandShadow",
-        Size = UDim2.fromOffset(92, 22),
-        Position = UDim2.fromOffset(22, 8),
+        Size = UDim2.fromOffset(78, 22),
+        Position = UDim2.fromOffset(20, 8),
         BackgroundTransparency = 1,
         Text = "Kerr hub",
         Font = Enum.Font.GothamBlack,
-        TextSize = 15,
+        TextSize = 14,
         TextColor3 = pillTextShadow,
         TextTransparency = 0.25,
         TextXAlignment = Enum.TextXAlignment.Left,
@@ -2111,12 +2155,12 @@ local function Main()
 
     local pillBrandLabel = make("TextLabel", {
         Name = "PillBrandLabel",
-        Size = UDim2.fromOffset(92, 22),
-        Position = UDim2.fromOffset(21, 6),
+        Size = UDim2.fromOffset(78, 22),
+        Position = UDim2.fromOffset(19, 6),
         BackgroundTransparency = 1,
         Text = "Kerr hub",
         Font = Enum.Font.GothamBlack,
-        TextSize = 15,
+        TextSize = 14,
         TextColor3 = pillWhiteText,
         TextStrokeColor3 = pillTextShadow,
         TextStrokeTransparency = 0.35,
@@ -2125,10 +2169,10 @@ local function Main()
         ZIndex = 46
     }, telemetryPill)
 
-    local pillDivider = make("Frame", {
-        Name = "PillDivider",
+    local pillDivider1 = make("Frame", {
+        Name = "PillDivider1",
         Size = UDim2.fromOffset(1, 16),
-        Position = UDim2.fromOffset(116, 9),
+        Position = UDim2.fromOffset(101, 9),
         BackgroundColor3 = Color3.fromRGB(72, 24, 34),
         BorderSizePixel = 0,
         ZIndex = 46
@@ -2136,12 +2180,12 @@ local function Main()
 
     local pillFpsVal = make("TextLabel", {
         Name = "PillFpsVal",
-        Size = UDim2.fromOffset(32, 20),
-        Position = UDim2.fromOffset(123, 7),
+        Size = UDim2.fromOffset(26, 20),
+        Position = UDim2.fromOffset(105, 7),
         BackgroundTransparency = 1,
         Text = "60",
         Font = Enum.Font.GothamBold,
-        TextSize = 12,
+        TextSize = 11,
         TextColor3 = pillGreen,
         TextXAlignment = Enum.TextXAlignment.Right,
         ZIndex = 46
@@ -2149,12 +2193,47 @@ local function Main()
 
     local pillFpsUnit = make("TextLabel", {
         Name = "PillFpsUnit",
-        Size = UDim2.fromOffset(36, 20),
-        Position = UDim2.fromOffset(158, 7),
+        Size = UDim2.fromOffset(24, 20),
+        Position = UDim2.fromOffset(133, 7),
         BackgroundTransparency = 1,
         Text = "FPS",
         Font = Enum.Font.GothamBold,
-        TextSize = 10,
+        TextSize = 9,
+        TextColor3 = pillMuted,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 46
+    }, telemetryPill)
+
+    local pillDivider2 = make("Frame", {
+        Name = "PillDivider2",
+        Size = UDim2.fromOffset(1, 16),
+        Position = UDim2.fromOffset(161, 9),
+        BackgroundColor3 = Color3.fromRGB(72, 24, 34),
+        BorderSizePixel = 0,
+        ZIndex = 46
+    }, telemetryPill)
+
+    local pillPingVal = make("TextLabel", {
+        Name = "PillPingVal",
+        Size = UDim2.fromOffset(36, 20),
+        Position = UDim2.fromOffset(166, 7),
+        BackgroundTransparency = 1,
+        Text = "--",
+        Font = Enum.Font.GothamBold,
+        TextSize = 11,
+        TextColor3 = pillGreen,
+        TextXAlignment = Enum.TextXAlignment.Right,
+        ZIndex = 46
+    }, telemetryPill)
+
+    local pillPingUnit = make("TextLabel", {
+        Name = "PillPingUnit",
+        Size = UDim2.fromOffset(42, 20),
+        Position = UDim2.fromOffset(205, 7),
+        BackgroundTransparency = 1,
+        Text = "PING",
+        Font = Enum.Font.GothamBold,
+        TextSize = 9,
         TextColor3 = pillMuted,
         TextXAlignment = Enum.TextXAlignment.Left,
         ZIndex = 46
@@ -3209,7 +3288,7 @@ local function Main()
     murdererRow = infoRow(homeLeft, 3, "Murderer", "Undetected", C.bad)
     sheriffRow = infoRow(homeLeft, 4, "Sheriff", "Undetected", Color3.fromRGB(96, 165, 250))
 
-    ctrls.ShowTelemetryPill = toggleRow(homeLeft, 5, "Kerr Hub Pill", "Compact draggable pill on screen", nil, function(v)
+    ctrls.ShowTelemetryPill = toggleRow(homeLeft, 5, "Kerr Hub Pill", "Compact FPS & Ping pill on screen", nil, function(v)
         Config.ShowTelemetryPill = v
         telemetryPill.Visible = v
     end, Config.ShowTelemetryPill)
@@ -3237,13 +3316,14 @@ local function Main()
 
     ctrls.AutoShoot = toggleRow(combatLeft, 1, "Auto Shoot Murderer", "Auto-fires revolver with silent aim", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
     ctrls.SilentAim = toggleRow(combatLeft, 2, "Sheriff Silent Aim", "Snaps gun shots to target aim point", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
-    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Leads moving targets smoothly", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
-    ctrls.SingleShot = toggleRow(combatLeft, 4, "Single Shot Lock", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
-    ctrls.AutoEquipGun = toggleRow(combatLeft, 5, "Auto Equip Gun", "Pulls out revolver when needed", nil, function(v) Config.AutoEquipGun = v end, Config.AutoEquipGun)
-    ctrls.GrabGunAuto = toggleRow(combatLeft, 6, "Full Gun Grabber", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
-    ctrls.ShowFOV = toggleRow(combatLeft, 7, "Show FOV Circle", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
-    ctrls.FOVRadius = sliderRow(combatLeft, 8, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
-    ctrls.GunGrabDist = sliderRow(combatLeft, 9, "Gun Grab Distance", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
+    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Distance-scaled lead & velocity prediction", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
+    ctrls.AimPredictionLead = sliderRow(combatLeft, 4, "Prediction Lead Time", 0, 0.25, Config.AimPredictionLead, "s", function(v) Config.AimPredictionLead = v end, true)
+    ctrls.AimTargetPart = dropdownRow(combatLeft, 5, "Prediction Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
+    ctrls.SingleShot = toggleRow(combatLeft, 6, "Single Shot Lock", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
+    ctrls.GrabGunAuto = toggleRow(combatLeft, 7, "Full Gun Grabber", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
+    ctrls.ShowFOV = toggleRow(combatLeft, 8, "Show FOV Circle", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
+    ctrls.FOVRadius = sliderRow(combatLeft, 9, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
+    ctrls.GunGrabDist = sliderRow(combatLeft, 10, "Gun Grab Distance", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
 
     ctrls.KillAll1s = toggleRow(combatRight, 1, "Kill All (1s)", "Triggers fast 1s kill pass across targets", nil, function(v)
         Config.KillAll1s = v
@@ -3491,6 +3571,9 @@ local function Main()
         end
         if pillFpsVal and pillFpsVal.Parent then
             pillFpsVal.TextColor3 = pillGreen
+        end
+        if pillPingVal and pillPingVal.Parent then
+            pillPingVal.TextColor3 = pillGreen
         end
         if toggleBtn and toggleBtn.Parent then
             toggleBtn.TextColor3 = C.ACCENT
@@ -4382,6 +4465,8 @@ local function Main()
     local fpsAccum = 0
     local fpsFrames = 0
     local currentFps = 60
+    local lastPingSampleTick = 0
+    local currentPingMs = nil
 
     table.insert(activeConnections, RunService.Stepped:Connect(function()
         if Config.AntiFling and not isFlinging then
@@ -4403,13 +4488,18 @@ local function Main()
         local hum = getHumanoid(char)
         local now = tick()
 
-        -- Update Small FPS Pill ("Kerr hub" | FPS)
+        -- Update FPS & Ping in Telemetry Pill
         fpsAccum = fpsAccum + (dt or 0)
         fpsFrames = fpsFrames + 1
         if fpsAccum >= 0.35 then
             currentFps = math.clamp(math.floor((fpsFrames / fpsAccum) + 0.5), 1, 999)
             fpsAccum = 0
             fpsFrames = 0
+        end
+
+        if now - lastPingSampleTick >= 0.75 then
+            lastPingSampleTick = now
+            currentPingMs = getCurrentPingMs()
         end
 
         local rState, rTimer = getRoundInfo()
@@ -4419,6 +4509,20 @@ local function Main()
             if Config.ShowTelemetryPill then
                 pillFpsVal.Text = tostring(currentFps)
                 pillFpsVal.TextColor3 = currentFps >= 50 and pillGreen or Color3.fromRGB(251, 191, 36)
+
+                if currentPingMs then
+                    pillPingVal.Text = tostring(currentPingMs) .. "ms"
+                    if currentPingMs <= 90 then
+                        pillPingVal.TextColor3 = pillGreen
+                    elseif currentPingMs <= 180 then
+                        pillPingVal.TextColor3 = Color3.fromRGB(251, 191, 36)
+                    else
+                        pillPingVal.TextColor3 = Color3.fromRGB(248, 113, 113)
+                    end
+                else
+                    pillPingVal.Text = "--"
+                    pillPingVal.TextColor3 = pillMuted
+                end
             end
         end
 
@@ -4616,16 +4720,12 @@ local function Main()
             end
         end
 
-        -- Sheriff Auto Equip & Auto Shoot with Silent Aim
+        -- Sheriff Auto Shoot with Silent Aim (without Auto Equip Gun)
         if char and hum and root and hum.Health > 0 and not isFlinging then
             local gun = getGunTool(char)
-            if gun then
+            if gun and Config.AutoShoot and (now - lastShootTick >= 0.22) then
                 local shootTarget = getClosestGunTarget(true)
-                if Config.AutoEquipGun and (Config.AutoShoot or (Config.SilentAim and shootTarget ~= nil)) then
-                    gun = ensureGunEquipped(char, hum) or gun
-                end
-
-                if Config.AutoShoot and shootTarget and shootTarget.Character and isPlayerAlive(shootTarget) and (now - lastShootTick >= 0.22) then
+                if shootTarget and shootTarget.Character and isPlayerAlive(shootTarget) then
                     local aimPos = computeAimPos(shootTarget.Character)
                     if aimPos and fireGunAtPosition(gun, root, aimPos) then
                         lastShootTick = now
