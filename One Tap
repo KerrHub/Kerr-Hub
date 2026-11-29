@@ -1,6 +1,6 @@
 --[[kerrhub:analytics]]
 --[[
-	KERR HUB V 1.2 (Custom UI + Full Features + 10 Kill Effects + 20 Sky Changer)
+	KERR HUB V 1.2 (Custom UI + Full Features)
 	By biyxznd
 	Discord: https://discord.gg/QxRKp9wNeE
 ]]
@@ -11,6 +11,7 @@ local function Main()
 	local RunService = game:GetService("RunService")
 	local TweenService = game:GetService("TweenService")
 	local MarketplaceService = game:GetService("MarketplaceService")
+	local Stats = game:GetService("Stats")
 	local TeleportService = game:GetService("TeleportService")
 	local HttpService = game:GetService("HttpService")
 	local SoundService = game:GetService("SoundService")
@@ -41,410 +42,8 @@ local function Main()
 	local HDGraphics = false
 	local RainbowFOV = false
 	local PhoneEcoMode = false
-	local KillEffectsEnabled = true
-	local KillEffectStyle = 1
-	local KillEffectScale = 100
-	local SkyChangerEnabled = false
-	local SkyStyleIndex = 1
 	local BulletSpeed = 2500
 	local Prediction = true
-
-	local KILL_EFFECT_NAMES = {
-		[1] = "1. Shockwave Ring",
-		[2] = "2. Void Implosion",
-		[3] = "3. Crimson Burst",
-		[4] = "4. Neon Lightning",
-		[5] = "5. Astral Starfall",
-		[6] = "6. Frost Shatter",
-		[7] = "7. Solar Nova",
-		[8] = "8. Shadow Vortex",
-		[9] = "9. Pixel Dissolve",
-		[10] = "10. Pulse Pillar"
-	}
-
-	-- 20 Sky Changer Definitions (including Anime Sky & White More Beautiful)
-	local SKY_PRESETS = {
-		{
-			Name = "1. Anime Sky",
-			ClockTime = 10.5,
-			Brightness = 2.6,
-			Exposure = 0.16,
-			Ambient = Color3.fromRGB(92, 118, 156),
-			OutdoorAmbient = Color3.fromRGB(148, 185, 232),
-			ColorShiftTop = Color3.fromRGB(255, 252, 245),
-			Tint = Color3.fromRGB(246, 250, 255),
-			Saturation = 0.24,
-			Contrast = 0.16,
-			AtmoColor = Color3.fromRGB(145, 198, 255),
-			AtmoDecay = Color3.fromRGB(218, 236, 255),
-			AtmoDensity = 0.18,
-			AtmoHaze = 0.35,
-			StarCount = 250,
-			SunSize = 14,
-			MoonSize = 9
-		},
-		{
-			Name = "2. White More Beautiful",
-			ClockTime = 12.2,
-			Brightness = 3.1,
-			Exposure = 0.22,
-			Ambient = Color3.fromRGB(224, 228, 236),
-			OutdoorAmbient = Color3.fromRGB(244, 247, 252),
-			ColorShiftTop = Color3.fromRGB(255, 255, 255),
-			Tint = Color3.fromRGB(255, 255, 255),
-			Saturation = -0.08,
-			Contrast = 0.12,
-			AtmoColor = Color3.fromRGB(246, 249, 255),
-			AtmoDecay = Color3.fromRGB(255, 255, 255),
-			AtmoDensity = 0.24,
-			AtmoHaze = 0.55,
-			StarCount = 0,
-			SunSize = 16,
-			MoonSize = 8
-		},
-		{
-			Name = "3. Snowy White Zenith",
-			ClockTime = 13.0,
-			Brightness = 2.85,
-			Exposure = 0.18,
-			Ambient = Color3.fromRGB(196, 212, 228),
-			OutdoorAmbient = Color3.fromRGB(228, 238, 248),
-			ColorShiftTop = Color3.fromRGB(242, 249, 255),
-			Tint = Color3.fromRGB(242, 248, 255),
-			Saturation = -0.04,
-			Contrast = 0.14,
-			AtmoColor = Color3.fromRGB(225, 238, 252),
-			AtmoDecay = Color3.fromRGB(248, 252, 255),
-			AtmoDensity = 0.22,
-			AtmoHaze = 0.45,
-			StarCount = 120,
-			SunSize = 12,
-			MoonSize = 8
-		},
-		{
-			Name = "4. Sakura Dawn",
-			ClockTime = 6.6,
-			Brightness = 2.1,
-			Exposure = 0.14,
-			Ambient = Color3.fromRGB(132, 98, 124),
-			OutdoorAmbient = Color3.fromRGB(248, 198, 218),
-			ColorShiftTop = Color3.fromRGB(255, 214, 228),
-			Tint = Color3.fromRGB(255, 234, 242),
-			Saturation = 0.2,
-			Contrast = 0.12,
-			AtmoColor = Color3.fromRGB(252, 188, 212),
-			AtmoDecay = Color3.fromRGB(255, 232, 214),
-			AtmoDensity = 0.2,
-			AtmoHaze = 0.4,
-			StarCount = 450,
-			SunSize = 15,
-			MoonSize = 10
-		},
-		{
-			Name = "5. Midnight Starry",
-			ClockTime = 0.5,
-			Brightness = 1.45,
-			Exposure = 0.14,
-			Ambient = Color3.fromRGB(28, 36, 68),
-			OutdoorAmbient = Color3.fromRGB(46, 62, 112),
-			ColorShiftTop = Color3.fromRGB(95, 125, 220),
-			Tint = Color3.fromRGB(212, 224, 255),
-			Saturation = 0.14,
-			Contrast = 0.18,
-			AtmoColor = Color3.fromRGB(24, 34, 66),
-			AtmoDecay = Color3.fromRGB(55, 78, 138),
-			AtmoDensity = 0.15,
-			AtmoHaze = 0.25,
-			StarCount = 3000,
-			SunSize = 11,
-			MoonSize = 16
-		},
-		{
-			Name = "6. Golden Sunset",
-			ClockTime = 17.8,
-			Brightness = 2.2,
-			Exposure = 0.15,
-			Ambient = Color3.fromRGB(122, 74, 52),
-			OutdoorAmbient = Color3.fromRGB(245, 165, 98),
-			ColorShiftTop = Color3.fromRGB(255, 175, 85),
-			Tint = Color3.fromRGB(255, 228, 194),
-			Saturation = 0.22,
-			Contrast = 0.16,
-			AtmoColor = Color3.fromRGB(245, 142, 68),
-			AtmoDecay = Color3.fromRGB(255, 205, 132),
-			AtmoDensity = 0.22,
-			AtmoHaze = 0.48,
-			StarCount = 600,
-			SunSize = 18,
-			MoonSize = 10
-		},
-		{
-			Name = "7. Cyber Neon",
-			ClockTime = 22.0,
-			Brightness = 1.85,
-			Exposure = 0.18,
-			Ambient = Color3.fromRGB(66, 26, 96),
-			OutdoorAmbient = Color3.fromRGB(145, 58, 225),
-			ColorShiftTop = Color3.fromRGB(235, 75, 255),
-			Tint = Color3.fromRGB(242, 215, 255),
-			Saturation = 0.32,
-			Contrast = 0.2,
-			AtmoColor = Color3.fromRGB(82, 28, 128),
-			AtmoDecay = Color3.fromRGB(215, 72, 235),
-			AtmoDensity = 0.18,
-			AtmoHaze = 0.35,
-			StarCount = 1600,
-			SunSize = 12,
-			MoonSize = 14
-		},
-		{
-			Name = "8. Crimson Eclipse",
-			ClockTime = 19.2,
-			Brightness = 1.65,
-			Exposure = 0.12,
-			Ambient = Color3.fromRGB(78, 20, 28),
-			OutdoorAmbient = Color3.fromRGB(185, 42, 56),
-			ColorShiftTop = Color3.fromRGB(235, 55, 72),
-			Tint = Color3.fromRGB(255, 215, 220),
-			Saturation = 0.25,
-			Contrast = 0.22,
-			AtmoColor = Color3.fromRGB(125, 22, 34),
-			AtmoDecay = Color3.fromRGB(210, 58, 72),
-			AtmoDensity = 0.2,
-			AtmoHaze = 0.38,
-			StarCount = 1400,
-			SunSize = 16,
-			MoonSize = 18
-		},
-		{
-			Name = "9. Emerald Aurora",
-			ClockTime = 23.0,
-			Brightness = 1.65,
-			Exposure = 0.15,
-			Ambient = Color3.fromRGB(22, 68, 56),
-			OutdoorAmbient = Color3.fromRGB(56, 215, 165),
-			ColorShiftTop = Color3.fromRGB(80, 255, 195),
-			Tint = Color3.fromRGB(220, 255, 244),
-			Saturation = 0.26,
-			Contrast = 0.18,
-			AtmoColor = Color3.fromRGB(24, 92, 76),
-			AtmoDecay = Color3.fromRGB(85, 235, 185),
-			AtmoDensity = 0.17,
-			AtmoHaze = 0.34,
-			StarCount = 2400,
-			SunSize = 11,
-			MoonSize = 13
-		},
-		{
-			Name = "10. Pastel Dream",
-			ClockTime = 9.0,
-			Brightness = 2.4,
-			Exposure = 0.16,
-			Ambient = Color3.fromRGB(156, 144, 196),
-			OutdoorAmbient = Color3.fromRGB(205, 196, 245),
-			ColorShiftTop = Color3.fromRGB(218, 204, 255),
-			Tint = Color3.fromRGB(248, 242, 255),
-			Saturation = 0.12,
-			Contrast = 0.08,
-			AtmoColor = Color3.fromRGB(186, 174, 238),
-			AtmoDecay = Color3.fromRGB(245, 214, 238),
-			AtmoDensity = 0.21,
-			AtmoHaze = 0.44,
-			StarCount = 500,
-			SunSize = 13,
-			MoonSize = 10
-		},
-		{
-			Name = "11. Stormy Tempest",
-			ClockTime = 14.5,
-			Brightness = 1.35,
-			Exposure = 0.05,
-			Ambient = Color3.fromRGB(56, 64, 78),
-			OutdoorAmbient = Color3.fromRGB(86, 98, 118),
-			ColorShiftTop = Color3.fromRGB(118, 132, 156),
-			Tint = Color3.fromRGB(214, 222, 236),
-			Saturation = -0.15,
-			Contrast = 0.2,
-			AtmoColor = Color3.fromRGB(68, 78, 96),
-			AtmoDecay = Color3.fromRGB(108, 120, 142),
-			AtmoDensity = 0.34,
-			AtmoHaze = 0.65,
-			StarCount = 0,
-			SunSize = 10,
-			MoonSize = 10
-		},
-		{
-			Name = "12. Tropical Lagoon",
-			ClockTime = 11.4,
-			Brightness = 2.75,
-			Exposure = 0.18,
-			Ambient = Color3.fromRGB(72, 168, 184),
-			OutdoorAmbient = Color3.fromRGB(124, 232, 242),
-			ColorShiftTop = Color3.fromRGB(145, 248, 255),
-			Tint = Color3.fromRGB(238, 255, 255),
-			Saturation = 0.24,
-			Contrast = 0.14,
-			AtmoColor = Color3.fromRGB(92, 214, 232),
-			AtmoDecay = Color3.fromRGB(218, 252, 255),
-			AtmoDensity = 0.19,
-			AtmoHaze = 0.35,
-			StarCount = 150,
-			SunSize = 15,
-			MoonSize = 9
-		},
-		{
-			Name = "13. Vaporwave Horizon",
-			ClockTime = 18.6,
-			Brightness = 2.0,
-			Exposure = 0.16,
-			Ambient = Color3.fromRGB(112, 58, 142),
-			OutdoorAmbient = Color3.fromRGB(235, 118, 198),
-			ColorShiftTop = Color3.fromRGB(115, 225, 255),
-			Tint = Color3.fromRGB(252, 225, 250),
-			Saturation = 0.28,
-			Contrast = 0.16,
-			AtmoColor = Color3.fromRGB(168, 84, 205),
-			AtmoDecay = Color3.fromRGB(255, 148, 192),
-			AtmoDensity = 0.2,
-			AtmoHaze = 0.42,
-			StarCount = 900,
-			SunSize = 17,
-			MoonSize = 12
-		},
-		{
-			Name = "14. Amber Sandstorm",
-			ClockTime = 15.0,
-			Brightness = 2.15,
-			Exposure = 0.1,
-			Ambient = Color3.fromRGB(146, 106, 62),
-			OutdoorAmbient = Color3.fromRGB(218, 168, 106),
-			ColorShiftTop = Color3.fromRGB(242, 192, 124),
-			Tint = Color3.fromRGB(252, 234, 202),
-			Saturation = 0.14,
-			Contrast = 0.12,
-			AtmoColor = Color3.fromRGB(214, 158, 92),
-			AtmoDecay = Color3.fromRGB(244, 208, 152),
-			AtmoDensity = 0.36,
-			AtmoHaze = 0.72,
-			StarCount = 0,
-			SunSize = 13,
-			MoonSize = 9
-		},
-		{
-			Name = "15. Lunar Eclipse",
-			ClockTime = 21.3,
-			Brightness = 1.55,
-			Exposure = 0.12,
-			Ambient = Color3.fromRGB(72, 42, 54),
-			OutdoorAmbient = Color3.fromRGB(168, 86, 72),
-			ColorShiftTop = Color3.fromRGB(215, 112, 82),
-			Tint = Color3.fromRGB(248, 224, 218),
-			Saturation = 0.16,
-			Contrast = 0.18,
-			AtmoColor = Color3.fromRGB(96, 54, 68),
-			AtmoDecay = Color3.fromRGB(196, 102, 84),
-			AtmoDensity = 0.18,
-			AtmoHaze = 0.34,
-			StarCount = 2100,
-			SunSize = 11,
-			MoonSize = 19
-		},
-		{
-			Name = "16. Cherry Blossom Night",
-			ClockTime = 20.4,
-			Brightness = 1.7,
-			Exposure = 0.14,
-			Ambient = Color3.fromRGB(76, 42, 74),
-			OutdoorAmbient = Color3.fromRGB(196, 118, 168),
-			ColorShiftTop = Color3.fromRGB(245, 162, 208),
-			Tint = Color3.fromRGB(252, 228, 244),
-			Saturation = 0.2,
-			Contrast = 0.15,
-			AtmoColor = Color3.fromRGB(88, 46, 86),
-			AtmoDecay = Color3.fromRGB(238, 156, 202),
-			AtmoDensity = 0.18,
-			AtmoHaze = 0.36,
-			StarCount = 1800,
-			SunSize = 12,
-			MoonSize = 15
-		},
-		{
-			Name = "17. Glacial Frost",
-			ClockTime = 12.6,
-			Brightness = 2.65,
-			Exposure = 0.16,
-			Ambient = Color3.fromRGB(148, 214, 242),
-			OutdoorAmbient = Color3.fromRGB(212, 242, 255),
-			ColorShiftTop = Color3.fromRGB(224, 248, 255),
-			Tint = Color3.fromRGB(238, 250, 255),
-			Saturation = 0.06,
-			Contrast = 0.15,
-			AtmoColor = Color3.fromRGB(178, 232, 252),
-			AtmoDecay = Color3.fromRGB(240, 252, 255),
-			AtmoDensity = 0.2,
-			AtmoHaze = 0.42,
-			StarCount = 220,
-			SunSize = 12,
-			MoonSize = 9
-		},
-		{
-			Name = "18. Sunset Boulevard",
-			ClockTime = 18.1,
-			Brightness = 2.15,
-			Exposure = 0.15,
-			Ambient = Color3.fromRGB(128, 72, 108),
-			OutdoorAmbient = Color3.fromRGB(248, 148, 132),
-			ColorShiftTop = Color3.fromRGB(255, 168, 128),
-			Tint = Color3.fromRGB(255, 228, 222),
-			Saturation = 0.22,
-			Contrast = 0.16,
-			AtmoColor = Color3.fromRGB(214, 108, 138),
-			AtmoDecay = Color3.fromRGB(255, 192, 138),
-			AtmoDensity = 0.21,
-			AtmoHaze = 0.45,
-			StarCount = 700,
-			SunSize = 17,
-			MoonSize = 11
-		},
-		{
-			Name = "19. Deep Space Void",
-			ClockTime = 0.0,
-			Brightness = 1.35,
-			Exposure = 0.12,
-			Ambient = Color3.fromRGB(24, 22, 46),
-			OutdoorAmbient = Color3.fromRGB(62, 54, 118),
-			ColorShiftTop = Color3.fromRGB(132, 92, 225),
-			Tint = Color3.fromRGB(224, 218, 255),
-			Saturation = 0.18,
-			Contrast = 0.22,
-			AtmoColor = Color3.fromRGB(18, 16, 38),
-			AtmoDecay = Color3.fromRGB(88, 64, 165),
-			AtmoDensity = 0.12,
-			AtmoHaze = 0.18,
-			StarCount = 3000,
-			SunSize = 10,
-			MoonSize = 14
-		},
-		{
-			Name = "20. Mint Breeze",
-			ClockTime = 10.0,
-			Brightness = 2.55,
-			Exposure = 0.16,
-			Ambient = Color3.fromRGB(154, 214, 196),
-			OutdoorAmbient = Color3.fromRGB(214, 248, 238),
-			ColorShiftTop = Color3.fromRGB(228, 255, 246),
-			Tint = Color3.fromRGB(244, 255, 251),
-			Saturation = 0.1,
-			Contrast = 0.12,
-			AtmoColor = Color3.fromRGB(178, 238, 220),
-			AtmoDecay = Color3.fromRGB(244, 255, 250),
-			AtmoDensity = 0.19,
-			AtmoHaze = 0.38,
-			StarCount = 200,
-			SunSize = 13,
-			MoonSize = 9
-		}
-	}
 
 	local ToggleKeybind = Enum.KeyCode.RightShift
 	local listeningForMainKeybind = false
@@ -1046,7 +645,7 @@ local function Main()
 	end
 
 	local pages, tabs = {}, {}
-	local tabIcons = {Combat = "C", Movement = "M", Visuals = "V", Effects = "E", Sky = "K", Settings = "S"}
+	local tabIcons = {Combat = "C", Movement = "M", Visuals = "V", Settings = "S"}
 	local activePage = "Combat"
 	local searchableRows = {}
 
@@ -1116,7 +715,7 @@ local function Main()
 
 	local function newTab(name, order)
 		local b = make("TextButton", {
-			Size = UDim2.new(1, -8, 0, 44),
+			Size = UDim2.new(1, -8, 0, 52),
 			BackgroundColor3 = C.side,
 			Text = (tabIcons[name] or "•") .. "\n" .. name,
 			Font = Enum.Font.GothamBold,
@@ -1130,8 +729,8 @@ local function Main()
 		corner(b, 9)
 
 		local bar = make("Frame", {
-			Size = UDim2.fromOffset(3, 18),
-			Position = UDim2.new(0, 2, 0.5, -9),
+			Size = UDim2.fromOffset(3, 20),
+			Position = UDim2.new(0, 2, 0.5, -10),
 			BackgroundColor3 = C.ACCENT,
 			BorderSizePixel = 0,
 			Visible = false
@@ -1266,6 +865,7 @@ local function Main()
 		corner(keyBtn, 6)
 		outline(keyBtn)
 
+		-- Segmented Capsule Switch ("ON" / "OFF") with sliding thumb
 		local switchTrack = make("TextButton", {
 			Size = UDim2.fromOffset(62, 24),
 			Position = UDim2.new(1, -68, 0.5, -12),
@@ -1292,7 +892,7 @@ local function Main()
 			ZIndex = 2
 		}, switchTrack)
 
-		make("UIPadding", {
+		local statePad = make("UIPadding", {
 			PaddingLeft = UDim.new(0, 7),
 			PaddingRight = UDim.new(0, 7)
 		}, stateText)
@@ -1598,489 +1198,6 @@ local function Main()
 		return input
 	end
 
-	-- 20 Sky Changer System
-	local managedSkyObj = nil
-	local savedSkyProps = nil
-	local savedSkyLightingProps = nil
-	local createdSkyAtmo = nil
-
-	local function ensureSkyObject()
-		if managedSkyObj and managedSkyObj.Parent == Lighting then
-			return managedSkyObj
-		end
-		local existing = Lighting:FindFirstChildOfClass("Sky")
-		if existing then
-			if not savedSkyProps then
-				savedSkyProps = {
-					SkyboxBk = existing.SkyboxBk,
-					SkyboxDn = existing.SkyboxDn,
-					SkyboxFt = existing.SkyboxFt,
-					SkyboxLf = existing.SkyboxLf,
-					SkyboxRt = existing.SkyboxRt,
-					SkyboxUp = existing.SkyboxUp,
-					StarCount = existing.StarCount,
-					SunAngularSize = existing.SunAngularSize,
-					MoonAngularSize = existing.MoonAngularSize
-				}
-			end
-			managedSkyObj = existing
-			return managedSkyObj
-		end
-
-		local sky = Instance.new("Sky")
-		sky.Name = "KerrHub_CustomSky"
-		sky.Parent = Lighting
-		managedSkyObj = sky
-		return sky
-	end
-
-	local function applySkyPreset(styleIdx)
-		if not SkyChangerEnabled then return end
-		local idx = math.clamp(math.floor((tonumber(styleIdx) or SkyStyleIndex) + 0.5), 1, #SKY_PRESETS)
-		SkyStyleIndex = idx
-		local preset = SKY_PRESETS[idx]
-		if not preset then return end
-
-		if not savedSkyLightingProps then
-			savedSkyLightingProps = {
-				ClockTime = Lighting.ClockTime,
-				Brightness = Lighting.Brightness,
-				ExposureCompensation = Lighting.ExposureCompensation,
-				Ambient = Lighting.Ambient,
-				OutdoorAmbient = Lighting.OutdoorAmbient,
-				ColorShift_Top = Lighting.ColorShift_Top
-			}
-		end
-
-		local sky = ensureSkyObject()
-		pcall(function()
-			sky.StarCount = preset.StarCount or 0
-			sky.SunAngularSize = preset.SunSize or 12
-			sky.MoonAngularSize = preset.MoonSize or 10
-
-			Lighting.ClockTime = preset.ClockTime
-			Lighting.Brightness = HDGraphics and math.max(preset.Brightness, 2.2) or preset.Brightness
-			Lighting.ExposureCompensation = HDGraphics and math.max(preset.Exposure, 0.16) or preset.Exposure
-			Lighting.Ambient = preset.Ambient
-			Lighting.OutdoorAmbient = preset.OutdoorAmbient
-			Lighting.ColorShift_Top = preset.ColorShiftTop
-
-			local cc = Lighting:FindFirstChild("KerrHub_AestheticColor")
-			if cc and cc:IsA("ColorCorrectionEffect") then
-				cc.TintColor = preset.Tint
-				cc.Saturation = preset.Saturation
-				cc.Contrast = preset.Contrast
-			end
-
-			local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
-			if not atmo then
-				atmo = Instance.new("Atmosphere")
-				atmo.Name = "KerrHub_SkyAtmosphere"
-				atmo.Parent = Lighting
-				createdSkyAtmo = atmo
-			end
-			atmo.Color = preset.AtmoColor
-			atmo.Decay = preset.AtmoDecay
-			atmo.Density = preset.AtmoDensity
-			atmo.Haze = preset.AtmoHaze
-		end)
-	end
-
-	local function restoreOriginalSky()
-		pcall(function()
-			if createdSkyAtmo and createdSkyAtmo.Parent then
-				createdSkyAtmo:Destroy()
-				createdSkyAtmo = nil
-			end
-			if managedSkyObj and managedSkyObj.Parent then
-				if savedSkyProps then
-					managedSkyObj.SkyboxBk = savedSkyProps.SkyboxBk
-					managedSkyObj.SkyboxDn = savedSkyProps.SkyboxDn
-					managedSkyObj.SkyboxFt = savedSkyProps.SkyboxFt
-					managedSkyObj.SkyboxLf = savedSkyProps.SkyboxLf
-					managedSkyObj.SkyboxRt = savedSkyProps.SkyboxRt
-					managedSkyObj.SkyboxUp = savedSkyProps.SkyboxUp
-					managedSkyObj.StarCount = savedSkyProps.StarCount
-					managedSkyObj.SunAngularSize = savedSkyProps.SunAngularSize
-					managedSkyObj.MoonAngularSize = savedSkyProps.MoonAngularSize
-				elseif managedSkyObj.Name == "KerrHub_CustomSky" then
-					managedSkyObj:Destroy()
-				end
-			end
-			managedSkyObj = nil
-			savedSkyProps = nil
-
-			if savedSkyLightingProps then
-				Lighting.ClockTime = savedSkyLightingProps.ClockTime
-				Lighting.Brightness = savedSkyLightingProps.Brightness
-				Lighting.ExposureCompensation = savedSkyLightingProps.ExposureCompensation
-				Lighting.Ambient = savedSkyLightingProps.Ambient
-				Lighting.OutdoorAmbient = savedSkyLightingProps.OutdoorAmbient
-				Lighting.ColorShift_Top = savedSkyLightingProps.ColorShift_Top
-				savedSkyLightingProps = nil
-			end
-		end)
-	end
-
-	-- 10 Kill Effects Engine (Self-Contained & Auto-Cleaned)
-	local scriptUnloaded = false
-	local activeKillEffectFolder = Instance.new("Folder")
-	activeKillEffectFolder.Name = "KerrHub_KillEffects"
-	activeKillEffectFolder.Parent = workspace
-
-	local function clearActiveKillEffects()
-		if activeKillEffectFolder then
-			for _, child in ipairs(activeKillEffectFolder:GetChildren()) do
-				pcall(function() child:Destroy() end)
-			end
-		end
-	end
-
-	local function spawnEffectPart(props)
-		if scriptUnloaded or not activeKillEffectFolder or not activeKillEffectFolder.Parent then
-			return nil
-		end
-		local part = Instance.new("Part")
-		part.Anchored = true
-		part.CanCollide = false
-		part.CanTouch = false
-		part.CanQuery = false
-		part.CastShadow = false
-		part.Material = props.Material or Enum.Material.Neon
-		part.Color = props.Color or C.ACCENT
-		part.Shape = props.Shape or Enum.PartType.Block
-		part.Size = props.Size or Vector3.new(1, 1, 1)
-		part.CFrame = props.CFrame or CFrame.identity
-		part.Transparency = props.Transparency or 0
-		part.Parent = activeKillEffectFolder
-		return part
-	end
-
-	local function scheduleCleanup(instances, delaySec)
-		task.delay(delaySec, function()
-			for _, inst in ipairs(instances) do
-				if inst and inst.Parent then
-					pcall(function() inst:Destroy() end)
-				end
-			end
-		end)
-	end
-
-	local function triggerKillEffect(worldPos, styleIndex)
-		if scriptUnloaded or not KillEffectsEnabled or typeof(worldPos) ~= "Vector3" then
-			return
-		end
-
-		local idx = math.clamp(math.floor((tonumber(styleIndex) or KillEffectStyle) + 0.5), 1, 10)
-		local s = math.clamp((tonumber(KillEffectScale) or 100) / 100, 0.4, 2.5)
-		local origin = worldPos
-		local spawned = {}
-
-		local flash = spawnEffectPart({
-			Shape = Enum.PartType.Ball,
-			Material = Enum.Material.Neon,
-			Color = C.ACCENT,
-			Size = Vector3.new(1.4, 1.4, 1.4) * s,
-			CFrame = CFrame.new(origin),
-			Transparency = 0.2
-		})
-		if flash then
-			table.insert(spawned, flash)
-			local light = Instance.new("PointLight")
-			light.Color = C.ACCENT
-			light.Brightness = 3 * s
-			light.Range = 14 * s
-			light.Parent = flash
-			TweenService:Create(flash, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				Size = Vector3.new(4.5, 4.5, 4.5) * s,
-				Transparency = 1
-			}):Play()
-		end
-
-		if idx == 1 then
-			local ring = spawnEffectPart({
-				Shape = Enum.PartType.Cylinder,
-				Material = Enum.Material.Neon,
-				Color = C.ACCENT,
-				Size = Vector3.new(0.35, 1.2, 1.2) * s,
-				CFrame = CFrame.new(origin) * CFrame.Angles(0, 0, math.rad(90)),
-				Transparency = 0.1
-			})
-			if ring then
-				table.insert(spawned, ring)
-				TweenService:Create(ring, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-					Size = Vector3.new(0.15, 15 * s, 15 * s),
-					Transparency = 1
-				}):Play()
-			end
-		elseif idx == 2 then
-			for i = 1, 6 do
-				local angle = (math.pi * 2 / 6) * i
-				local offset = Vector3.new(math.cos(angle), math.sin(angle * 0.5), math.sin(angle)) * (7 * s)
-				local orb = spawnEffectPart({
-					Shape = Enum.PartType.Ball,
-					Material = Enum.Material.SmoothPlastic,
-					Color = Color3.fromRGB(22, 12, 34),
-					Size = Vector3.new(1.4, 1.4, 1.4) * s,
-					CFrame = CFrame.new(origin + offset),
-					Transparency = 0.1
-				})
-				if orb then
-					table.insert(spawned, orb)
-					TweenService:Create(orb, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-						Position = origin,
-						Size = Vector3.new(0.2, 0.2, 0.2),
-						Transparency = 1
-					}):Play()
-				end
-			end
-		elseif idx == 3 then
-			for i = 1, 10 do
-				local phi = math.acos(1 - 2 * ((i - 0.5) / 10))
-				local theta = math.pi * (1 + math.sqrt(5)) * i
-				local dir = Vector3.new(
-					math.cos(theta) * math.sin(phi),
-					math.abs(math.cos(phi)) + 0.2,
-					math.sin(theta) * math.sin(phi)
-				).Unit
-				local shard = spawnEffectPart({
-					Shape = Enum.PartType.Block,
-					Material = Enum.Material.Neon,
-					Color = Color3.fromRGB(235, 55, 85),
-					Size = Vector3.new(0.45, 1.6, 0.45) * s,
-					CFrame = CFrame.lookAt(origin, origin + dir),
-					Transparency = 0
-				})
-				if shard then
-					table.insert(spawned, shard)
-					local dest = origin + dir * (9 * s)
-					TweenService:Create(shard, TweenInfo.new(0.45, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
-						CFrame = CFrame.lookAt(dest, dest + dir),
-						Transparency = 1
-					}):Play()
-				end
-			end
-		elseif idx == 4 then
-			for i = 1, 5 do
-				local yaw = math.rad(i * 72)
-				local pA = origin + Vector3.new(math.cos(yaw) * 2 * s, 3 * s, math.sin(yaw) * 2 * s)
-				local pB = origin + Vector3.new(math.cos(yaw + 0.5) * 6 * s, -1.5 * s, math.sin(yaw + 0.5) * 6 * s)
-				local mid = (pA + pB) * 0.5
-				local len = (pB - pA).Magnitude
-				local bolt = spawnEffectPart({
-					Shape = Enum.PartType.Block,
-					Material = Enum.Material.Neon,
-					Color = Color3.fromRGB(80, 235, 255),
-					Size = Vector3.new(0.28 * s, 0.28 * s, math.max(len, 0.5)),
-					CFrame = CFrame.lookAt(mid, pB),
-					Transparency = 0.05
-				})
-				if bolt then
-					table.insert(spawned, bolt)
-					TweenService:Create(bolt, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-						Size = Vector3.new(0.05, 0.05, len),
-						Transparency = 1
-					}):Play()
-				end
-			end
-		elseif idx == 5 then
-			local beam = spawnEffectPart({
-				Shape = Enum.PartType.Cylinder,
-				Material = Enum.Material.Neon,
-				Color = Color3.fromRGB(185, 145, 255),
-				Size = Vector3.new(20 * s, 1.4 * s, 1.4 * s),
-				CFrame = CFrame.new(origin + Vector3.new(0, 8 * s, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-				Transparency = 0.25
-			})
-			if beam then
-				table.insert(spawned, beam)
-				TweenService:Create(beam, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-					Size = Vector3.new(22 * s, 0.1, 0.1),
-					Transparency = 1
-				}):Play()
-			end
-			for i = 1, 6 do
-				local ang = (math.pi * 2 / 6) * i
-				local startP = origin + Vector3.new(math.cos(ang) * 4 * s, 9 * s, math.sin(ang) * 4 * s)
-				local star = spawnEffectPart({
-					Shape = Enum.PartType.Ball,
-					Material = Enum.Material.Neon,
-					Color = Color3.fromRGB(245, 220, 255),
-					Size = Vector3.new(1.1, 1.1, 1.1) * s,
-					CFrame = CFrame.new(startP),
-					Transparency = 0
-				})
-				if star then
-					table.insert(spawned, star)
-					TweenService:Create(star, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
-						Position = origin + Vector3.new(math.cos(ang) * 1.5 * s, 0, math.sin(ang) * 1.5 * s),
-						Transparency = 1
-					}):Play()
-				end
-			end
-		elseif idx == 6 then
-			for i = 1, 8 do
-				local ang = (math.pi * 2 / 8) * i
-				local dir = Vector3.new(math.cos(ang), 0.45, math.sin(ang)).Unit
-				local crystal = spawnEffectPart({
-					Shape = Enum.PartType.Block,
-					Material = Enum.Material.Glass,
-					Color = Color3.fromRGB(115, 215, 255),
-					Size = Vector3.new(0.7, 1.5, 0.4) * s,
-					CFrame = CFrame.new(origin) * CFrame.Angles(ang, ang * 0.7, 0.4),
-					Transparency = 0.15
-				})
-				if crystal then
-					table.insert(spawned, crystal)
-					TweenService:Create(crystal, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-						Position = origin + dir * (8 * s),
-						CFrame = CFrame.new(origin + dir * (8 * s)) * CFrame.Angles(ang + 2, ang + 1.5, 1.2),
-						Transparency = 1
-					}):Play()
-				end
-			end
-		elseif idx == 7 then
-			local core = spawnEffectPart({
-				Shape = Enum.PartType.Ball,
-				Material = Enum.Material.Neon,
-				Color = Color3.fromRGB(255, 195, 55),
-				Size = Vector3.new(2 * s, 2 * s, 2 * s),
-				CFrame = CFrame.new(origin),
-				Transparency = 0
-			})
-			if core then
-				table.insert(spawned, core)
-				TweenService:Create(core, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-					Size = Vector3.new(11 * s, 11 * s, 11 * s),
-					Transparency = 1
-				}):Play()
-			end
-		elseif idx == 8 then
-			for layer = 1, 2 do
-				local vortexRing = spawnEffectPart({
-					Shape = Enum.PartType.Cylinder,
-					Material = Enum.Material.Neon,
-					Color = layer == 1 and Color3.fromRGB(130, 55, 215) or Color3.fromRGB(45, 20, 75),
-					Size = Vector3.new(0.35 * s, 5 * s, 5 * s),
-					CFrame = CFrame.new(origin + Vector3.new(0, (layer - 1) * 1.4 * s, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-					Transparency = 0.15
-				})
-				if vortexRing then
-					table.insert(spawned, vortexRing)
-					TweenService:Create(vortexRing, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-						Size = Vector3.new(0.15, 13 * s, 13 * s),
-						CFrame = CFrame.new(origin + Vector3.new(0, layer * 2.2 * s, 0)) * CFrame.Angles(math.rad(180), math.rad(90), math.rad(90)),
-						Transparency = 1
-					}):Play()
-				end
-			end
-		elseif idx == 9 then
-			for i = 1, 9 do
-				local px = ((i - 1) % 3 - 1) * 2.2 * s
-				local py = (math.floor((i - 1) / 3) - 1) * 2.2 * s
-				local pz = (((i * 37) % 5) - 2) * 1.2 * s
-				local cube = spawnEffectPart({
-					Shape = Enum.PartType.Block,
-					Material = Enum.Material.Neon,
-					Color = (i % 2 == 0) and C.ACCENT or Color3.fromRGB(240, 120, 220),
-					Size = Vector3.new(1.3, 1.3, 1.3) * s,
-					CFrame = CFrame.new(origin + Vector3.new(px, py + 1.5 * s, pz)),
-					Transparency = 0.05
-				})
-				if cube then
-					table.insert(spawned, cube)
-					TweenService:Create(cube, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-						Position = origin + Vector3.new(px * 2.2, py + 4.5 * s, pz * 2.2),
-						Size = Vector3.new(0.1, 0.1, 0.1),
-						Transparency = 1
-					}):Play()
-				end
-			end
-		elseif idx == 10 then
-			local pillar = spawnEffectPart({
-				Shape = Enum.PartType.Cylinder,
-				Material = Enum.Material.Neon,
-				Color = C.ACCENT,
-				Size = Vector3.new(2 * s, 3.6 * s, 3.6 * s),
-				CFrame = CFrame.new(origin + Vector3.new(0, 1.5 * s, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-				Transparency = 0.15
-			})
-			if pillar then
-				table.insert(spawned, pillar)
-				TweenService:Create(pillar, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-					Size = Vector3.new(18 * s, 0.35 * s, 0.35 * s),
-					CFrame = CFrame.new(origin + Vector3.new(0, 9 * s, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-					Transparency = 1
-				}):Play()
-			end
-		end
-
-		scheduleCleanup(spawned, 0.65)
-	end
-
-	local cachedChar = nil
-	local cachedHum = nil
-	local cachedRoot = nil
-
-	local function getTestOrigin()
-		local cam = workspace.CurrentCamera
-		if cachedRoot and cachedRoot.Parent then
-			return cachedRoot.Position + (cachedRoot.CFrame.LookVector * 6)
-		elseif cam then
-			return cam.CFrame.Position + (cam.CFrame.LookVector * 8)
-		end
-		return Vector3.new(0, 5, 0)
-	end
-
-	-- Automatic Elimination Detector for Kill Effects
-	local trackedHumanoids = setmetatable({}, {__mode = "k"})
-
-	local function hookCharacterDeath(pObj, char)
-		if not pObj or pObj == LocalPlayer or not char then return end
-		local hum = char:FindFirstChildOfClass("Humanoid")
-		local function bindHum(h)
-			if not h or trackedHumanoids[h] then return end
-			trackedHumanoids[h] = true
-			local fired = false
-			trackConn(h.Died:Connect(function()
-				if fired or scriptUnloaded or not KillEffectsEnabled then return end
-				fired = true
-				local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("Head")
-				local pos = root and root.Position or nil
-				if pos then
-					triggerKillEffect(pos, KillEffectStyle)
-				end
-			end))
-		end
-		if hum then
-			bindHum(hum)
-		end
-		trackConn(char.ChildAdded:Connect(function(child)
-			if child:IsA("Humanoid") then
-				bindHum(child)
-			end
-		end))
-	end
-
-	for _, pObj in ipairs(Players:GetPlayers()) do
-		if pObj ~= LocalPlayer then
-			if pObj.Character then
-				hookCharacterDeath(pObj, pObj.Character)
-			end
-			trackConn(pObj.CharacterAdded:Connect(function(char)
-				hookCharacterDeath(pObj, char)
-			end))
-		end
-	end
-
-	trackConn(Players.PlayerAdded:Connect(function(pObj)
-		if pObj ~= LocalPlayer then
-			trackConn(pObj.CharacterAdded:Connect(function(char)
-				hookCharacterDeath(pObj, char)
-			end))
-		end
-	end))
-
 	-- Drawing Visuals Setup
 	local Circle = Drawing.new("Circle")
 	Circle.Visible = false
@@ -2205,10 +1322,6 @@ local function Main()
 				atmo.Parent = Lighting
 				table.insert(createdHDEffects, atmo)
 			end
-
-			if SkyChangerEnabled then
-				applySkyPreset(SkyStyleIndex)
-			end
 		else
 			cleanupHDEffects()
 			if savedLightingProps then
@@ -2224,13 +1337,14 @@ local function Main()
 				end)
 				savedLightingProps = nil
 			end
-			if SkyChangerEnabled then
-				applySkyPreset(SkyStyleIndex)
-			end
 		end
 	end
 
 	-- Cached Character & ESP Caches
+	local cachedChar = nil
+	local cachedHum = nil
+	local cachedRoot = nil
+
 	local function refreshLocalCharCache(char)
 		cachedChar = char
 		cachedHum = char and char:FindFirstChildOfClass("Humanoid") or nil
@@ -2459,6 +1573,7 @@ local function Main()
 		return math.random(1, 100) <= SilentHitChance
 	end
 
+	local scriptUnloaded = false
 	do
 		local hookFn = (typeof(hookmetamethod) == "function") and hookmetamethod or nil
 		local getNamecallMethodFn = (typeof(getnamecallmethod) == "function") and getnamecallmethod or nil
@@ -2648,9 +1763,7 @@ local function Main()
 	local combatTab = newTab("Combat", 1)
 	local moveTab = newTab("Movement", 2)
 	local visualTab = newTab("Visuals", 3)
-	local effectsTab = newTab("Effects", 4)
-	local skyTab = newTab("Sky", 5)
-	local settingsTab = newTab("Settings", 6)
+	local settingsTab = newTab("Settings", 4)
 
 	local combatLeft = column(combatTab, 0, 0.5, "AIMBOT & SILENT")
 	local combatRight = column(combatTab, 0.5, 0.5, "FOV & PREDICTION")
@@ -2660,12 +1773,6 @@ local function Main()
 
 	local visualLeft = column(visualTab, 0, 0.5, "PLAYER ESP")
 	local visualRight = column(visualTab, 0.5, 0.5, "CROSSHAIR & GRAPHICS")
-
-	local effectsLeft = column(effectsTab, 0, 0.5, "KILL EFFECTS (1-10)")
-	local effectsRight = column(effectsTab, 0.5, 0.5, "PREVIEW & PRESETS")
-
-	local skyLeft = column(skyTab, 0, 0.5, "SKY CHANGER (1-20)")
-	local skyRight = column(skyTab, 0.5, 0.5, "20 SKY PRESETS")
 
 	local settingsLeft = column(settingsTab, 0, 0.5, "PANEL & CONFIGS")
 	local settingsRight = column(settingsTab, 0.5, 0.5, "COLOURS & APPEARANCE")
@@ -2743,113 +1850,6 @@ local function Main()
 		HDGraphics = v
 		setHDGraphics(v)
 	end)
-
-	-- Effects Controls (10 Kill Effects)
-	toggleRow(effectsLeft, 1, "Kill Effects", true, function(v)
-		KillEffectsEnabled = v
-	end)
-
-	sliderRow(effectsLeft, 2, "Kill Effect Style", 1, 10, 1, "", function(v)
-		KillEffectStyle = v
-		setStatus("KILL EFFECT: " .. tostring(KILL_EFFECT_NAMES[v] or v))
-	end)
-
-	sliderRow(effectsLeft, 3, "Effect Scale", 40, 250, 100, "%", function(v)
-		KillEffectScale = v
-	end)
-
-	buttonRow(effectsRight, 1, "Test Current Kill Effect", C.ACCENT, function()
-		triggerKillEffect(getTestOrigin(), KillEffectStyle)
-		setStatus("PLAYED " .. tostring(KILL_EFFECT_NAMES[KillEffectStyle] or KillEffectStyle))
-	end)
-
-	for styleIdx = 1, 10 do
-		buttonRow(effectsRight, 1 + styleIdx, KILL_EFFECT_NAMES[styleIdx], C.row, function()
-			KillEffectStyle = styleIdx
-			if sliderControllers["Kill Effect Style"] then
-				sliderControllers["Kill Effect Style"].SetValue(styleIdx)
-			end
-			triggerKillEffect(getTestOrigin(), styleIdx)
-			setStatus("SELECTED " .. KILL_EFFECT_NAMES[styleIdx])
-		end)
-	end
-
-	-- Sky Changer Controls (20 Sky Presets)
-	toggleRow(skyLeft, 1, "Sky Changer", false, function(v)
-		SkyChangerEnabled = v
-		if v then
-			applySkyPreset(SkyStyleIndex)
-			local preset = SKY_PRESETS[SkyStyleIndex]
-			setStatus("SKY ACTIVE: " .. tostring(preset and preset.Name or SkyStyleIndex))
-		else
-			restoreOriginalSky()
-			setStatus("ORIGINAL SKY RESTORED")
-		end
-	end)
-
-	sliderRow(skyLeft, 2, "Sky Style", 1, 20, 1, "", function(v)
-		SkyStyleIndex = v
-		if SkyChangerEnabled then
-			applySkyPreset(v)
-		end
-		local preset = SKY_PRESETS[v]
-		setStatus("SKY: " .. tostring(preset and preset.Name or v))
-	end)
-
-	buttonRow(skyLeft, 3, "Apply Anime Sky (1)", C.row, function()
-		SkyStyleIndex = 1
-		if sliderControllers["Sky Style"] then
-			sliderControllers["Sky Style"].SetValue(1)
-		end
-		if toggleControllers["Sky Changer"] and not toggleControllers["Sky Changer"].GetState() then
-			toggleControllers["Sky Changer"].SetState(true)
-		else
-			SkyChangerEnabled = true
-			applySkyPreset(1)
-		end
-		setStatus("APPLIED 1. ANIME SKY")
-	end)
-
-	buttonRow(skyLeft, 4, "Apply White More Beautiful (2)", C.row, function()
-		SkyStyleIndex = 2
-		if sliderControllers["Sky Style"] then
-			sliderControllers["Sky Style"].SetValue(2)
-		end
-		if toggleControllers["Sky Changer"] and not toggleControllers["Sky Changer"].GetState() then
-			toggleControllers["Sky Changer"].SetState(true)
-		else
-			SkyChangerEnabled = true
-			applySkyPreset(2)
-		end
-		setStatus("APPLIED 2. WHITE MORE BEAUTIFUL")
-	end)
-
-	buttonRow(skyLeft, 5, "Restore Original Sky", C.ACCENT, function()
-		if toggleControllers["Sky Changer"] and toggleControllers["Sky Changer"].GetState() then
-			toggleControllers["Sky Changer"].SetState(false)
-		else
-			SkyChangerEnabled = false
-			restoreOriginalSky()
-		end
-		setStatus("ORIGINAL SKY RESTORED")
-	end)
-
-	for sIdx = 1, #SKY_PRESETS do
-		local preset = SKY_PRESETS[sIdx]
-		buttonRow(skyRight, sIdx, preset.Name, C.row, function()
-			SkyStyleIndex = sIdx
-			if sliderControllers["Sky Style"] then
-				sliderControllers["Sky Style"].SetValue(sIdx)
-			end
-			if toggleControllers["Sky Changer"] and not toggleControllers["Sky Changer"].GetState() then
-				toggleControllers["Sky Changer"].SetState(true)
-			else
-				SkyChangerEnabled = true
-				applySkyPreset(sIdx)
-			end
-			setStatus("SKY: " .. preset.Name)
-		end)
-	end
 
 	-- Theme & Appearance Helpers
 	local function toHex(color)
@@ -3487,11 +2487,6 @@ local function Main()
 		clearESP()
 		clearSkeletons()
 		clearTracers()
-		clearActiveKillEffects()
-		if activeKillEffectFolder and activeKillEffectFolder.Parent then
-			pcall(function() activeKillEffectFolder:Destroy() end)
-		end
-		restoreOriginalSky()
 		restoreCharacterCollisions()
 		setHDGraphics(false)
 		pcall(function() Circle:Remove() end)
@@ -3870,8 +2865,8 @@ local function Main()
 	applyBackgroundImage(DEFAULT_BG_IMAGE)
 	applyLogoImage(DEFAULT_LOGO_IMAGE)
 	applyToggleLogoImage(DEFAULT_TOGGLE_LOGO_IMAGE)
-	showPage("Sky")
-	setStatus("READY | 20 SKY CHANGER LOADED")
+	showPage("Combat")
+	setStatus("READY | RIGHT SHIFT / KH TOGGLE")
 
 	if bootLoader then
 		bootLoader:Complete("KERR HUB V 1.2", "Loaded successfully", 0.95)
