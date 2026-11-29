@@ -1,6 +1,6 @@
 --[[kerrhub:analytics]]
 --[[
-	KERR HUB V 1.2 (Custom UI + Full Features)
+	KERR HUB V 1.2 (Custom UI + Full Features + 10 Kill Effects)
 	By biyxznd
 	Discord: https://discord.gg/QxRKp9wNeE
 ]]
@@ -11,7 +11,6 @@ local function Main()
 	local RunService = game:GetService("RunService")
 	local TweenService = game:GetService("TweenService")
 	local MarketplaceService = game:GetService("MarketplaceService")
-	local Stats = game:GetService("Stats")
 	local TeleportService = game:GetService("TeleportService")
 	local HttpService = game:GetService("HttpService")
 	local SoundService = game:GetService("SoundService")
@@ -42,8 +41,24 @@ local function Main()
 	local HDGraphics = false
 	local RainbowFOV = false
 	local PhoneEcoMode = false
+	local KillEffectsEnabled = true
+	local KillEffectStyle = 1
+	local KillEffectScale = 100
 	local BulletSpeed = 2500
 	local Prediction = true
+
+	local KILL_EFFECT_NAMES = {
+		[1] = "1. Shockwave Ring",
+		[2] = "2. Void Implosion",
+		[3] = "3. Crimson Burst",
+		[4] = "4. Neon Lightning",
+		[5] = "5. Astral Starfall",
+		[6] = "6. Frost Shatter",
+		[7] = "7. Solar Nova",
+		[8] = "8. Shadow Vortex",
+		[9] = "9. Pixel Dissolve",
+		[10] = "10. Pulse Pillar"
+	}
 
 	local ToggleKeybind = Enum.KeyCode.RightShift
 	local listeningForMainKeybind = false
@@ -645,7 +660,7 @@ local function Main()
 	end
 
 	local pages, tabs = {}, {}
-	local tabIcons = {Combat = "C", Movement = "M", Visuals = "V", Settings = "S"}
+	local tabIcons = {Combat = "C", Movement = "M", Visuals = "V", Effects = "E", Settings = "S"}
 	local activePage = "Combat"
 	local searchableRows = {}
 
@@ -715,7 +730,7 @@ local function Main()
 
 	local function newTab(name, order)
 		local b = make("TextButton", {
-			Size = UDim2.new(1, -8, 0, 52),
+			Size = UDim2.new(1, -8, 0, 48),
 			BackgroundColor3 = C.side,
 			Text = (tabIcons[name] or "•") .. "\n" .. name,
 			Font = Enum.Font.GothamBold,
@@ -865,7 +880,6 @@ local function Main()
 		corner(keyBtn, 6)
 		outline(keyBtn)
 
-		-- Segmented Capsule Switch ("ON" / "OFF") with sliding thumb
 		local switchTrack = make("TextButton", {
 			Size = UDim2.fromOffset(62, 24),
 			Position = UDim2.new(1, -68, 0.5, -12),
@@ -892,7 +906,7 @@ local function Main()
 			ZIndex = 2
 		}, switchTrack)
 
-		local statePad = make("UIPadding", {
+		make("UIPadding", {
 			PaddingLeft = UDim.new(0, 7),
 			PaddingRight = UDim.new(0, 7)
 		}, stateText)
@@ -1197,6 +1211,371 @@ local function Main()
 		registerSearchable(row, getPageName(col), {labelText, placeholderText})
 		return input
 	end
+
+	-- 10 Kill Effects Engine (Self-Contained & Auto-Cleaned)
+	local scriptUnloaded = false
+	local activeKillEffectFolder = Instance.new("Folder")
+	activeKillEffectFolder.Name = "KerrHub_KillEffects"
+	activeKillEffectFolder.Parent = workspace
+
+	local function clearActiveKillEffects()
+		if activeKillEffectFolder then
+			for _, child in ipairs(activeKillEffectFolder:GetChildren()) do
+				pcall(function() child:Destroy() end)
+			end
+		end
+	end
+
+	local function spawnEffectPart(props)
+		if scriptUnloaded or not activeKillEffectFolder or not activeKillEffectFolder.Parent then
+			return nil
+		end
+		local part = Instance.new("Part")
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanTouch = false
+		part.CanQuery = false
+		part.CastShadow = false
+		part.Material = props.Material or Enum.Material.Neon
+		part.Color = props.Color or C.ACCENT
+		part.Shape = props.Shape or Enum.PartType.Block
+		part.Size = props.Size or Vector3.new(1, 1, 1)
+		part.CFrame = props.CFrame or CFrame.identity
+		part.Transparency = props.Transparency or 0
+		part.Parent = activeKillEffectFolder
+		return part
+	end
+
+	local function scheduleCleanup(instances, delaySec)
+		task.delay(delaySec, function()
+			for _, inst in ipairs(instances) do
+				if inst and inst.Parent then
+					pcall(function() inst:Destroy() end)
+				end
+			end
+		end)
+	end
+
+	local function triggerKillEffect(worldPos, styleIndex)
+		if scriptUnloaded or not KillEffectsEnabled or typeof(worldPos) ~= "Vector3" then
+			return
+		end
+
+		local idx = math.clamp(math.floor((tonumber(styleIndex) or KillEffectStyle) + 0.5), 1, 10)
+		local s = math.clamp((tonumber(KillEffectScale) or 100) / 100, 0.4, 2.5)
+		local origin = worldPos
+		local spawned = {}
+
+		local flash = spawnEffectPart({
+			Shape = Enum.PartType.Ball,
+			Material = Enum.Material.Neon,
+			Color = C.ACCENT,
+			Size = Vector3.new(1.4, 1.4, 1.4) * s,
+			CFrame = CFrame.new(origin),
+			Transparency = 0.2
+		})
+		if flash then
+			table.insert(spawned, flash)
+			local light = Instance.new("PointLight")
+			light.Color = C.ACCENT
+			light.Brightness = 3 * s
+			light.Range = 14 * s
+			light.Parent = flash
+			TweenService:Create(flash, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Size = Vector3.new(4.5, 4.5, 4.5) * s,
+				Transparency = 1
+			}):Play()
+		end
+
+		if idx == 1 then
+			-- 1. Shockwave Ring
+			local ring = spawnEffectPart({
+				Shape = Enum.PartType.Cylinder,
+				Material = Enum.Material.Neon,
+				Color = C.ACCENT,
+				Size = Vector3.new(0.35, 1.2, 1.2) * s,
+				CFrame = CFrame.new(origin) * CFrame.Angles(0, 0, math.rad(90)),
+				Transparency = 0.1
+			})
+			if ring then
+				table.insert(spawned, ring)
+				TweenService:Create(ring, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+					Size = Vector3.new(0.15, 15 * s, 15 * s),
+					Transparency = 1
+				}):Play()
+			end
+		elseif idx == 2 then
+			-- 2. Void Implosion
+			for i = 1, 6 do
+				local angle = (math.pi * 2 / 6) * i
+				local offset = Vector3.new(math.cos(angle), math.sin(angle * 0.5), math.sin(angle)) * (7 * s)
+				local orb = spawnEffectPart({
+					Shape = Enum.PartType.Ball,
+					Material = Enum.Material.SmoothPlastic,
+					Color = Color3.fromRGB(22, 12, 34),
+					Size = Vector3.new(1.4, 1.4, 1.4) * s,
+					CFrame = CFrame.new(origin + offset),
+					Transparency = 0.1
+				})
+				if orb then
+					table.insert(spawned, orb)
+					TweenService:Create(orb, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+						Position = origin,
+						Size = Vector3.new(0.2, 0.2, 0.2),
+						Transparency = 1
+					}):Play()
+				end
+			end
+		elseif idx == 3 then
+			-- 3. Crimson Burst
+			for i = 1, 10 do
+				local phi = math.acos(1 - 2 * ((i - 0.5) / 10))
+				local theta = math.pi * (1 + math.sqrt(5)) * i
+				local dir = Vector3.new(
+					math.cos(theta) * math.sin(phi),
+					math.abs(math.cos(phi)) + 0.2,
+					math.sin(theta) * math.sin(phi)
+				).Unit
+				local shard = spawnEffectPart({
+					Shape = Enum.PartType.Block,
+					Material = Enum.Material.Neon,
+					Color = Color3.fromRGB(235, 55, 85),
+					Size = Vector3.new(0.45, 1.6, 0.45) * s,
+					CFrame = CFrame.lookAt(origin, origin + dir),
+					Transparency = 0
+				})
+				if shard then
+					table.insert(spawned, shard)
+					local dest = origin + dir * (9 * s)
+					TweenService:Create(shard, TweenInfo.new(0.45, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
+						CFrame = CFrame.lookAt(dest, dest + dir),
+						Transparency = 1
+					}):Play()
+				end
+			end
+		elseif idx == 4 then
+			-- 4. Neon Lightning
+			for i = 1, 5 do
+				local yaw = math.rad(i * 72)
+				local pA = origin + Vector3.new(math.cos(yaw) * 2 * s, 3 * s, math.sin(yaw) * 2 * s)
+				local pB = origin + Vector3.new(math.cos(yaw + 0.5) * 6 * s, -1.5 * s, math.sin(yaw + 0.5) * 6 * s)
+				local mid = (pA + pB) * 0.5
+				local len = (pB - pA).Magnitude
+				local bolt = spawnEffectPart({
+					Shape = Enum.PartType.Block,
+					Material = Enum.Material.Neon,
+					Color = Color3.fromRGB(80, 235, 255),
+					Size = Vector3.new(0.28 * s, 0.28 * s, math.max(len, 0.5)),
+					CFrame = CFrame.lookAt(mid, pB),
+					Transparency = 0.05
+				})
+				if bolt then
+					table.insert(spawned, bolt)
+					TweenService:Create(bolt, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						Size = Vector3.new(0.05, 0.05, len),
+						Transparency = 1
+					}):Play()
+				end
+			end
+		elseif idx == 5 then
+			-- 5. Astral Starfall
+			local beam = spawnEffectPart({
+				Shape = Enum.PartType.Cylinder,
+				Material = Enum.Material.Neon,
+				Color = Color3.fromRGB(185, 145, 255),
+				Size = Vector3.new(20 * s, 1.4 * s, 1.4 * s),
+				CFrame = CFrame.new(origin + Vector3.new(0, 8 * s, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+				Transparency = 0.25
+			})
+			if beam then
+				table.insert(spawned, beam)
+				TweenService:Create(beam, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					Size = Vector3.new(22 * s, 0.1, 0.1),
+					Transparency = 1
+				}):Play()
+			end
+			for i = 1, 6 do
+				local ang = (math.pi * 2 / 6) * i
+				local startP = origin + Vector3.new(math.cos(ang) * 4 * s, 9 * s, math.sin(ang) * 4 * s)
+				local star = spawnEffectPart({
+					Shape = Enum.PartType.Ball,
+					Material = Enum.Material.Neon,
+					Color = Color3.fromRGB(245, 220, 255),
+					Size = Vector3.new(1.1, 1.1, 1.1) * s,
+					CFrame = CFrame.new(startP),
+					Transparency = 0
+				})
+				if star then
+					table.insert(spawned, star)
+					TweenService:Create(star, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+						Position = origin + Vector3.new(math.cos(ang) * 1.5 * s, 0, math.sin(ang) * 1.5 * s),
+						Transparency = 1
+					}):Play()
+				end
+			end
+		elseif idx == 6 then
+			-- 6. Frost Shatter
+			for i = 1, 8 do
+				local ang = (math.pi * 2 / 8) * i
+				local dir = Vector3.new(math.cos(ang), 0.45, math.sin(ang)).Unit
+				local crystal = spawnEffectPart({
+					Shape = Enum.PartType.Block,
+					Material = Enum.Material.Glass,
+					Color = Color3.fromRGB(115, 215, 255),
+					Size = Vector3.new(0.7, 1.5, 0.4) * s,
+					CFrame = CFrame.new(origin) * CFrame.Angles(ang, ang * 0.7, 0.4),
+					Transparency = 0.15
+				})
+				if crystal then
+					table.insert(spawned, crystal)
+					TweenService:Create(crystal, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						Position = origin + dir * (8 * s),
+						CFrame = CFrame.new(origin + dir * (8 * s)) * CFrame.Angles(ang + 2, ang + 1.5, 1.2),
+						Transparency = 1
+					}):Play()
+				end
+			end
+		elseif idx == 7 then
+			-- 7. Solar Nova
+			local core = spawnEffectPart({
+				Shape = Enum.PartType.Ball,
+				Material = Enum.Material.Neon,
+				Color = Color3.fromRGB(255, 195, 55),
+				Size = Vector3.new(2 * s, 2 * s, 2 * s),
+				CFrame = CFrame.new(origin),
+				Transparency = 0
+			})
+			if core then
+				table.insert(spawned, core)
+				TweenService:Create(core, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					Size = Vector3.new(11 * s, 11 * s, 11 * s),
+					Transparency = 1
+				}):Play()
+			end
+		elseif idx == 8 then
+			-- 8. Shadow Vortex
+			for layer = 1, 2 do
+				local vortexRing = spawnEffectPart({
+					Shape = Enum.PartType.Cylinder,
+					Material = Enum.Material.Neon,
+					Color = layer == 1 and Color3.fromRGB(130, 55, 215) or Color3.fromRGB(45, 20, 75),
+					Size = Vector3.new(0.35 * s, 5 * s, 5 * s),
+					CFrame = CFrame.new(origin + Vector3.new(0, (layer - 1) * 1.4 * s, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+					Transparency = 0.15
+				})
+				if vortexRing then
+					table.insert(spawned, vortexRing)
+					TweenService:Create(vortexRing, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						Size = Vector3.new(0.15, 13 * s, 13 * s),
+						CFrame = CFrame.new(origin + Vector3.new(0, layer * 2.2 * s, 0)) * CFrame.Angles(math.rad(180), math.rad(90), math.rad(90)),
+						Transparency = 1
+					}):Play()
+				end
+			end
+		elseif idx == 9 then
+			-- 9. Pixel Dissolve
+			for i = 1, 9 do
+				local px = ((i - 1) % 3 - 1) * 2.2 * s
+				local py = (math.floor((i - 1) / 3) - 1) * 2.2 * s
+				local pz = (((i * 37) % 5) - 2) * 1.2 * s
+				local cube = spawnEffectPart({
+					Shape = Enum.PartType.Block,
+					Material = Enum.Material.Neon,
+					Color = (i % 2 == 0) and C.ACCENT or Color3.fromRGB(240, 120, 220),
+					Size = Vector3.new(1.3, 1.3, 1.3) * s,
+					CFrame = CFrame.new(origin + Vector3.new(px, py + 1.5 * s, pz)),
+					Transparency = 0.05
+				})
+				if cube then
+					table.insert(spawned, cube)
+					TweenService:Create(cube, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						Position = origin + Vector3.new(px * 2.2, py + 4.5 * s, pz * 2.2),
+						Size = Vector3.new(0.1, 0.1, 0.1),
+						Transparency = 1
+					}):Play()
+				end
+			end
+		elseif idx == 10 then
+			-- 10. Pulse Pillar
+			local pillar = spawnEffectPart({
+				Shape = Enum.PartType.Cylinder,
+				Material = Enum.Material.Neon,
+				Color = C.ACCENT,
+				Size = Vector3.new(2 * s, 3.6 * s, 3.6 * s),
+				CFrame = CFrame.new(origin + Vector3.new(0, 1.5 * s, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+				Transparency = 0.15
+			})
+			if pillar then
+				table.insert(spawned, pillar)
+				TweenService:Create(pillar, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+					Size = Vector3.new(18 * s, 0.35 * s, 0.35 * s),
+					CFrame = CFrame.new(origin + Vector3.new(0, 9 * s, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+					Transparency = 1
+				}):Play()
+			end
+		end
+
+		scheduleCleanup(spawned, 0.65)
+	end
+
+	local function getTestOrigin()
+		local cam = workspace.CurrentCamera
+		if cachedRoot and cachedRoot.Parent then
+			return cachedRoot.Position + (cachedRoot.CFrame.LookVector * 6)
+		elseif cam then
+			return cam.CFrame.Position + (cam.CFrame.LookVector * 8)
+		end
+		return Vector3.new(0, 5, 0)
+	end
+
+	-- Automatic Elimination Detector for Kill Effects
+	local trackedHumanoids = setmetatable({}, {__mode = "k"})
+
+	local function hookCharacterDeath(pObj, char)
+		if not pObj or pObj == LocalPlayer or not char then return end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		local function bindHum(h)
+			if not h or trackedHumanoids[h] then return end
+			trackedHumanoids[h] = true
+			local fired = false
+			trackConn(h.Died:Connect(function()
+				if fired or scriptUnloaded or not KillEffectsEnabled then return end
+				fired = true
+				local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("Head")
+				local pos = root and root.Position or nil
+				if pos then
+					triggerKillEffect(pos, KillEffectStyle)
+				end
+			end))
+		end
+		if hum then
+			bindHum(hum)
+		end
+		trackConn(char.ChildAdded:Connect(function(child)
+			if child:IsA("Humanoid") then
+				bindHum(child)
+			end
+		end))
+	end
+
+	for _, pObj in ipairs(Players:GetPlayers()) do
+		if pObj ~= LocalPlayer then
+			if pObj.Character then
+				hookCharacterDeath(pObj, pObj.Character)
+			end
+			trackConn(pObj.CharacterAdded:Connect(function(char)
+				hookCharacterDeath(pObj, char)
+			end))
+		end
+	end
+
+	trackConn(Players.PlayerAdded:Connect(function(pObj)
+		if pObj ~= LocalPlayer then
+			trackConn(pObj.CharacterAdded:Connect(function(char)
+				hookCharacterDeath(pObj, char)
+			end))
+		end
+	end))
 
 	-- Drawing Visuals Setup
 	local Circle = Drawing.new("Circle")
@@ -1573,7 +1952,6 @@ local function Main()
 		return math.random(1, 100) <= SilentHitChance
 	end
 
-	local scriptUnloaded = false
 	do
 		local hookFn = (typeof(hookmetamethod) == "function") and hookmetamethod or nil
 		local getNamecallMethodFn = (typeof(getnamecallmethod) == "function") and getnamecallmethod or nil
@@ -1763,7 +2141,8 @@ local function Main()
 	local combatTab = newTab("Combat", 1)
 	local moveTab = newTab("Movement", 2)
 	local visualTab = newTab("Visuals", 3)
-	local settingsTab = newTab("Settings", 4)
+	local effectsTab = newTab("Effects", 4)
+	local settingsTab = newTab("Settings", 5)
 
 	local combatLeft = column(combatTab, 0, 0.5, "AIMBOT & SILENT")
 	local combatRight = column(combatTab, 0.5, 0.5, "FOV & PREDICTION")
@@ -1773,6 +2152,9 @@ local function Main()
 
 	local visualLeft = column(visualTab, 0, 0.5, "PLAYER ESP")
 	local visualRight = column(visualTab, 0.5, 0.5, "CROSSHAIR & GRAPHICS")
+
+	local effectsLeft = column(effectsTab, 0, 0.5, "KILL EFFECTS (1-10)")
+	local effectsRight = column(effectsTab, 0.5, 0.5, "PREVIEW & PRESETS")
 
 	local settingsLeft = column(settingsTab, 0, 0.5, "PANEL & CONFIGS")
 	local settingsRight = column(settingsTab, 0.5, 0.5, "COLOURS & APPEARANCE")
@@ -1850,6 +2232,36 @@ local function Main()
 		HDGraphics = v
 		setHDGraphics(v)
 	end)
+
+	-- Effects Controls (10 Kill Effects)
+	toggleRow(effectsLeft, 1, "Kill Effects", true, function(v)
+		KillEffectsEnabled = v
+	end)
+
+	sliderRow(effectsLeft, 2, "Kill Effect Style", 1, 10, 1, "", function(v)
+		KillEffectStyle = v
+		setStatus("KILL EFFECT: " .. tostring(KILL_EFFECT_NAMES[v] or v))
+	end)
+
+	sliderRow(effectsLeft, 3, "Effect Scale", 40, 250, 100, "%", function(v)
+		KillEffectScale = v
+	end)
+
+	buttonRow(effectsRight, 1, "Test Current Kill Effect", C.ACCENT, function()
+		triggerKillEffect(getTestOrigin(), KillEffectStyle)
+		setStatus("PLAYED " .. tostring(KILL_EFFECT_NAMES[KillEffectStyle] or KillEffectStyle))
+	end)
+
+	for styleIdx = 1, 10 do
+		buttonRow(effectsRight, 1 + styleIdx, KILL_EFFECT_NAMES[styleIdx], C.row, function()
+			KillEffectStyle = styleIdx
+			if sliderControllers["Kill Effect Style"] then
+				sliderControllers["Kill Effect Style"].SetValue(styleIdx)
+			end
+			triggerKillEffect(getTestOrigin(), styleIdx)
+			setStatus("SELECTED " .. KILL_EFFECT_NAMES[styleIdx])
+		end)
+	end
 
 	-- Theme & Appearance Helpers
 	local function toHex(color)
@@ -2487,6 +2899,10 @@ local function Main()
 		clearESP()
 		clearSkeletons()
 		clearTracers()
+		clearActiveKillEffects()
+		if activeKillEffectFolder and activeKillEffectFolder.Parent then
+			pcall(function() activeKillEffectFolder:Destroy() end)
+		end
 		restoreCharacterCollisions()
 		setHDGraphics(false)
 		pcall(function() Circle:Remove() end)
@@ -2865,8 +3281,8 @@ local function Main()
 	applyBackgroundImage(DEFAULT_BG_IMAGE)
 	applyLogoImage(DEFAULT_LOGO_IMAGE)
 	applyToggleLogoImage(DEFAULT_TOGGLE_LOGO_IMAGE)
-	showPage("Combat")
-	setStatus("READY | RIGHT SHIFT / KH TOGGLE")
+	showPage("Effects")
+	setStatus("READY | 10 KILL EFFECTS LOADED")
 
 	if bootLoader then
 		bootLoader:Complete("KERR HUB V 1.2", "Loaded successfully", 0.95)
