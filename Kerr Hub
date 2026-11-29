@@ -1,5 +1,13 @@
--- Kerr Hub UI (Windows + Mobile Compatible)
--- Drop into your executor and customize the callbacks inside each tab
+-- Kerr Hub UI (Windows + Mobile Compatible - Safe PlayerGui Fallback + Debug Logs)
+
+local DEBUG = true
+local function dbg(msg)
+	if DEBUG then
+		print("[Kerr Hub Debug] " .. tostring(msg))
+	end
+end
+
+dbg("Script started")
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -7,22 +15,55 @@ local TweenService = game:GetService("TweenService")
 local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
+if not player then
+	Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+	player = Players.LocalPlayer
+end
+dbg("LocalPlayer ready: " .. tostring(player.Name))
 
--- Safe parent resolver for executors
+-- Safe parent resolver: tries gethui(), then CoreGui, then PlayerGui
 local function getUiParent()
-	local success, result = pcall(function()
-		return gethui and gethui() or CoreGui
-	end)
-	if success and result then
-		return result
+	if typeof(gethui) == "function" then
+		local ok, hui = pcall(gethui)
+		if ok and typeof(hui) == "Instance" then
+			local testOk = pcall(function()
+				local probe = Instance.new("Folder")
+				probe.Name = "KerrProbe"
+				probe.Parent = hui
+				probe:Destroy()
+			end)
+			if testOk then
+				dbg("Using gethui() as UI parent")
+				return hui
+			end
+			dbg("gethui() returned a restricted container, trying next fallback")
+		end
 	end
-	return player:WaitForChild("PlayerGui")
+
+	local coreOk = pcall(function()
+		local probe = Instance.new("Folder")
+		probe.Name = "KerrCoreProbe"
+		probe.Parent = CoreGui
+		probe:Destroy()
+	end)
+	if coreOk then
+		dbg("Using CoreGui as UI parent")
+		return CoreGui
+	end
+
+	dbg("Falling back to PlayerGui")
+	local playerGui = player:WaitForChild("PlayerGui", 10)
+	if playerGui then
+		return playerGui
+	end
+
+	error("[Kerr Hub] Could not resolve gethui, CoreGui, or PlayerGui")
 end
 
--- Remove previous instance if re-executed
 local parentTarget = getUiParent()
 if parentTarget:FindFirstChild("KerrHubUI") then
 	parentTarget.KerrHubUI:Destroy()
+	dbg("Removed old KerrHubUI instance")
 end
 
 -- Color Palette
@@ -30,18 +71,17 @@ local Theme = {
 	Background = Color3.fromRGB(18, 19, 24),
 	Panel = Color3.fromRGB(25, 27, 34),
 	PanelHover = Color3.fromRGB(32, 35, 44),
-	Accent = Color3.fromRGB(99, 102, 241), -- Indigo accent
+	Accent = Color3.fromRGB(99, 102, 241),
 	AccentSoft = Color3.fromRGB(67, 56, 202),
 	Text = Color3.fromRGB(241, 245, 249),
 	SubText = Color3.fromRGB(148, 163, 184),
 	Border = Color3.fromRGB(42, 46, 58),
 	ToggleOff = Color3.fromRGB(51, 65, 85),
-	Success = Color3.fromRGB(34, 197, 94),
 }
 
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+dbg("Platform detected: " .. (isMobile and "Mobile" or "Desktop"))
 
--- Helper: Add corner radius
 local function addCorner(instance, radius)
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, radius or 8)
@@ -49,7 +89,6 @@ local function addCorner(instance, radius)
 	return corner
 end
 
--- Helper: Add stroke
 local function addStroke(instance, color, thickness)
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = color or Theme.Border
@@ -59,7 +98,6 @@ local function addStroke(instance, color, thickness)
 	return stroke
 end
 
--- Helper: Make any frame draggable via mouse or touch
 local function makeDraggable(dragHandle, targetFrame)
 	local dragging = false
 	local dragInput = nil
@@ -110,6 +148,7 @@ screenGui.ResetOnSpawn = false
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.IgnoreGuiInset = true
 screenGui.Parent = parentTarget
+dbg("ScreenGui created and parented to " .. tostring(parentTarget:GetFullName()))
 
 -- Notification Banner
 local notifFrame = Instance.new("Frame")
@@ -146,7 +185,7 @@ local function notify(message)
 	end)
 end
 
--- Main Window (Responsive for Windows & Mobile)
+-- Main Window
 local mainWidth = isMobile and 460 or 540
 local mainHeight = isMobile and 300 or 350
 
@@ -156,21 +195,25 @@ mainFrame.Size = UDim2.new(0, mainWidth, 0, mainHeight)
 mainFrame.Position = UDim2.new(0.5, -mainWidth / 2, 0.5, -mainHeight / 2)
 mainFrame.BackgroundColor3 = Theme.Background
 mainFrame.ClipsDescendants = true
+mainFrame.Visible = true
 mainFrame.Parent = screenGui
 addCorner(mainFrame, 12)
 addStroke(mainFrame, Theme.Border, 1.2)
+dbg("MainWindow created")
 
--- Clamp window on very small mobile viewports
 local uiScale = Instance.new("UIScale")
 uiScale.Parent = mainFrame
 
 local function refreshScale()
-	local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+	local cam = workspace.CurrentCamera
+	local viewport = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
 	local scaleX = (viewport.X - 24) / mainWidth
 	local scaleY = (viewport.Y - 24) / mainHeight
 	uiScale.Scale = math.clamp(math.min(scaleX, scaleY, 1), 0.65, 1)
+	dbg("Applied UIScale: " .. string.format("%.2f", uiScale.Scale) .. " for viewport " .. tostring(viewport))
 end
 refreshScale()
+
 if workspace.CurrentCamera then
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(refreshScale)
 end
@@ -184,7 +227,6 @@ topBar.BorderSizePixel = 0
 topBar.Parent = mainFrame
 addCorner(topBar, 12)
 
--- Fix bottom corners of TopBar
 local topBarCover = Instance.new("Frame")
 topBarCover.Size = UDim2.new(1, 0, 0, 12)
 topBarCover.Position = UDim2.new(0, 0, 1, -12)
@@ -214,7 +256,6 @@ badgeLabel.TextSize = 10
 badgeLabel.Parent = topBar
 addCorner(badgeLabel, 6)
 
--- Minimize & Close Buttons
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 28, 0, 28)
 closeBtn.Position = UDim2.new(1, -36, 0.5, -14)
@@ -239,7 +280,7 @@ addCorner(minimizeBtn, 6)
 
 makeDraggable(topBar, mainFrame)
 
--- Floating Quick-Toggle Button (Great for Mobile & quick access)
+-- Floating Quick-Toggle Button
 local toggleFloatBtn = Instance.new("TextButton")
 toggleFloatBtn.Name = "KerrFloatToggle"
 toggleFloatBtn.Size = UDim2.new(0, 48, 0, 48)
@@ -253,9 +294,11 @@ toggleFloatBtn.Parent = screenGui
 addCorner(toggleFloatBtn, 24)
 addStroke(toggleFloatBtn, Theme.Text, 1.5)
 makeDraggable(toggleFloatBtn, toggleFloatBtn)
+dbg("Floating KH button created")
 
 local function setHubVisible(visible)
 	mainFrame.Visible = visible
+	dbg("MainWindow visibility set to: " .. tostring(visible))
 end
 
 toggleFloatBtn.MouseButton1Click:Connect(function()
@@ -267,10 +310,10 @@ minimizeBtn.MouseButton1Click:Connect(function()
 end)
 
 closeBtn.MouseButton1Click:Connect(function()
+	dbg("KerrHubUI closed by user")
 	screenGui:Destroy()
 end)
 
--- Optional PC Keybind (RightShift)
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if gameProcessed then return end
 	if input.KeyCode == Enum.KeyCode.RightShift and screenGui.Parent then
@@ -278,7 +321,7 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	end
 end)
 
--- Left Sidebar (Tabs)
+-- Left Sidebar
 local sidebarWidth = isMobile and 118 or 135
 local sidebar = Instance.new("Frame")
 sidebar.Name = "Sidebar"
@@ -310,7 +353,6 @@ contentArea.Parent = mainFrame
 
 -- Tab Factory
 local tabs = {}
-local activeTabButton = nil
 
 local function createTab(name)
 	local tabBtn = Instance.new("TextButton")
@@ -356,7 +398,7 @@ local function createTab(name)
 		page.Visible = true
 		tabBtn.BackgroundColor3 = Theme.Accent
 		tabBtn.TextColor3 = Theme.Text
-		activeTabButton = tabBtn
+		dbg("Switched to tab: " .. name)
 	end
 
 	tabBtn.MouseButton1Click:Connect(activate)
@@ -545,6 +587,7 @@ local function addSlider(tab, labelText, minVal, maxVal, defaultVal, callback)
 end
 
 -- Sample Tabs & Controls
+dbg("Building tabs and controls...")
 local mainTab = createTab("Main")
 local playerTab = createTab("Player")
 local miscTab = createTab("Misc")
@@ -578,4 +621,5 @@ addButton(miscTab, "Rejoin Server", function()
 	TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
 end)
 
+dbg("Setup complete!")
 notify("Welcome to Kerr Hub (" .. (isMobile and "Mobile" or "Windows") .. ")")
