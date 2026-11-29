@@ -1,114 +1,581 @@
+-- Kerr Hub UI (Windows + Mobile Compatible)
+-- Drop into your executor and customize the callbacks inside each tab
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+
+local player = Players.LocalPlayer
+
+-- Safe parent resolver for executors
+local function getUiParent()
+	local success, result = pcall(function()
+		return gethui and gethui() or CoreGui
+	end)
+	if success and result then
+		return result
+	end
+	return player:WaitForChild("PlayerGui")
+end
+
+-- Remove previous instance if re-executed
+local parentTarget = getUiParent()
+if parentTarget:FindFirstChild("KerrHubUI") then
+	parentTarget.KerrHubUI:Destroy()
+end
+
+-- Color Palette
 local Theme = {
-	Name = "Dark", -- Kerr hub
-	Accent = Color3.fromHex("#18181b"),
-	Background = Color3.fromHex("#101010"),
-	Outline = Color3.fromHex("#FFFFFF"),
-	Text = Color3.fromHex("#FFFFFF"),
-	Placeholder = Color3.fromHex("#7a7a7a"),
-	Button = Color3.fromHex("#52525b"),
-	Icon = Color3.fromHex("#a1a1aa"),
+	Background = Color3.fromRGB(18, 19, 24),
+	Panel = Color3.fromRGB(25, 27, 34),
+	PanelHover = Color3.fromRGB(32, 35, 44),
+	Accent = Color3.fromRGB(99, 102, 241), -- Indigo accent
+	AccentSoft = Color3.fromRGB(67, 56, 202),
+	Text = Color3.fromRGB(241, 245, 249),
+	SubText = Color3.fromRGB(148, 163, 184),
+	Border = Color3.fromRGB(42, 46, 58),
+	ToggleOff = Color3.fromRGB(51, 65, 85),
+	Success = Color3.fromRGB(34, 197, 94),
 }
 
-local UI = {}
-UI.Theme = Theme
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
-function UI.ApplyCorner(instance, radius)
+-- Helper: Add corner radius
+local function addCorner(instance, radius)
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, radius or 6)
+	corner.CornerRadius = UDim.new(0, radius or 8)
 	corner.Parent = instance
 	return corner
 end
 
-function UI.ApplyStroke(instance, transparency, thickness)
+-- Helper: Add stroke
+local function addStroke(instance, color, thickness)
 	local stroke = Instance.new("UIStroke")
-	stroke.Color = Theme.Outline
-	stroke.Transparency = transparency or 0.8
+	stroke.Color = color or Theme.Border
 	stroke.Thickness = thickness or 1
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.Parent = instance
 	return stroke
 end
 
-function UI.CreateButton(parent, text, callback)
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, 0, 0, 34)
-	btn.BackgroundColor3 = Theme.Button
-	btn.BorderSizePixel = 0
-	btn.Font = Enum.Font.GothamMedium
-	btn.Text = text
-	btn.TextColor3 = Theme.Text
-	btn.TextSize = 13
-	btn.AutoButtonColor = true
-	btn.Parent = parent
+-- Helper: Make any frame draggable via mouse or touch
+local function makeDraggable(dragHandle, targetFrame)
+	local dragging = false
+	local dragInput = nil
+	local dragStart = nil
+	local startPos = nil
 
-	UI.ApplyCorner(btn, 6)
-	UI.ApplyStroke(btn, 0.82, 1)
-
-	if callback then
-		btn.MouseButton1Click:Connect(callback)
+	local function update(input)
+		local delta = input.Position - dragStart
+		targetFrame.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
 	end
+
+	dragHandle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = targetFrame.Position
+
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+			end)
+		end
+	end)
+
+	dragHandle.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			dragInput = input
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if input == dragInput and dragging then
+			update(input)
+		end
+	end)
+end
+
+-- ScreenGui Setup
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "KerrHubUI"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = parentTarget
+
+-- Notification Banner
+local notifFrame = Instance.new("Frame")
+notifFrame.Name = "Notification"
+notifFrame.Size = UDim2.new(0, 280, 0, 44)
+notifFrame.Position = UDim2.new(0.5, -140, 0, -60)
+notifFrame.BackgroundColor3 = Theme.Panel
+notifFrame.Parent = screenGui
+addCorner(notifFrame, 8)
+addStroke(notifFrame, Theme.Accent, 1.2)
+
+local notifLabel = Instance.new("TextLabel")
+notifLabel.Size = UDim2.new(1, -20, 1, 0)
+notifLabel.Position = UDim2.new(0, 10, 0, 0)
+notifLabel.BackgroundTransparency = 1
+notifLabel.Text = "Kerr Hub Loaded"
+notifLabel.TextColor3 = Theme.Text
+notifLabel.Font = Enum.Font.GothamMedium
+notifLabel.TextSize = 13
+notifLabel.TextXAlignment = Enum.TextXAlignment.Center
+notifLabel.Parent = notifFrame
+
+local function notify(message)
+	notifLabel.Text = message
+	TweenService:Create(notifFrame, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = UDim2.new(0.5, -140, 0, 18)
+	}):Play()
+	task.delay(2.2, function()
+		if notifFrame and notifFrame.Parent then
+			TweenService:Create(notifFrame, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				Position = UDim2.new(0.5, -140, 0, -60)
+			}):Play()
+		end
+	end)
+end
+
+-- Main Window (Responsive for Windows & Mobile)
+local mainWidth = isMobile and 460 or 540
+local mainHeight = isMobile and 300 or 350
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainWindow"
+mainFrame.Size = UDim2.new(0, mainWidth, 0, mainHeight)
+mainFrame.Position = UDim2.new(0.5, -mainWidth / 2, 0.5, -mainHeight / 2)
+mainFrame.BackgroundColor3 = Theme.Background
+mainFrame.ClipsDescendants = true
+mainFrame.Parent = screenGui
+addCorner(mainFrame, 12)
+addStroke(mainFrame, Theme.Border, 1.2)
+
+-- Clamp window on very small mobile viewports
+local uiScale = Instance.new("UIScale")
+uiScale.Parent = mainFrame
+
+local function refreshScale()
+	local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+	local scaleX = (viewport.X - 24) / mainWidth
+	local scaleY = (viewport.Y - 24) / mainHeight
+	uiScale.Scale = math.clamp(math.min(scaleX, scaleY, 1), 0.65, 1)
+end
+refreshScale()
+if workspace.CurrentCamera then
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(refreshScale)
+end
+
+-- Top Bar
+local topBar = Instance.new("Frame")
+topBar.Name = "TopBar"
+topBar.Size = UDim2.new(1, 0, 0, 42)
+topBar.BackgroundColor3 = Theme.Panel
+topBar.BorderSizePixel = 0
+topBar.Parent = mainFrame
+addCorner(topBar, 12)
+
+-- Fix bottom corners of TopBar
+local topBarCover = Instance.new("Frame")
+topBarCover.Size = UDim2.new(1, 0, 0, 12)
+topBarCover.Position = UDim2.new(0, 0, 1, -12)
+topBarCover.BackgroundColor3 = Theme.Panel
+topBarCover.BorderSizePixel = 0
+topBarCover.Parent = topBar
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(0, 200, 1, 0)
+titleLabel.Position = UDim2.new(0, 14, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "KERR HUB"
+titleLabel.TextColor3 = Theme.Text
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 15
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = topBar
+
+local badgeLabel = Instance.new("TextLabel")
+badgeLabel.Size = UDim2.new(0, 90, 0, 20)
+badgeLabel.Position = UDim2.new(0, 102, 0.5, -10)
+badgeLabel.BackgroundColor3 = Theme.AccentSoft
+badgeLabel.Text = isMobile and "MOBILE" or "DESKTOP"
+badgeLabel.TextColor3 = Theme.Text
+badgeLabel.Font = Enum.Font.GothamBold
+badgeLabel.TextSize = 10
+badgeLabel.Parent = topBar
+addCorner(badgeLabel, 6)
+
+-- Minimize & Close Buttons
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 28, 0, 28)
+closeBtn.Position = UDim2.new(1, -36, 0.5, -14)
+closeBtn.BackgroundColor3 = Theme.PanelHover
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Theme.Text
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 13
+closeBtn.Parent = topBar
+addCorner(closeBtn, 6)
+
+local minimizeBtn = Instance.new("TextButton")
+minimizeBtn.Size = UDim2.new(0, 28, 0, 28)
+minimizeBtn.Position = UDim2.new(1, -70, 0.5, -14)
+minimizeBtn.BackgroundColor3 = Theme.PanelHover
+minimizeBtn.Text = "-"
+minimizeBtn.TextColor3 = Theme.Text
+minimizeBtn.Font = Enum.Font.GothamBold
+minimizeBtn.TextSize = 15
+minimizeBtn.Parent = topBar
+addCorner(minimizeBtn, 6)
+
+makeDraggable(topBar, mainFrame)
+
+-- Floating Quick-Toggle Button (Great for Mobile & quick access)
+local toggleFloatBtn = Instance.new("TextButton")
+toggleFloatBtn.Name = "KerrFloatToggle"
+toggleFloatBtn.Size = UDim2.new(0, 48, 0, 48)
+toggleFloatBtn.Position = UDim2.new(0, 16, 0.5, -24)
+toggleFloatBtn.BackgroundColor3 = Theme.Accent
+toggleFloatBtn.Text = "KH"
+toggleFloatBtn.TextColor3 = Theme.Text
+toggleFloatBtn.Font = Enum.Font.GothamBold
+toggleFloatBtn.TextSize = 15
+toggleFloatBtn.Parent = screenGui
+addCorner(toggleFloatBtn, 24)
+addStroke(toggleFloatBtn, Theme.Text, 1.5)
+makeDraggable(toggleFloatBtn, toggleFloatBtn)
+
+local function setHubVisible(visible)
+	mainFrame.Visible = visible
+end
+
+toggleFloatBtn.MouseButton1Click:Connect(function()
+	setHubVisible(not mainFrame.Visible)
+end)
+
+minimizeBtn.MouseButton1Click:Connect(function()
+	setHubVisible(false)
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+	screenGui:Destroy()
+end)
+
+-- Optional PC Keybind (RightShift)
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then return end
+	if input.KeyCode == Enum.KeyCode.RightShift and screenGui.Parent then
+		setHubVisible(not mainFrame.Visible)
+	end
+end)
+
+-- Left Sidebar (Tabs)
+local sidebarWidth = isMobile and 118 or 135
+local sidebar = Instance.new("Frame")
+sidebar.Name = "Sidebar"
+sidebar.Size = UDim2.new(0, sidebarWidth, 1, -42)
+sidebar.Position = UDim2.new(0, 0, 0, 42)
+sidebar.BackgroundColor3 = Theme.Panel
+sidebar.BorderSizePixel = 0
+sidebar.Parent = mainFrame
+addCorner(sidebar, 12)
+
+local sidebarList = Instance.new("UIListLayout")
+sidebarList.Padding = UDim.new(0, 6)
+sidebarList.SortOrder = Enum.SortOrder.LayoutOrder
+sidebarList.Parent = sidebar
+
+local sidebarPad = Instance.new("UIPadding")
+sidebarPad.PaddingTop = UDim.new(0, 10)
+sidebarPad.PaddingLeft = UDim.new(0, 8)
+sidebarPad.PaddingRight = UDim.new(0, 8)
+sidebarPad.Parent = sidebar
+
+-- Content Area
+local contentArea = Instance.new("Frame")
+contentArea.Name = "ContentArea"
+contentArea.Size = UDim2.new(1, -sidebarWidth, 1, -42)
+contentArea.Position = UDim2.new(0, sidebarWidth, 0, 42)
+contentArea.BackgroundTransparency = 1
+contentArea.Parent = mainFrame
+
+-- Tab Factory
+local tabs = {}
+local activeTabButton = nil
+
+local function createTab(name)
+	local tabBtn = Instance.new("TextButton")
+	tabBtn.Name = name .. "TabBtn"
+	tabBtn.Size = UDim2.new(1, 0, 0, 34)
+	tabBtn.BackgroundColor3 = Theme.Background
+	tabBtn.Text = name
+	tabBtn.TextColor3 = Theme.SubText
+	tabBtn.Font = Enum.Font.GothamMedium
+	tabBtn.TextSize = 12
+	tabBtn.Parent = sidebar
+	addCorner(tabBtn, 7)
+
+	local page = Instance.new("ScrollingFrame")
+	page.Name = name .. "Page"
+	page.Size = UDim2.new(1, 0, 1, 0)
+	page.BackgroundTransparency = 1
+	page.ScrollBarThickness = isMobile and 5 or 3
+	page.ScrollBarImageColor3 = Theme.Accent
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	page.Visible = false
+	page.Parent = contentArea
+
+	local pageList = Instance.new("UIListLayout")
+	pageList.Padding = UDim.new(0, 8)
+	pageList.SortOrder = Enum.SortOrder.LayoutOrder
+	pageList.Parent = page
+
+	local pagePad = Instance.new("UIPadding")
+	pagePad.PaddingTop = UDim.new(0, 10)
+	pagePad.PaddingLeft = UDim.new(0, 10)
+	pagePad.PaddingRight = UDim.new(0, 10)
+	pagePad.PaddingBottom = UDim.new(0, 12)
+	pagePad.Parent = page
+
+	local function activate()
+		for _, t in ipairs(tabs) do
+			t.Page.Visible = false
+			t.Button.BackgroundColor3 = Theme.Background
+			t.Button.TextColor3 = Theme.SubText
+		end
+		page.Visible = true
+		tabBtn.BackgroundColor3 = Theme.Accent
+		tabBtn.TextColor3 = Theme.Text
+		activeTabButton = tabBtn
+	end
+
+	tabBtn.MouseButton1Click:Connect(activate)
+
+	local tabObj = {
+		Name = name,
+		Button = tabBtn,
+		Page = page,
+		Activate = activate,
+	}
+	table.insert(tabs, tabObj)
+
+	if #tabs == 1 then
+		activate()
+	end
+
+	return tabObj
+end
+
+-- Component Builders
+local function addButton(tab, labelText, callback)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, 0, 0, 38)
+	btn.BackgroundColor3 = Theme.Panel
+	btn.Text = labelText
+	btn.TextColor3 = Theme.Text
+	btn.Font = Enum.Font.GothamMedium
+	btn.TextSize = 13
+	btn.Parent = tab.Page
+	addCorner(btn, 8)
+	addStroke(btn, Theme.Border, 1)
+
+	btn.MouseButton1Click:Connect(function()
+		TweenService:Create(btn, TweenInfo.new(0.1), {BackgroundColor3 = Theme.AccentSoft}):Play()
+		task.delay(0.12, function()
+			if btn and btn.Parent then
+				TweenService:Create(btn, TweenInfo.new(0.15), {BackgroundColor3 = Theme.Panel}):Play()
+			end
+		end)
+		if callback then
+			callback()
+		end
+	end)
 
 	return btn
 end
 
-function UI.CreateToggle(parent, labelText, defaultState, callback)
+local function addToggle(tab, labelText, defaultState, callback)
 	local state = defaultState or false
 
-	local holder = Instance.new("Frame")
-	holder.Size = UDim2.new(1, 0, 0, 36)
-	holder.BackgroundColor3 = Theme.Accent
-	holder.BorderSizePixel = 0
-	holder.Parent = parent
-
-	UI.ApplyCorner(holder, 6)
-	UI.ApplyStroke(holder, 0.85, 1)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 40)
+	row.BackgroundColor3 = Theme.Panel
+	row.Parent = tab.Page
+	addCorner(row, 8)
+	addStroke(row, Theme.Border, 1)
 
 	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, -64, 1, 0)
-	label.Position = UDim2.fromOffset(12, 0)
+	label.Size = UDim2.new(1, -68, 1, 0)
+	label.Position = UDim2.new(0, 12, 0, 0)
 	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.Gotham
 	label.Text = labelText
 	label.TextColor3 = Theme.Text
+	label.Font = Enum.Font.GothamMedium
 	label.TextSize = 13
 	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Parent = holder
+	label.Parent = row
 
-	local pill = Instance.new("TextButton")
-	pill.Size = UDim2.fromOffset(40, 20)
-	pill.Position = UDim2.new(1, -50, 0.5, -10)
-	pill.BorderSizePixel = 0
-	pill.Text = ""
-	pill.AutoButtonColor = false
-	pill.Parent = holder
-
-	UI.ApplyCorner(pill, 10)
+	local switch = Instance.new("TextButton")
+	switch.Size = UDim2.new(0, 44, 0, 24)
+	switch.Position = UDim2.new(1, -54, 0.5, -12)
+	switch.BackgroundColor3 = state and Theme.Accent or Theme.ToggleOff
+	switch.Text = ""
+	switch.Parent = row
+	addCorner(switch, 12)
 
 	local knob = Instance.new("Frame")
-	knob.Size = UDim2.fromOffset(14, 14)
-	knob.Position = UDim2.fromOffset(3, 3)
+	knob.Size = UDim2.new(0, 18, 0, 18)
+	knob.Position = state and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
 	knob.BackgroundColor3 = Theme.Text
-	knob.BorderSizePixel = 0
-	knob.Parent = pill
+	knob.Parent = switch
+	addCorner(knob, 9)
 
-	UI.ApplyCorner(knob, 7)
-
-	local function refreshVisual()
-		pill.BackgroundColor3 = state and Theme.Button or Theme.Background
-		knob.Position = state and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3)
+	local function setState(newState, fireCallback)
+		state = newState
+		TweenService:Create(switch, TweenInfo.new(0.16), {
+			BackgroundColor3 = state and Theme.Accent or Theme.ToggleOff
+		}):Play()
+		TweenService:Create(knob, TweenInfo.new(0.16), {
+			Position = state and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
+		}):Play()
+		if fireCallback and callback then
+			callback(state)
+		end
 	end
 
-	refreshVisual()
+	switch.MouseButton1Click:Connect(function()
+		setState(not state, true)
+	end)
 
-	pill.MouseButton1Click:Connect(function()
-		state = not state
-		refreshVisual()
+	return {
+		Set = function(val) setState(val, true) end,
+		Get = function() return state end
+	}
+end
+
+local function addSlider(tab, labelText, minVal, maxVal, defaultVal, callback)
+	local currentVal = math.clamp(defaultVal or minVal, minVal, maxVal)
+	local sliding = false
+
+	local container = Instance.new("Frame")
+	container.Size = UDim2.new(1, 0, 0, 52)
+	container.BackgroundColor3 = Theme.Panel
+	container.Parent = tab.Page
+	addCorner(container, 8)
+	addStroke(container, Theme.Border, 1)
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(0.7, 0, 0, 22)
+	title.Position = UDim2.new(0, 12, 0, 4)
+	title.BackgroundTransparency = 1
+	title.Text = labelText
+	title.TextColor3 = Theme.Text
+	title.Font = Enum.Font.GothamMedium
+	title.TextSize = 12
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = container
+
+	local valueLbl = Instance.new("TextLabel")
+	valueLbl.Size = UDim2.new(0.3, -12, 0, 22)
+	valueLbl.Position = UDim2.new(0.7, 0, 0, 4)
+	valueLbl.BackgroundTransparency = 1
+	valueLbl.Text = tostring(currentVal)
+	valueLbl.TextColor3 = Theme.SubText
+	valueLbl.Font = Enum.Font.GothamBold
+	valueLbl.TextSize = 12
+	valueLbl.TextXAlignment = Enum.TextXAlignment.Right
+	valueLbl.Parent = container
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(1, -24, 0, 8)
+	track.Position = UDim2.new(0, 12, 0, 33)
+	track.BackgroundColor3 = Theme.ToggleOff
+	track.Parent = container
+	addCorner(track, 4)
+
+	local fill = Instance.new("Frame")
+	local initRatio = (currentVal - minVal) / math.max(maxVal - minVal, 1)
+	fill.Size = UDim2.new(initRatio, 0, 1, 0)
+	fill.BackgroundColor3 = Theme.Accent
+	fill.Parent = track
+	addCorner(fill, 4)
+
+	local function updateFromInput(input)
+		local absPos = track.AbsolutePosition.X
+		local absSize = math.max(track.AbsoluteSize.X, 1)
+		local ratio = math.clamp((input.Position.X - absPos) / absSize, 0, 1)
+		local snapped = math.floor((minVal + (maxVal - minVal) * ratio) + 0.5)
+		currentVal = snapped
+		local finalRatio = (currentVal - minVal) / math.max(maxVal - minVal, 1)
+		fill.Size = UDim2.new(finalRatio, 0, 1, 0)
+		valueLbl.Text = tostring(currentVal)
 		if callback then
-			callback(state)
+			callback(currentVal)
+		end
+	end
+
+	track.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			sliding = true
+			updateFromInput(input)
 		end
 	end)
 
-	return holder
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			sliding = false
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			updateFromInput(input)
+		end
+	end)
 end
 
-return UI
+-- Sample Tabs & Controls
+local mainTab = createTab("Main")
+local playerTab = createTab("Player")
+local miscTab = createTab("Misc")
+
+addButton(mainTab, "Test Notification", function()
+	notify("Kerr Hub action triggered!")
+end)
+
+addToggle(mainTab, "Auto Farm (Example)", false, function(enabled)
+	notify("Auto Farm: " .. (enabled and "ON" or "OFF"))
+end)
+
+addSlider(playerTab, "WalkSpeed", 16, 120, 16, function(val)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = val
+	end
+end)
+
+addSlider(playerTab, "JumpPower", 50, 200, 50, function(val)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.JumpPower = val
+	end
+end)
+
+addButton(miscTab, "Rejoin Server", function()
+	local TeleportService = game:GetService("TeleportService")
+	TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
+end)
+
+notify("Welcome to Kerr Hub (" .. (isMobile and "Mobile" or "Windows") .. ")")
