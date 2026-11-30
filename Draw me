@@ -1,4 +1,4 @@
---by kanl
+--by kerrhub
 -- UI design by biyxznd
 
 local Players = game:GetService("Players")
@@ -10,9 +10,9 @@ local LocalPlayer = Players.LocalPlayer
 
 -- UI Configuration (biyxznd Black & White Aesthetic UI Design)
 local Config = {
-	FolderName = "Kerr hub",
-	HubName = "Credibility",
-	Subtitle = "@Muppet61 • monochrome ui",
+	FolderName = "kerrhub",
+	HubName = "Kerr hub",
+	Subtitle = "wtf.biyxznd",
 	LogoUrl = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg",
 	BackgroundUrl = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/_.jpeg",
 	BackgroundTransparency = 0.72,
@@ -580,7 +580,7 @@ local function makeDraggable(targetFrame, onTap)
 	end)
 
 	targetFrame.InputChanged:Connect(function(input)
-		if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType.MouseMovement) then
+		if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
 			activeInput = input
 		end
 	end)
