@@ -46,6 +46,7 @@ local Config = {
     SilentAim = false,
     AimPrediction = true,
     AimPredictionLead = 0.11,
+    ProjectileSpeed = 160,
     AimTargetPart = "Head",
     SingleShot = false,
     FOVRadius = 160,
@@ -225,6 +226,9 @@ local originalHitboxSizes = {}
 local isFlinging = false
 local isKillAllRunning = false
 local selectedFlingPlayerName = nil
+
+-- Aim Prediction state tracker (1: Acceleration, 3: EMA Smoothing, 4: Airborne State)
+local aimTrackerState = {}
 
 local function safeDrawingNew(className)
     if not Drawing or not Drawing.new then return nil end
@@ -497,6 +501,53 @@ local function getKnifeOriginPart(knife, root)
     return root
 end
 
+-- ENHANCED AIM PREDICTION (1: Acceleration, 2: Travel Time, 3: EMA Smoothing, 4: Jump/Fall State)
+local function updateAimTracker(targetKey, rawVel, rawPos, now)
+    local entry = aimTrackerState[targetKey]
+    if not entry then
+        entry = {
+            smoothVel = rawVel,
+            smoothAccel = Vector3.zero,
+            smoothPos = rawPos,
+            lastVel = rawVel,
+            lastSampleTime = now
+        }
+        aimTrackerState[targetKey] = entry
+        return entry
+    end
+
+    local dt = now - entry.lastSampleTime
+    if dt > 0.004 and dt < 0.25 then
+        -- 3. EMA smoothing for velocity & position to filter out frame jitter
+        local velAlpha = math.clamp(dt * 18, 0.2, 0.75)
+        local posAlpha = math.clamp(dt * 24, 0.3, 0.85)
+        local nextSmoothVel = entry.smoothVel:Lerp(rawVel, velAlpha)
+        entry.smoothPos = entry.smoothPos:Lerp(rawPos, posAlpha)
+
+        -- 1. Acceleration / velocity delta calculation with safe clamping
+        local rawAccel = (nextSmoothVel - entry.lastVel) / dt
+        local clampedAccel = Vector3.new(
+            math.clamp(rawAccel.X, -85, 85),
+            math.clamp(rawAccel.Y, -95, 95),
+            math.clamp(rawAccel.Z, -85, 85)
+        )
+        local accelAlpha = math.clamp(dt * 12, 0.15, 0.6)
+        entry.smoothAccel = entry.smoothAccel:Lerp(clampedAccel, accelAlpha)
+
+        entry.smoothVel = nextSmoothVel
+        entry.lastVel = nextSmoothVel
+        entry.lastSampleTime = now
+    elseif dt >= 0.25 then
+        entry.smoothVel = rawVel
+        entry.smoothAccel = Vector3.zero
+        entry.smoothPos = rawPos
+        entry.lastVel = rawVel
+        entry.lastSampleTime = now
+    end
+
+    return entry
+end
+
 local function computeAimPos(targetCharOrRoot)
     if not targetCharOrRoot then return nil end
     local tRoot = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot or getRootPart(targetCharOrRoot)
@@ -514,33 +565,51 @@ local function computeAimPos(targetCharOrRoot)
     local aimPos = aimPart.Position
 
     if Config.AimPrediction then
-        local leadSec = math.clamp(tonumber(Config.AimPredictionLead) or 0.11, 0, 0.35)
-        local vel = aimPart.AssemblyLinearVelocity or tRoot.AssemblyLinearVelocity or Vector3.zero
-        local horizVel = Vector3.new(vel.X, 0, vel.Z)
-        local horizSpeed = horizVel.Magnitude
+        local now = tick()
+        local rawVel = aimPart.AssemblyLinearVelocity or tRoot.AssemblyLinearVelocity or Vector3.zero
+        local trackerKey = tChar or tRoot
+        local tracked = updateAimTracker(trackerKey, rawVel, aimPos, now)
 
-        if horizSpeed > 1.2 then
-            local clampedSpeed = math.min(horizSpeed, 52)
-            local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
-            local distScale = 1
-            if myRoot then
-                local dist = (myRoot.Position - tRoot.Position).Magnitude
-                distScale = math.clamp(0.75 + (dist / 140), 0.72, 1.35)
-            end
-            local effectiveLead = leadSec * distScale
-            local clampedHoriz = horizVel.Unit * clampedSpeed
-            local vertVel = math.clamp(vel.Y, -28, 28)
-            aimPos = aimPos + Vector3.new(
-                clampedHoriz.X * effectiveLead,
-                vertVel * (effectiveLead * 0.45),
-                clampedHoriz.Z * effectiveLead
-            )
-        else
-            local vertVel = math.clamp(vel.Y, -22, 22)
-            if math.abs(vertVel) > 2 then
-                aimPos = aimPos + Vector3.new(0, vertVel * (leadSec * 0.35), 0)
-            end
+        -- 4. Jump / Fall / Grounded state awareness
+        local tHum = tChar and getHumanoid(tChar)
+        local humState = tHum and tHum:GetState() or nil
+        local isAirborne = (humState == Enum.HumanoidStateType.Freefall or humState == Enum.HumanoidStateType.Jumping)
+            or (tHum and tHum.FloorMaterial == Enum.Material.Air and math.abs(tracked.smoothVel.Y) > 2.5)
+
+        local baseLead = math.clamp(tonumber(Config.AimPredictionLead) or 0.11, 0, 0.25)
+        local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
+        local dist = myRoot and (myRoot.Position - aimPos).Magnitude or 0
+
+        -- 2. Projectile / Travel Time calculation blended with base lead
+        local projSpeed = math.max(tonumber(Config.ProjectileSpeed) or 160, 25)
+        local travelTime = dist / projSpeed
+        local distScale = math.clamp(0.75 + (dist / 160), 0.72, 1.35)
+        local leadTime = math.clamp((baseLead * distScale) + (travelTime * 0.65), 0, 0.35)
+
+        -- Smoothed horizontal velocity (3)
+        local horizVel = Vector3.new(tracked.smoothVel.X, 0, tracked.smoothVel.Z)
+        local horizSpeed = horizVel.Magnitude
+        local horizDisp = Vector3.zero
+
+        if horizSpeed > 1.0 then
+            local clampedHorizVel = horizVel.Unit * math.min(horizSpeed, 52)
+            local horizAccel = Vector3.new(tracked.smoothAccel.X, 0, tracked.smoothAccel.Z)
+            -- 1. Kinematic lead: v*t + 0.5*a*t^2
+            horizDisp = (clampedHorizVel * leadTime) + (horizAccel * (0.5 * leadTime * leadTime))
         end
+
+        -- Vertical lead tuned by jump/fall vs grounded state (4)
+        local vertVel = math.clamp(tracked.smoothVel.Y, -45, 45)
+        local vertDisp = 0
+        if isAirborne then
+            local vertAccelY = math.clamp(tracked.smoothAccel.Y, -98.1, 45)
+            vertDisp = (vertVel * (leadTime * 0.72)) + (0.5 * vertAccelY * (leadTime * leadTime) * 0.55)
+        elseif math.abs(vertVel) > 2 then
+            vertDisp = vertVel * (leadTime * 0.35)
+        end
+
+        local smoothedBasePos = tracked.smoothPos:Lerp(aimPos, 0.45)
+        aimPos = smoothedBasePos + Vector3.new(horizDisp.X, vertDisp, horizDisp.Z)
     end
 
     return aimPos
@@ -3326,14 +3395,15 @@ local function Main()
 
     ctrls.AutoShoot = toggleRow(combatLeft, 1, "Auto Shoot Murderer", "Auto-fires revolver with silent aim", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
     ctrls.SilentAim = toggleRow(combatLeft, 2, "Sheriff Silent Aim", "Snaps gun shots to target aim point", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
-    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Distance-scaled lead & velocity prediction", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
+    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Accel, travel-time, EMA & jump/fall lead", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
     ctrls.AimPredictionLead = sliderRow(combatLeft, 4, "Prediction Lead Time", 0, 0.25, Config.AimPredictionLead, "s", function(v) Config.AimPredictionLead = v end, true)
-    ctrls.AimTargetPart = dropdownRow(combatLeft, 5, "Prediction Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
-    ctrls.SingleShot = toggleRow(combatLeft, 6, "Single Shot Lock", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
-    ctrls.GrabGunAuto = toggleRow(combatLeft, 7, "Full Gun Grabber", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
-    ctrls.ShowFOV = toggleRow(combatLeft, 8, "Show FOV Circle", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
-    ctrls.FOVRadius = sliderRow(combatLeft, 9, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
-    ctrls.GunGrabDist = sliderRow(combatLeft, 10, "Gun Grab Distance", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
+    ctrls.ProjectileSpeed = sliderRow(combatLeft, 5, "Projectile Speed", 40, 400, Config.ProjectileSpeed, " st/s", function(v) Config.ProjectileSpeed = v end)
+    ctrls.AimTargetPart = dropdownRow(combatLeft, 6, "Prediction Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
+    ctrls.SingleShot = toggleRow(combatLeft, 7, "Single Shot Lock", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
+    ctrls.GrabGunAuto = toggleRow(combatLeft, 8, "Full Gun Grabber", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
+    ctrls.ShowFOV = toggleRow(combatLeft, 9, "Show FOV Circle", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
+    ctrls.FOVRadius = sliderRow(combatLeft, 10, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
+    ctrls.GunGrabDist = sliderRow(combatLeft, 11, "Gun Grab Distance", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
 
     ctrls.KillAll1s = toggleRow(combatRight, 1, "Kill All (1s)", "Triggers fast 1s kill pass across targets", nil, function(v)
         Config.KillAll1s = v
@@ -4920,6 +4990,7 @@ local function Main()
             local h = c:WaitForChild("Humanoid", 5)
             if h then
                 h.Died:Connect(function()
+                    aimTrackerState[c] = nil
                     removeCS2BoxForId(p.UserId)
                     removeSkeletonForId(p.UserId)
                     table.insert(deadPlayersList, p.Name)
@@ -4945,6 +5016,9 @@ local function Main()
     end))
 
     table.insert(activeConnections, Players.PlayerRemoving:Connect(function(p)
+        if p and p.Character then
+            aimTrackerState[p.Character] = nil
+        end
         removeCS2BoxForId(p.UserId)
         removeSkeletonForId(p.UserId)
     end))
@@ -4964,6 +5038,7 @@ local function Main()
             pcall(function() conn:Disconnect() end)
         end
         activeConnections = {}
+        aimTrackerState = {}
         clearESPCategory("")
         clearCS2Boxes()
         clearSkeletons()
