@@ -14,7 +14,7 @@ local Config = {
 	HubName = "Kerr hub",
 	Subtitle = "wtf.biyxznd",
 	LogoUrl = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg",
-	BackgroundUrl = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/_.jpeg",
+	BackgroundUrl = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/25880d5d2c1051f65eaaded0bbf6e672.jpg",
 	BackgroundTransparency = 0.72,
 }
 
