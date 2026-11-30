@@ -34,6 +34,232 @@ local DEFAULT_BG_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/
 local DEFAULT_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
 local DEFAULT_TOGGLE_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
 
+local ANIMATION_BUNDLES = {
+    Cartoony = {
+        idle1 = "rbxassetid://782841498",
+        idle2 = "rbxassetid://782845736",
+        walk = "rbxassetid://782843345",
+        run = "rbxassetid://782842708",
+        jump = "rbxassetid://782847020",
+        fall = "rbxassetid://782846423",
+        climb = "rbxassetid://782843869",
+        swim = "rbxassetid://782844582"
+    },
+    Ninja = {
+        idle1 = "rbxassetid://656117400",
+        idle2 = "rbxassetid://656118341",
+        walk = "rbxassetid://656121766",
+        run = "rbxassetid://656118852",
+        jump = "rbxassetid://656117878",
+        fall = "rbxassetid://656115606",
+        climb = "rbxassetid://656114359",
+        swim = "rbxassetid://656119721"
+    },
+    Werewolf = {
+        idle1 = "rbxassetid://1083195517",
+        idle2 = "rbxassetid://1083214717",
+        walk = "rbxassetid://1083178339",
+        run = "rbxassetid://1083216690",
+        jump = "rbxassetid://1083218792",
+        fall = "rbxassetid://1083189019",
+        climb = "rbxassetid://1083182000",
+        swim = "rbxassetid://1083222527"
+    },
+    Zombie = {
+        idle1 = "rbxassetid://616158929",
+        idle2 = "rbxassetid://616160636",
+        walk = "rbxassetid://616168032",
+        run = "rbxassetid://616163682",
+        jump = "rbxassetid://616161997",
+        fall = "rbxassetid://616157476",
+        climb = "rbxassetid://616156119",
+        swim = "rbxassetid://616165109"
+    },
+    Mage = {
+        idle1 = "rbxassetid://707742142",
+        idle2 = "rbxassetid://707855907",
+        walk = "rbxassetid://707897309",
+        run = "rbxassetid://707861613",
+        jump = "rbxassetid://707853694",
+        fall = "rbxassetid://707829716",
+        climb = "rbxassetid://707760868",
+        swim = "rbxassetid://707876443"
+    },
+    Elder = {
+        idle1 = "rbxassetid://845397899",
+        idle2 = "rbxassetid://845400520",
+        walk = "rbxassetid://845403856",
+        run = "rbxassetid://845386501",
+        jump = "rbxassetid://845398858",
+        fall = "rbxassetid://845396048",
+        climb = "rbxassetid://845392038",
+        swim = "rbxassetid://845401742"
+    },
+    Vampire = {
+        idle1 = "rbxassetid://1083445855",
+        idle2 = "rbxassetid://1083450166",
+        walk = "rbxassetid://1083473930",
+        run = "rbxassetid://1083462077",
+        jump = "rbxassetid://1083455352",
+        fall = "rbxassetid://1083443587",
+        climb = "rbxassetid://1083439238",
+        swim = "rbxassetid://1083464683"
+    },
+    Pirate = {
+        idle1 = "rbxassetid://750781874",
+        idle2 = "rbxassetid://750782770",
+        walk = "rbxassetid://750785693",
+        run = "rbxassetid://750783738",
+        jump = "rbxassetid://750782230",
+        fall = "rbxassetid://750780242",
+        climb = "rbxassetid://750779899",
+        swim = "rbxassetid://750784579"
+    },
+    Knight = {
+        idle1 = "rbxassetid://657595757",
+        idle2 = "rbxassetid://657568135",
+        walk = "rbxassetid://657552124",
+        run = "rbxassetid://657564596",
+        jump = "rbxassetid://658409194",
+        fall = "rbxassetid://657600338",
+        climb = "rbxassetid://658360781",
+        swim = "rbxassetid://657560551"
+    },
+    Astronaut = {
+        idle1 = "rbxassetid://891621366",
+        idle2 = "rbxassetid://891633237",
+        walk = "rbxassetid://891667138",
+        run = "rbxassetid://891636393",
+        jump = "rbxassetid://891627522",
+        fall = "rbxassetid://891617961",
+        climb = "rbxassetid://891609353",
+        swim = "rbxassetid://891663592"
+    },
+    Superhero = {
+        idle1 = "rbxassetid://616111295",
+        idle2 = "rbxassetid://616113536",
+        walk = "rbxassetid://616122287",
+        run = "rbxassetid://616117076",
+        jump = "rbxassetid://616115533",
+        fall = "rbxassetid://616108001",
+        climb = "rbxassetid://616104706",
+        swim = "rbxassetid://616119360"
+    },
+    Toy = {
+        idle1 = "rbxassetid://782841498",
+        idle2 = "rbxassetid://782845736",
+        walk = "rbxassetid://782843345",
+        run = "rbxassetid://782842708",
+        jump = "rbxassetid://782847020",
+        fall = "rbxassetid://782846423",
+        climb = "rbxassetid://782843869",
+        swim = "rbxassetid://782844582"
+    },
+    Levitation = {
+        idle1 = "rbxassetid://616006778",
+        idle2 = "rbxassetid://616008087",
+        walk = "rbxassetid://616013216",
+        run = "rbxassetid://616010382",
+        jump = "rbxassetid://616008936",
+        fall = "rbxassetid://616005863",
+        climb = "rbxassetid://616003713",
+        swim = "rbxassetid://616011509"
+    },
+    Robot = {
+        idle1 = "rbxassetid://616088211",
+        idle2 = "rbxassetid://616089559",
+        walk = "rbxassetid://616095330",
+        run = "rbxassetid://616091570",
+        jump = "rbxassetid://616090535",
+        fall = "rbxassetid://616087089",
+        climb = "rbxassetid://616086039",
+        swim = "rbxassetid://616092998"
+    },
+    Bubbly = {
+        idle1 = "rbxassetid://910004836",
+        idle2 = "rbxassetid://910007272",
+        walk = "rbxassetid://910034836",
+        run = "rbxassetid://910025107",
+        jump = "rbxassetid://910016857",
+        fall = "rbxassetid://910001910",
+        climb = "rbxassetid://909997997",
+        swim = "rbxassetid://910028158"
+    },
+    Stylish = {
+        idle1 = "rbxassetid://616136790",
+        idle2 = "rbxassetid://616138447",
+        walk = "rbxassetid://616146177",
+        run = "rbxassetid://616140816",
+        jump = "rbxassetid://616139451",
+        fall = "rbxassetid://616134815",
+        climb = "rbxassetid://616133594",
+        swim = "rbxassetid://616143378"
+    },
+    Popstar = {
+        idle1 = "rbxassetid://1212900995",
+        idle2 = "rbxassetid://1212900985",
+        walk = "rbxassetid://1212980338",
+        run = "rbxassetid://1212980348",
+        jump = "rbxassetid://1212954642",
+        fall = "rbxassetid://1212900995",
+        climb = "rbxassetid://1213044953",
+        swim = "rbxassetid://1212856902"
+    },
+    Sneaky = {
+        idle1 = "rbxassetid://1132473843",
+        idle2 = "rbxassetid://1132477671",
+        walk = "rbxassetid://1132510133",
+        run = "rbxassetid://1132494274",
+        jump = "rbxassetid://1132489853",
+        fall = "rbxassetid://1132469004",
+        climb = "rbxassetid://1132461372",
+        swim = "rbxassetid://1132506407"
+    },
+    Rthro = {
+        idle1 = "rbxassetid://2510196951",
+        idle2 = "rbxassetid://2510197257",
+        walk = "rbxassetid://2510202577",
+        run = "rbxassetid://2510198475",
+        jump = "rbxassetid://2510197830",
+        fall = "rbxassetid://2510195892",
+        climb = "rbxassetid://2510192778",
+        swim = "rbxassetid://2510199791"
+    },
+    Default = {
+        idle1 = "rbxassetid://507766666",
+        idle2 = "rbxassetid://507766951",
+        walk = "rbxassetid://507777826",
+        run = "rbxassetid://507767714",
+        jump = "rbxassetid://507765000",
+        fall = "rbxassetid://507767968",
+        climb = "rbxassetid://507765644",
+        swim = "rbxassetid://507784897"
+    }
+}
+
+local ANIMATION_BUNDLE_ORDER = {
+    "Cartoony",
+    "Ninja",
+    "Werewolf",
+    "Zombie",
+    "Mage",
+    "Elder",
+    "Vampire",
+    "Pirate",
+    "Knight",
+    "Astronaut",
+    "Superhero",
+    "Toy",
+    "Levitation",
+    "Robot",
+    "Bubbly",
+    "Stylish",
+    "Popstar",
+    "Sneaky",
+    "Rthro",
+    "Default"
+}
+
 local Config = {
     RoundTimer = true,
     DeathNotifs = true,
@@ -43,13 +269,13 @@ local Config = {
     SoftClickSound = true,
 
     AutoShoot = false,
-    SilentAim = false,
+    SilentAim = true,
     AimPrediction = true,
-    AimPredictionLead = 0.11,
-    ProjectileSpeed = 160,
+    AimPredictionLead = 0.12,
+    ProjectileSpeed = 185,
     AimTargetPart = "Head",
     SingleShot = false,
-    FOVRadius = 160,
+    FOVRadius = 180,
     ShowFOV = false,
     GrabGunAuto = false,
     GunGrabDist = 300,
@@ -63,10 +289,6 @@ local Config = {
     ShowAuraRing = false,
     ProximityKnife = true,
     KnifeProxDist = 20,
-
-    HitboxExpander = false,
-    HitboxSize = 10,
-    HitboxTransparency = 0.6,
 
     FollowMurderer = false,
     FollowDist = 18,
@@ -82,7 +304,7 @@ local Config = {
     CoinESP = true,
 
     CoinFarm = false,
-    FarmSpeed = 42,
+    FarmSpeed = 52,
     FarmMethod = "Glide",
     SafeCoinFarm = true,
     SafeFarmRadius = 35,
@@ -92,14 +314,16 @@ local Config = {
 
     FlingPower = 130,
 
-    SaveSlot1 = nil,
-    SaveSlot2 = nil,
+    AnimationBundleEnabled = false,
+    AnimationBundle = "Ninja",
 
     SpeedEnabled = false,
     SpeedValue = 24,
     JumpEnabled = false,
     JumpValue = 50,
     InfiniteJump = false,
+    WallHop = false,
+    WallHopBoost = 52,
     Noclip = false,
 
     AntiVoid = true,
@@ -126,8 +350,8 @@ local function LoadSavedConfig()
         if ok and type(data) == "table" then
             for k, v in pairs(data) do
                 if Config[k] ~= nil then
-                    if type(v) == "table" and (k == "SaveSlot1" or k == "SaveSlot2") then
-                        Config[k] = CFrame.new(unpack(v))
+                    if typeof(v) == "EnumItem" then
+                        Config[k] = v.Name
                     else
                         Config[k] = v
                     end
@@ -152,9 +376,7 @@ local function AutoSaveConfig()
             end
             local payload = {}
             for k, v in pairs(Config) do
-                if typeof(v) == "CFrame" then
-                    payload[k] = {v:GetComponents()}
-                elseif typeof(v) == "EnumItem" then
+                if typeof(v) == "EnumItem" then
                     payload[k] = v.Name
                 else
                     payload[k] = v
@@ -222,13 +444,167 @@ local trackedTracers = {}
 local trackedCS2Boxes = {}
 local trackedSkeletons = {}
 local deadPlayersList = {}
-local originalHitboxSizes = {}
+local recentlyCollectedCoins = {}
 local isFlinging = false
 local isKillAllRunning = false
+local isTeleportingServer = false
 local selectedFlingPlayerName = nil
+local lastWallHopTick = 0
 
--- Aim Prediction state tracker (1: Acceleration, 3: EMA Smoothing, 4: Airborne State)
+-- Aim Prediction state tracker
 local aimTrackerState = {}
+
+-- Visible Animation Bundle state
+local animTrackCache = {}
+local activeAnimKey = nil
+local currentAnimTrack = nil
+
+local function stopActiveBundleTrack()
+    if currentAnimTrack then
+        pcall(function()
+            currentAnimTrack:Stop(0.12)
+        end)
+        currentAnimTrack = nil
+    end
+    activeAnimKey = nil
+end
+
+local function clearAnimTrackCache()
+    stopActiveBundleTrack()
+    for _, tr in pairs(animTrackCache) do
+        pcall(function()
+            tr:Stop(0)
+            tr:Destroy()
+        end)
+    end
+    animTrackCache = {}
+end
+
+local function applyBundleToAnimateScript(char, bundleName)
+    local bundle = ANIMATION_BUNDLES[bundleName] or ANIMATION_BUNDLES.Ninja
+    if not char or not bundle then return end
+
+    local animateScript = char:FindFirstChild("Animate")
+    if not animateScript then return end
+
+    local function setAnimFolderIds(folderName, ids)
+        local folder = animateScript:FindFirstChild(folderName)
+        if not folder then return end
+        local idx = 1
+        for _, child in ipairs(folder:GetChildren()) do
+            if child:IsA("Animation") then
+                local chosen = ids[idx] or ids[1]
+                if chosen then
+                    pcall(function() child.AnimationId = chosen end)
+                end
+                idx = idx + 1
+            end
+        end
+    end
+
+    setAnimFolderIds("idle", {bundle.idle1, bundle.idle2})
+    setAnimFolderIds("walk", {bundle.walk})
+    setAnimFolderIds("run", {bundle.run})
+    setAnimFolderIds("jump", {bundle.jump})
+    setAnimFolderIds("fall", {bundle.fall})
+    setAnimFolderIds("climb", {bundle.climb})
+    setAnimFolderIds("swim", {bundle.swim})
+end
+
+local function getOrLoadBundleTrack(hum, slotName, animId)
+    if not hum or not animId or animId == "" then return nil end
+    local cacheKey = tostring(hum) .. "_" .. slotName .. "_" .. animId
+    if animTrackCache[cacheKey] then
+        return animTrackCache[cacheKey]
+    end
+
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then
+        animator = Instance.new("Animator")
+        animator.Parent = hum
+    end
+
+    local animObj = Instance.new("Animation")
+    animObj.AnimationId = animId
+
+    local ok, track = pcall(function()
+        return animator:LoadAnimation(animObj)
+    end)
+    pcall(function() animObj:Destroy() end)
+
+    if ok and track then
+        track.Priority = Enum.AnimationPriority.Action
+        track.Looped = (slotName ~= "jump")
+        animTrackCache[cacheKey] = track
+        return track
+    end
+    return nil
+end
+
+local function updateVisibleBundleAnimations(char, hum, root)
+    if not Config.AnimationBundleEnabled or isFlinging or not char or not hum or not root or hum.Health <= 0 then
+        stopActiveBundleTrack()
+        return
+    end
+
+    local bundleName = Config.AnimationBundle or "Ninja"
+    local bundle = ANIMATION_BUNDLES[bundleName] or ANIMATION_BUNDLES.Ninja
+    applyBundleToAnimateScript(char, bundleName)
+
+    local state = hum:GetState()
+    local horizSpeed = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude
+    local vertVel = root.AssemblyLinearVelocity.Y
+
+    local desiredSlot = "idle1"
+    local desiredId = bundle.idle1
+
+    if state == Enum.HumanoidStateType.Swimming then
+        desiredSlot = "swim"
+        desiredId = bundle.swim
+    elseif state == Enum.HumanoidStateType.Climbing then
+        desiredSlot = "climb"
+        desiredId = bundle.climb
+    elseif state == Enum.HumanoidStateType.Jumping or (hum.FloorMaterial == Enum.Material.Air and vertVel > 6) then
+        desiredSlot = "jump"
+        desiredId = bundle.jump
+    elseif state == Enum.HumanoidStateType.Freefall or (hum.FloorMaterial == Enum.Material.Air and vertVel <= 6) then
+        desiredSlot = "fall"
+        desiredId = bundle.fall
+    elseif horizSpeed > 18 then
+        desiredSlot = "run"
+        desiredId = bundle.run
+    elseif horizSpeed > 1.2 then
+        desiredSlot = "walk"
+        desiredId = bundle.walk
+    else
+        if (math.floor(tick() / 4.5) % 2) == 1 then
+            desiredSlot = "idle2"
+            desiredId = bundle.idle2
+        else
+            desiredSlot = "idle1"
+            desiredId = bundle.idle1
+        end
+    end
+
+    local fullKey = bundleName .. ":" .. desiredSlot .. ":" .. desiredId
+    if activeAnimKey ~= fullKey then
+        if currentAnimTrack then
+            pcall(function() currentAnimTrack:Stop(0.12) end)
+        end
+        local newTrack = getOrLoadBundleTrack(hum, desiredSlot, desiredId)
+        if newTrack then
+            pcall(function()
+                newTrack:Play(0.12, 1, (desiredSlot == "walk" or desiredSlot == "run") and math.clamp(horizSpeed / 16, 0.75, 1.65) or 1)
+            end)
+            currentAnimTrack = newTrack
+            activeAnimKey = fullKey
+        end
+    elseif currentAnimTrack and (desiredSlot == "walk" or desiredSlot == "run") then
+        pcall(function()
+            currentAnimTrack:AdjustSpeed(math.clamp(horizSpeed / 16, 0.75, 1.65))
+        end)
+    end
+end
 
 local function safeDrawingNew(className)
     if not Drawing or not Drawing.new then return nil end
@@ -385,6 +761,88 @@ local function isPlayerAlive(p)
     return hum ~= nil and hum.Health > 0
 end
 
+-- WALL HOP ENGINE
+local function findNearbyWallNormal(char, root)
+    if not char or not root then return nil end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    local ignore = {char}
+    if espFolder then table.insert(ignore, espFolder) end
+    params.FilterDescendantsInstances = ignore
+    params.IgnoreWater = true
+
+    local origin = root.Position
+    local look = root.CFrame.LookVector
+    local flatLook = Vector3.new(look.X, 0, look.Z)
+    if flatLook.Magnitude < 0.05 then
+        flatLook = Vector3.new(0, 0, -1)
+    else
+        flatLook = flatLook.Unit
+    end
+    local rightVec = Vector3.new(-flatLook.Z, 0, flatLook.X)
+
+    local dirs = {
+        flatLook,
+        -flatLook,
+        rightVec,
+        -rightVec,
+        (flatLook + rightVec).Unit,
+        (flatLook - rightVec).Unit,
+        (-flatLook + rightVec).Unit,
+        (-flatLook - rightVec).Unit
+    }
+
+    local bestResult = nil
+    local bestDist = 3.8
+
+    for _, d in ipairs(dirs) do
+        local hit = Workspace:Raycast(origin, d * 3.8, params)
+        if hit and hit.Instance and hit.Instance:IsA("BasePart") and hit.Instance.CanCollide then
+            local normal = hit.Normal
+            if math.abs(normal.Y) < 0.68 and hit.Distance <= bestDist then
+                bestDist = hit.Distance
+                bestResult = {
+                    normal = Vector3.new(normal.X, 0, normal.Z).Unit,
+                    distance = hit.Distance
+                }
+            end
+        end
+    end
+
+    return bestResult
+end
+
+local function performWallHop()
+    if not Config.WallHop or isFlinging then return false end
+    local now = tick()
+    if now - lastWallHopTick < 0.14 then return false end
+
+    local char = LocalPlayer.Character
+    local root = getRootPart(char)
+    local hum = getHumanoid(char)
+    if not char or not root or not hum or hum.Health <= 0 then return false end
+
+    local wallInfo = findNearbyWallNormal(char, root)
+    if not wallInfo then return false end
+
+    lastWallHopTick = now
+    local hopBoost = math.clamp(tonumber(Config.WallHopBoost) or 52, 25, 110)
+    local awayDir = wallInfo.normal
+    local curVel = root.AssemblyLinearVelocity
+
+    local newHoriz = Vector3.new(curVel.X, 0, curVel.Z) * 0.45 + (awayDir * (hopBoost * 0.65))
+    local upVel = math.max(hopBoost, 42)
+
+    pcall(function()
+        hum:ChangeState(Enum.HumanoidStateType.Jumping)
+        root.AssemblyLinearVelocity = Vector3.new(newHoriz.X, upVel, newHoriz.Z)
+        local targetLookPos = root.Position + awayDir + Vector3.new(0, 0.25, 0)
+        root.CFrame = CFrame.new(root.Position, targetLookPos)
+    end)
+
+    return true
+end
+
 local function hasRoleTool(container, roleKind)
     if not container then return false end
     for _, item in ipairs(container:GetChildren()) do
@@ -501,7 +959,7 @@ local function getKnifeOriginPart(knife, root)
     return root
 end
 
--- ENHANCED AIM PREDICTION (1: Acceleration, 2: Travel Time, 3: EMA Smoothing, 4: Jump/Fall State)
+-- ENHANCED AIM PREDICTION
 local function updateAimTracker(targetKey, rawVel, rawPos, now)
     local entry = aimTrackerState[targetKey]
     if not entry then
@@ -517,19 +975,19 @@ local function updateAimTracker(targetKey, rawVel, rawPos, now)
     end
 
     local dt = now - entry.lastSampleTime
-    if dt > 0.004 and dt < 0.25 then
-        local velAlpha = math.clamp(dt * 18, 0.2, 0.75)
-        local posAlpha = math.clamp(dt * 24, 0.3, 0.85)
+    if dt > 0.003 and dt < 0.25 then
+        local velAlpha = math.clamp(dt * 22, 0.25, 0.82)
+        local posAlpha = math.clamp(dt * 28, 0.35, 0.90)
         local nextSmoothVel = entry.smoothVel:Lerp(rawVel, velAlpha)
         entry.smoothPos = entry.smoothPos:Lerp(rawPos, posAlpha)
 
         local rawAccel = (nextSmoothVel - entry.lastVel) / dt
         local clampedAccel = Vector3.new(
-            math.clamp(rawAccel.X, -85, 85),
-            math.clamp(rawAccel.Y, -95, 95),
-            math.clamp(rawAccel.Z, -85, 85)
+            math.clamp(rawAccel.X, -95, 95),
+            math.clamp(rawAccel.Y, -105, 105),
+            math.clamp(rawAccel.Z, -95, 95)
         )
-        local accelAlpha = math.clamp(dt * 12, 0.15, 0.6)
+        local accelAlpha = math.clamp(dt * 15, 0.20, 0.70)
         entry.smoothAccel = entry.smoothAccel:Lerp(clampedAccel, accelAlpha)
 
         entry.smoothVel = nextSmoothVel
@@ -553,14 +1011,18 @@ local function computeAimPos(targetCharOrRoot)
     if not tRoot then return nil end
 
     local aimPart = tRoot
+    local yBias = 0
     if Config.AimTargetPart == "Head" and tChar then
         local head = tChar:FindFirstChild("Head")
         if head and head:IsA("BasePart") then
             aimPart = head
+            yBias = 0.08
+        else
+            yBias = 1.25
         end
     end
 
-    local aimPos = aimPart.Position
+    local aimPos = aimPart.Position + Vector3.new(0, yBias, 0)
 
     if Config.AimPrediction then
         local now = tick()
@@ -571,37 +1033,39 @@ local function computeAimPos(targetCharOrRoot)
         local tHum = tChar and getHumanoid(tChar)
         local humState = tHum and tHum:GetState() or nil
         local isAirborne = (humState == Enum.HumanoidStateType.Freefall or humState == Enum.HumanoidStateType.Jumping)
-            or (tHum and tHum.FloorMaterial == Enum.Material.Air and math.abs(tracked.smoothVel.Y) > 2.5)
+            or (tHum and tHum.FloorMaterial == Enum.Material.Air and math.abs(tracked.smoothVel.Y) > 2.0)
 
-        local baseLead = math.clamp(tonumber(Config.AimPredictionLead) or 0.11, 0, 0.25)
+        local baseLead = math.clamp(tonumber(Config.AimPredictionLead) or 0.12, 0, 0.25)
         local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
         local dist = myRoot and (myRoot.Position - aimPos).Magnitude or 0
 
-        local projSpeed = math.max(tonumber(Config.ProjectileSpeed) or 160, 25)
+        local projSpeed = math.max(tonumber(Config.ProjectileSpeed) or 185, 30)
         local travelTime = dist / projSpeed
-        local distScale = math.clamp(0.75 + (dist / 160), 0.72, 1.35)
-        local leadTime = math.clamp((baseLead * distScale) + (travelTime * 0.65), 0, 0.35)
+        local pingMs = getCurrentPingMs() or 40
+        local rttLead = math.clamp((pingMs / 1000) * 0.55, 0, 0.09)
+        local distScale = math.clamp(0.78 + (dist / 150), 0.75, 1.35)
+        local leadTime = math.clamp((baseLead * distScale) + (travelTime * 0.72) + rttLead, 0, 0.38)
 
         local horizVel = Vector3.new(tracked.smoothVel.X, 0, tracked.smoothVel.Z)
         local horizSpeed = horizVel.Magnitude
         local horizDisp = Vector3.zero
 
-        if horizSpeed > 1.0 then
-            local clampedHorizVel = horizVel.Unit * math.min(horizSpeed, 52)
+        if horizSpeed > 0.85 then
+            local clampedHorizVel = horizVel.Unit * math.min(horizSpeed, 58)
             local horizAccel = Vector3.new(tracked.smoothAccel.X, 0, tracked.smoothAccel.Z)
             horizDisp = (clampedHorizVel * leadTime) + (horizAccel * (0.5 * leadTime * leadTime))
         end
 
-        local vertVel = math.clamp(tracked.smoothVel.Y, -45, 45)
+        local vertVel = math.clamp(tracked.smoothVel.Y, -55, 55)
         local vertDisp = 0
         if isAirborne then
             local vertAccelY = math.clamp(tracked.smoothAccel.Y, -98.1, 45)
-            vertDisp = (vertVel * (leadTime * 0.72)) + (0.5 * vertAccelY * (leadTime * leadTime) * 0.55)
-        elseif math.abs(vertVel) > 2 then
-            vertDisp = vertVel * (leadTime * 0.35)
+            vertDisp = (vertVel * (leadTime * 0.78)) + (0.5 * vertAccelY * (leadTime * leadTime) * 0.62)
+        elseif math.abs(vertVel) > 1.8 then
+            vertDisp = vertVel * (leadTime * 0.42)
         end
 
-        local smoothedBasePos = tracked.smoothPos:Lerp(aimPos, 0.45)
+        local smoothedBasePos = tracked.smoothPos:Lerp(aimPos, 0.55)
         aimPos = smoothedBasePos + Vector3.new(horizDisp.X, vertDisp, horizDisp.Z)
     end
 
@@ -886,15 +1350,33 @@ local function getLobbyModel()
     return Workspace:FindFirstChild("SummerLobby") or Workspace:FindFirstChild("Lobby")
 end
 
+local function isCoinValidAndFresh(part, now)
+    if not part or not part.Parent or not part:IsA("BasePart") then
+        return false
+    end
+    if part:GetAttribute("Collected") or part:GetAttribute("Delete") then
+        return false
+    end
+    if part.Transparency >= 0.92 then
+        return false
+    end
+    local stamp = recentlyCollectedCoins[part]
+    if stamp and (now - stamp) < 1.35 then
+        return false
+    end
+    return true
+end
+
 local function getAllActiveCoins()
     local coins = {}
     local seen = {}
+    local now = tick()
 
     for _, tag in ipairs({"CoinVisual", "Coin"}) do
         for _, v in ipairs(CollectionService:GetTagged(tag)) do
             if v and v.Parent and not v:GetAttribute("Collected") and not v:GetAttribute("Delete") then
                 local part = v:IsA("BasePart") and v or v:FindFirstChildWhichIsA("BasePart")
-                if part and not seen[part] and part.Transparency < 0.95 then
+                if part and not seen[part] and isCoinValidAndFresh(part, now) then
                     seen[part] = true
                     table.insert(coins, part)
                 end
@@ -902,23 +1384,30 @@ local function getAllActiveCoins()
         end
     end
 
-    if #coins == 0 then
-        local map = getActiveMap()
-        if map then
-            local container = map:FindFirstChild("CoinAreas") or map:FindFirstChild("CoinContainer") or map:FindFirstChild("Coins")
-            if container then
-                for _, c in ipairs(container:GetChildren()) do
-                    for _, d in ipairs(c:GetDescendants()) do
-                        if (d:GetAttribute("CoinID") or string.find(string.lower(d.Name), "coin")) and d:IsA("BasePart") and not seen[d] and d.Transparency < 0.95 then
-                            seen[d] = true
-                            table.insert(coins, d)
-                        end
-                    end
-                    if (c:GetAttribute("CoinID") or string.find(string.lower(c.Name), "coin")) and c:IsA("BasePart") and not seen[c] and c.Transparency < 0.95 then
-                        seen[c] = true
-                        table.insert(coins, c)
+    local map = getActiveMap()
+    if map then
+        local container = map:FindFirstChild("CoinAreas") or map:FindFirstChild("CoinContainer") or map:FindFirstChild("Coins")
+        if container then
+            for _, c in ipairs(container:GetChildren()) do
+                for _, d in ipairs(c:GetDescendants()) do
+                    if (d:GetAttribute("CoinID") or string.find(string.lower(d.Name), "coin")) and d:IsA("BasePart") and not seen[d] and isCoinValidAndFresh(d, now) then
+                        seen[d] = true
+                        table.insert(coins, d)
                     end
                 end
+                if (c:GetAttribute("CoinID") or string.find(string.lower(c.Name), "coin")) and c:IsA("BasePart") and not seen[c] and isCoinValidAndFresh(c, now) then
+                    seen[c] = true
+                    table.insert(coins, c)
+                end
+            end
+        end
+    end
+
+    if #coins == 0 then
+        for _, v in ipairs(Workspace:GetDescendants()) do
+            if v:IsA("BasePart") and not seen[v] and v.Name == "Coin_Server" and isCoinValidAndFresh(v, now) then
+                seen[v] = true
+                table.insert(coins, v)
             end
         end
     end
@@ -928,14 +1417,13 @@ end
 
 local function collectCoinFast(char, root, coin)
     if not char or not root or not coin then return end
+    recentlyCollectedCoins[coin] = tick()
     fireTouch(root, coin)
-    local rHand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
-    if rHand then
-        fireTouch(rHand, coin)
-    end
-    local lHand = char:FindFirstChild("LeftHand") or char:FindFirstChild("Left Arm")
-    if lHand then
-        fireTouch(lHand, coin)
+    for _, partName in ipairs({"RightHand", "Right Arm", "LeftHand", "Left Arm", "Head"}) do
+        local limb = char:FindFirstChild(partName)
+        if limb and limb:IsA("BasePart") then
+            fireTouch(limb, coin)
+        end
     end
     local prompt = coin:FindFirstChildOfClass("ProximityPrompt")
         or (coin.Parent and coin.Parent:FindFirstChildOfClass("ProximityPrompt"))
@@ -1036,6 +1524,8 @@ end
 local isSyncingUI = false
 local SyncUIWithConfig = function() end
 local RefreshFlingPlayerList = function() end
+local RefreshTeleportPlayerBanners = function() end
+local UpdateTeleportPlayerBannerStats = function() end
 local ctrls = {}
 
 local SendNotification = function(title, text, duration)
@@ -1086,6 +1576,21 @@ local function announceRoundStartRoles()
 end
 
 local Actions = {}
+
+function Actions.ApplySelectedAnimationBundle()
+    local bundleName = Config.AnimationBundle or "Ninja"
+    local char = LocalPlayer.Character
+    local hum = getHumanoid(char)
+    local root = getRootPart(char)
+    clearAnimTrackCache()
+    if char then
+        applyBundleToAnimateScript(char, bundleName)
+    end
+    if Config.AnimationBundleEnabled and char and hum and root then
+        updateVisibleBundleAnimations(char, hum, root)
+    end
+    SendNotification("Animations Bundle", "Applied '" .. tostring(bundleName) .. "' bundle (visible to others).", 2.5)
+end
 
 function Actions.KillAllInstant()
     if isKillAllRunning then
@@ -1288,9 +1793,25 @@ function Actions.ResetDefaults()
     for k, v in pairs(DefaultConfig) do
         Config[k] = v
     end
+    clearAnimTrackCache()
     SyncUIWithConfig()
     AutoSaveConfig()
     SendNotification("Kerr Hub", "Settings reset to defaults!", 2)
+end
+
+function Actions.TeleportToPlayer(targetPlayer)
+    if not targetPlayer or targetPlayer == LocalPlayer then
+        SendNotification("Teleport", "Invalid target player.", 2)
+        return
+    end
+    local root = getRootPart(LocalPlayer.Character)
+    local tRoot = targetPlayer.Character and getRootPart(targetPlayer.Character)
+    if root and tRoot then
+        root.CFrame = tRoot.CFrame * CFrame.new(0, 0, 4)
+        SendNotification("Teleport", "Teleported to " .. targetPlayer.Name .. " [" .. getPlayerRole(targetPlayer) .. "]", 2)
+    else
+        SendNotification("Teleport", targetPlayer.Name .. " has no active character.", 2)
+    end
 end
 
 function Actions.TeleportToMurderer()
@@ -1368,44 +1889,6 @@ function Actions.TeleportToLobby()
     end
 end
 
-function Actions.SaveLocation1()
-    local root = getRootPart(LocalPlayer.Character)
-    if root then
-        Config.SaveSlot1 = root.CFrame
-        AutoSaveConfig()
-        SendNotification("Kerr Hub", "Saved Slot 1 position to disk.", 2)
-    end
-end
-
-function Actions.TeleportLocation1()
-    local root = getRootPart(LocalPlayer.Character)
-    if root and Config.SaveSlot1 then
-        root.CFrame = Config.SaveSlot1
-        SendNotification("Kerr Hub", "Teleported to Slot 1.", 2)
-    else
-        SendNotification("Kerr Hub", "No location saved in Slot 1.", 2)
-    end
-end
-
-function Actions.SaveLocation2()
-    local root = getRootPart(LocalPlayer.Character)
-    if root then
-        Config.SaveSlot2 = root.CFrame
-        AutoSaveConfig()
-        SendNotification("Kerr Hub", "Saved Slot 2 position to disk.", 2)
-    end
-end
-
-function Actions.TeleportLocation2()
-    local root = getRootPart(LocalPlayer.Character)
-    if root and Config.SaveSlot2 then
-        root.CFrame = Config.SaveSlot2
-        SendNotification("Kerr Hub", "Teleported to Slot 2.", 2)
-    else
-        SendNotification("Kerr Hub", "No location saved in Slot 2.", 2)
-    end
-end
-
 -- RELIABLE INSTANT FLING ENGINE
 local function cleanupFlingMovers(root)
     if not root then return end
@@ -1452,6 +1935,7 @@ local function flingCharacter(targetPlayerOrChar)
     if not hum or hum.Health <= 0 or not tHum or tHum.Health <= 0 then return end
 
     isFlinging = true
+    stopActiveBundleTrack()
     local oldCF = root.CFrame
     local oldState = hum:GetState()
     local oldWalkSpeed = hum.WalkSpeed
@@ -1657,6 +2141,84 @@ function Actions.ResetCharacter()
     if hum then hum.Health = 0 end
 end
 
+-- IMPROVED SERVER HOP & FREE REJOIN ENGINE
+local function fetchHttpText(url)
+    local reqFunc = (syn and syn.request) or http_request or request or (http and http.request)
+    if reqFunc then
+        local ok, resp = pcall(function()
+            return reqFunc({
+                Url = url,
+                Method = "GET",
+                Headers = {
+                    ["User-Agent"] = "Mozilla/5.0"
+                }
+            })
+        end)
+        if ok and type(resp) == "table" and type(resp.Body) == "string" and #resp.Body > 0 then
+            return resp.Body
+        end
+    end
+
+    local okGet, bodyGet = pcall(function()
+        return game:HttpGet(url)
+    end)
+    if okGet and type(bodyGet) == "string" and #bodyGet > 0 then
+        return bodyGet
+    end
+
+    return nil
+end
+
+local function fetchPublicServers(sortOrder)
+    local placeId = tostring(game.PlaceId)
+    local urls = {
+        "https://games.roblox.com/v1/games/" .. placeId .. "/servers/Public?sortOrder=" .. sortOrder .. "&excludeFullGames=true&limit=100",
+        "https://games.roblox.com/v1/games/" .. placeId .. "/servers/0?sortOrder=" .. sortOrder .. "&excludeFullGames=true&limit=100"
+    }
+
+    for _, url in ipairs(urls) do
+        local raw = fetchHttpText(url)
+        if raw then
+            local ok, decoded = pcall(function()
+                return HttpService:JSONDecode(raw)
+            end)
+            if ok and type(decoded) == "table" and type(decoded.data) == "table" then
+                return decoded.data
+            end
+        end
+    end
+
+    return nil
+end
+
+local function executePlaceTeleport(targetJobId)
+    local placeId = game.PlaceId
+    if targetJobId and targetJobId ~= "" then
+        local ok1 = pcall(function()
+            TeleportService:TeleportToPlaceInstance(placeId, targetJobId, LocalPlayer)
+        end)
+        if ok1 then
+            return true
+        end
+    end
+
+    local ok2 = pcall(function()
+        TeleportService:Teleport(placeId, LocalPlayer)
+    end)
+    if ok2 then
+        return true
+    end
+
+    local ok3 = pcall(function()
+        local opts = Instance.new("TeleportOptions")
+        if targetJobId and targetJobId ~= "" then
+            opts.ServerInstanceId = targetJobId
+        end
+        TeleportService:TeleportAsync(placeId, {LocalPlayer}, opts)
+    end)
+    return ok3
+end
+
 local function queueReinject()
     local qot = (syn and syn.queue_on_teleport) or queue_on_teleport or queueonteleport or (fluxus and fluxus.queue_on_teleport)
     if qot then
@@ -1678,84 +2240,121 @@ local function queueReinject()
 end
 
 function Actions.RejoinServer()
+    if isTeleportingServer then
+        SendNotification("Rejoin", "Teleport already in progress...", 2)
+        return
+    end
+    isTeleportingServer = true
     queueReinject()
-    SendNotification("Kerr Hub", "Rejoining server...", 2)
-    task.wait(0.1)
-    pcall(function()
-        TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+    SendNotification("Rejoin Server", "Rejoining current server...", 2.5)
+
+    task.spawn(function()
+        local ok = executePlaceTeleport(game.JobId)
+        if not ok then
+            task.wait(0.4)
+            ok = executePlaceTeleport(nil)
+        end
+        task.delay(4, function()
+            isTeleportingServer = false
+        end)
+        if not ok then
+            SendNotification("Rejoin Server", "Teleport request blocked by game/executor.", 3)
+        end
     end)
 end
 
 function Actions.ServerHopRandom()
+    if isTeleportingServer then
+        SendNotification("Server Hop", "Teleport already in progress...", 2)
+        return
+    end
+    isTeleportingServer = true
     queueReinject()
-    SendNotification("Kerr Hub", "Searching for active server...", 2)
-    local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=Desc&excludeFullGames=true&limit=100"
-    local ok, res = pcall(function() return game:HttpGet(url) end)
-    if ok and res then
-        local data = nil
-        pcall(function() data = HttpService:JSONDecode(res) end)
-        if data and data.data then
+    SendNotification("Server Hop", "Finding another server...", 2.5)
+
+    task.spawn(function()
+        local servers = fetchPublicServers("Desc") or fetchPublicServers("Asc")
+        if servers then
             local validServers = {}
-            for _, s in ipairs(data.data) do
-                if s.id ~= game.JobId and type(s.playing) == "number" and type(s.maxPlayers) == "number" and s.playing >= 5 and s.playing < s.maxPlayers then
-                    table.insert(validServers, s)
-                end
-            end
-            if #validServers == 0 then
-                for _, s in ipairs(data.data) do
-                    if s.id ~= game.JobId and type(s.playing) == "number" and type(s.maxPlayers) == "number" and s.playing >= 2 and s.playing < s.maxPlayers then
+            for _, s in ipairs(servers) do
+                if type(s) == "table" and type(s.id) == "string" and s.id ~= game.JobId then
+                    local playing = tonumber(s.playing) or 0
+                    local maxPlayers = tonumber(s.maxPlayers) or 0
+                    if maxPlayers > 0 and playing >= 1 and playing < maxPlayers then
                         table.insert(validServers, s)
                     end
                 end
             end
+
             if #validServers > 0 then
                 local chosen = validServers[math.random(1, #validServers)]
-                SendNotification("Kerr Hub", "Teleporting (" .. chosen.playing .. "/" .. chosen.maxPlayers .. ")...", 3)
-                task.wait(0.1)
-                pcall(function()
-                    TeleportService:TeleportToPlaceInstance(game.PlaceId, chosen.id, LocalPlayer)
+                SendNotification("Server Hop", "Joining server (" .. tostring(chosen.playing) .. "/" .. tostring(chosen.maxPlayers) .. ")...", 3)
+                local ok = executePlaceTeleport(chosen.id)
+                if not ok then
+                    executePlaceTeleport(nil)
+                end
+                task.delay(4, function()
+                    isTeleportingServer = false
                 end)
                 return
             end
         end
-    end
-    SendNotification("Kerr Hub", "No alternative servers found.", 2)
+
+        SendNotification("Server Hop", "Using direct place teleport fallback...", 2.5)
+        executePlaceTeleport(nil)
+        task.delay(4, function()
+            isTeleportingServer = false
+        end)
+    end)
 end
 
 function Actions.ServerHopLowPop()
+    if isTeleportingServer then
+        SendNotification("Server Hop", "Teleport already in progress...", 2)
+        return
+    end
+    isTeleportingServer = true
     queueReinject()
-    SendNotification("Kerr Hub", "Searching for low-pop server...", 2)
-    local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=Asc&limit=100"
-    local ok, res = pcall(function() return game:HttpGet(url) end)
-    if ok and res then
-        local data = nil
-        pcall(function() data = HttpService:JSONDecode(res) end)
-        if data and data.data then
+    SendNotification("Server Hop", "Finding low-population server...", 2.5)
+
+    task.spawn(function()
+        local servers = fetchPublicServers("Asc")
+        if servers then
             local candidates = {}
-            for _, s in ipairs(data.data) do
-                if s.id ~= game.JobId and type(s.playing) == "number" and type(s.maxPlayers) == "number" and s.playing >= 2 and s.playing <= 5 then
-                    table.insert(candidates, s)
-                end
-            end
-            if #candidates == 0 then
-                for _, s in ipairs(data.data) do
-                    if s.id ~= game.JobId and type(s.playing) == "number" and type(s.maxPlayers) == "number" and s.playing >= 2 and s.playing < s.maxPlayers then
+            for _, s in ipairs(servers) do
+                if type(s) == "table" and type(s.id) == "string" and s.id ~= game.JobId then
+                    local playing = tonumber(s.playing) or 0
+                    local maxPlayers = tonumber(s.maxPlayers) or 0
+                    if maxPlayers > 0 and playing >= 1 and playing < maxPlayers then
                         table.insert(candidates, s)
                     end
                 end
             end
+
+            table.sort(candidates, function(a, b)
+                return (tonumber(a.playing) or 999) < (tonumber(b.playing) or 999)
+            end)
+
             if #candidates > 0 then
                 local chosen = candidates[1]
-                SendNotification("Kerr Hub", "Joining low-pop (" .. chosen.playing .. "/" .. chosen.maxPlayers .. ")...", 3)
-                task.wait(0.1)
-                pcall(function()
-                    TeleportService:TeleportToPlaceInstance(game.PlaceId, chosen.id, LocalPlayer)
+                SendNotification("Server Hop", "Joining low-pop (" .. tostring(chosen.playing) .. "/" .. tostring(chosen.maxPlayers) .. ")...", 3)
+                local ok = executePlaceTeleport(chosen.id)
+                if not ok then
+                    executePlaceTeleport(nil)
+                end
+                task.delay(4, function()
+                    isTeleportingServer = false
                 end)
                 return
             end
         end
-    end
-    SendNotification("Kerr Hub", "No low-population servers found.", 2)
+
+        SendNotification("Server Hop", "No server list available; trying fallback...", 2.5)
+        executePlaceTeleport(nil)
+        task.delay(4, function()
+            isTeleportingServer = false
+        end)
+    end)
 end
 
 function Actions.Unload()
@@ -1810,6 +2409,35 @@ local function getClosestKnifeTarget(maxRange)
     return bestTarget
 end
 
+local function rewriteAimArgs(args, aimPos)
+    if type(args) ~= "table" or #args == 0 or not aimPos then
+        return false
+    end
+    local targetCF = CFrame.new(aimPos)
+    for i = 1, #args do
+        local v = args[i]
+        if typeof(v) == "CFrame" and i >= 2 then
+            args[i] = targetCF
+            return true
+        elseif typeof(v) == "Vector3" and i >= 2 then
+            args[i] = aimPos
+            return true
+        end
+    end
+    for i = 1, #args do
+        local v = args[i]
+        if typeof(v) == "CFrame" then
+            args[i] = targetCF
+            return true
+        elseif typeof(v) == "Vector3" then
+            args[i] = aimPos
+            return true
+        end
+    end
+    args[#args + 1] = targetCF
+    return true
+end
+
 local silentAimHookActive = true
 if hookmetamethod and getnamecallmethod then
     local oldNamecall
@@ -1817,45 +2445,23 @@ if hookmetamethod and getnamecallmethod then
         local method = getnamecallmethod()
 
         if silentAimHookActive and not checkcaller() and (method == "FireServer" or method == "InvokeServer") then
-            local remoteName = tostring(self.Name)
-            if (remoteName == "KnifeThrown" or string.find(string.lower(remoteName), "throw", 1, true)) and (Config.KnifeSilentAim or Config.AutoSilentKnife) then
+            local remoteName = string.lower(tostring(self.Name))
+            if (remoteName == "knifethrown" or string.find(remoteName, "throw", 1, true)) and (Config.KnifeSilentAim or Config.AutoSilentKnife) then
                 local args = {...}
                 local target = getClosestKnifeTarget()
                 if target and target.Character then
                     local aimPos = computeAimPos(target.Character)
-                    if aimPos then
-                        if typeof(args[2]) == "CFrame" then
-                            args[2] = CFrame.new(aimPos)
-                        elseif typeof(args[2]) == "Vector3" then
-                            args[2] = aimPos
-                        elseif typeof(args[1]) == "CFrame" then
-                            args[1] = CFrame.new(aimPos)
-                        elseif typeof(args[1]) == "Vector3" then
-                            args[1] = aimPos
-                        else
-                            args[2] = CFrame.new(aimPos)
-                        end
+                    if aimPos and rewriteAimArgs(args, aimPos) then
                         if setnamecallmethod then setnamecallmethod(method) end
                         return oldNamecall(self, unpack(args))
                     end
                 end
-            elseif (remoteName == "Shoot" or string.find(string.lower(remoteName), "shoot", 1, true)) and Config.SilentAim then
+            elseif (remoteName == "shoot" or string.find(remoteName, "shoot", 1, true) or string.find(remoteName, "fire", 1, true)) and Config.SilentAim then
                 local args = {...}
                 local target = getClosestGunTarget(true)
                 if target and target.Character then
                     local aimPos = computeAimPos(target.Character)
-                    if aimPos then
-                        if typeof(args[2]) == "CFrame" then
-                            args[2] = CFrame.new(aimPos)
-                        elseif typeof(args[2]) == "Vector3" then
-                            args[2] = aimPos
-                        elseif typeof(args[1]) == "CFrame" then
-                            args[1] = CFrame.new(aimPos)
-                        elseif typeof(args[1]) == "Vector3" then
-                            args[1] = aimPos
-                        else
-                            args[2] = CFrame.new(aimPos)
-                        end
+                    if aimPos and rewriteAimArgs(args, aimPos) then
                         if setnamecallmethod then setnamecallmethod(method) end
                         return oldNamecall(self, unpack(args))
                     end
@@ -1915,7 +2521,7 @@ local function Main()
         ):Play()
     end
 
-    -- SOFT CLICK SOUND ("suk") POOL
+    -- SOFT CLICK SOUND POOL
     local soundFolder = make("Folder", {
         Name = "KerrHubSoftSounds"
     }, SoundService)
@@ -1994,7 +2600,7 @@ local function Main()
         local lowerMsg = string.lower(msgStr)
         local accentCol = C.ACCENT
         local badgeText = "KH"
-        if string.find(lowerTitle, "alert", 1, true) or string.find(lowerTitle, "death", 1, true) or string.find(lowerTitle, "murder", 1, true) or string.find(lowerMsg, "not found", 1, true) or string.find(lowerMsg, "invalid", 1, true) or string.find(lowerMsg, "failed", 1, true) then
+        if string.find(lowerTitle, "alert", 1, true) or string.find(lowerTitle, "death", 1, true) or string.find(lowerTitle, "murder", 1, true) or string.find(lowerMsg, "not found", 1, true) or string.find(lowerMsg, "invalid", 1, true) or string.find(lowerMsg, "failed", 1, true) or string.find(lowerMsg, "blocked", 1, true) then
             accentCol = C.bad
             badgeText = "!"
         elseif string.find(lowerTitle, "sheriff", 1, true) or string.find(lowerTitle, "fling", 1, true) or string.find(lowerMsg, "saved", 1, true) or string.find(lowerMsg, "copied", 1, true) or string.find(lowerMsg, "loaded", 1, true) then
@@ -2881,7 +3487,6 @@ local function Main()
 
     local binds, allToggles = {}, {}
 
-    -- AESTHETIC ON/OFF TOGGLE BUTTON WITH SOFT CLICK ("suk")
     local function toggleRow(col, order, title, desc, key, onChange, defaultState)
         local row = make("Frame", {
             Size = UDim2.new(1, 0, 0, desc and 50 or 40),
@@ -3400,11 +4005,11 @@ local function Main()
     -- 2. COMBAT TAB
     local combatTab = newTab("Combat", 2)
     local combatLeft = column(combatTab, 0, 0.5, "SHERIFF & SILENT AIM")
-    local combatRight = column(combatTab, 0.5, 0.5, "MURDERER, KNIFE & HITBOX")
+    local combatRight = column(combatTab, 0.5, 0.5, "MURDERER & KNIFE")
 
-    ctrls.AutoShoot = toggleRow(combatLeft, 1, "Auto Shoot Murderer", "Auto-fires revolver with silent aim", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
-    ctrls.SilentAim = toggleRow(combatLeft, 2, "Sheriff Silent Aim", "Snaps gun shots to target aim point", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
-    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Accel, travel-time, EMA & jump/fall lead", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
+    ctrls.AutoShoot = toggleRow(combatLeft, 1, "Auto Shoot Murderer", "Auto-fires revolver with silent aim & prediction", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
+    ctrls.SilentAim = toggleRow(combatLeft, 2, "Sheriff Silent Aim", "Redirects gun shots to predicted target aim point", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
+    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Accel, travel-time, ping, EMA & jump/fall lead", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
     ctrls.AimPredictionLead = sliderRow(combatLeft, 4, "Prediction Lead Time", 0, 0.25, Config.AimPredictionLead, "s", function(v) Config.AimPredictionLead = v end, true)
     ctrls.ProjectileSpeed = sliderRow(combatLeft, 5, "Projectile Speed", 40, 400, Config.ProjectileSpeed, " st/s", function(v) Config.ProjectileSpeed = v end)
     ctrls.AimTargetPart = dropdownRow(combatLeft, 6, "Prediction Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
@@ -3423,31 +4028,16 @@ local function Main()
     buttonRow(combatRight, 2, "KILL ALL INSTANT (1S)", C.bad, Actions.KillAllInstant)
     ctrls.KillAura = toggleRow(combatRight, 3, "Kill Aura", "Strikes players inside aura reach", nil, function(v) Config.KillAura = v end, Config.KillAura)
     ctrls.KillMode = dropdownRow(combatRight, 4, "Kill Mode", {"Legit", "Blatant", "Throw"}, Config.KillMode, function(v) Config.KillMode = v end)
-    ctrls.KnifeSilentAim = toggleRow(combatRight, 5, "Knife Silent Aim", "Redirects thrown knives to target", nil, function(v) Config.KnifeSilentAim = v end, Config.KnifeSilentAim)
+    ctrls.KnifeSilentAim = toggleRow(combatRight, 5, "Knife Silent Aim", "Redirects thrown knives to predicted target", nil, function(v) Config.KnifeSilentAim = v end, Config.KnifeSilentAim)
     ctrls.AutoSilentKnife = toggleRow(combatRight, 6, "Auto Silent Knife Throw", "Automatically throws knife silently at target", nil, function(v) Config.AutoSilentKnife = v end, Config.AutoSilentKnife)
     ctrls.AuraRange = sliderRow(combatRight, 7, "Aura Range", 5, 45, Config.AuraRange, " studs", function(v) Config.AuraRange = v end)
     ctrls.ShowAuraRing = toggleRow(combatRight, 8, "Show Aura Ring", "Draws aura ring under character", nil, function(v) Config.ShowAuraRing = v end, Config.ShowAuraRing)
     ctrls.ProximityKnife = toggleRow(combatRight, 9, "Proximity Knife", "Alerts when enemy nears", nil, function(v) Config.ProximityKnife = v end, Config.ProximityKnife)
     ctrls.KnifeProxDist = sliderRow(combatRight, 10, "Proximity Distance", 5, 50, Config.KnifeProxDist, " studs", function(v) Config.KnifeProxDist = v end)
+    ctrls.FollowMurderer = toggleRow(combatRight, 11, "Murderer Follow", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
+    ctrls.FollowDist = sliderRow(combatRight, 12, "Follow Offset", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
 
-    ctrls.HitboxExpander = toggleRow(combatRight, 11, "Hitbox Expander", "Expands target root hitboxes", nil, function(v)
-        Config.HitboxExpander = v
-        if not v then
-            for part, sz in pairs(originalHitboxSizes) do
-                if part and part.Parent then
-                    part.Size = sz
-                    part.Transparency = 1
-                end
-            end
-            originalHitboxSizes = {}
-        end
-    end, Config.HitboxExpander)
-    ctrls.HitboxSize = sliderRow(combatRight, 12, "Hitbox Size", 4, 30, Config.HitboxSize, " studs", function(v) Config.HitboxSize = v end)
-    ctrls.HitboxTransparency = sliderRow(combatRight, 13, "Hitbox Transparency", 0, 1, Config.HitboxTransparency, "", function(v) Config.HitboxTransparency = v end, true)
-    ctrls.FollowMurderer = toggleRow(combatRight, 14, "Murderer Follow", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
-    ctrls.FollowDist = sliderRow(combatRight, 15, "Follow Offset", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
-
-    -- 3. VISUALS TAB (CS2 + BONE + PRE-ROUND ESP)
+    -- 3. VISUALS TAB
     local visualsTab = newTab("Visuals", 3)
     local visualsLeft = column(visualsTab, 0, 0.5, "CS2, BONE & PRE-ROUND ESP")
     local visualsRight = column(visualsTab, 0.5, 0.5, "WORLD & PICKUP VISUALS")
@@ -3491,37 +4081,266 @@ local function Main()
         if not v then clearESPCategory("coin_") end
     end, Config.CoinESP)
 
-    -- 4. FARM TAB
+    -- 4. FARM TAB (FAST COIN FARMING)
     local farmTab = newTab("Farm", 4)
     local farmLeft = column(farmTab, 0, 0.5, "FAST COIN FARMING")
     local farmRight = column(farmTab, 0.5, 0.5, "SAFETY & BAG LIMITS")
 
-    ctrls.CoinFarm = toggleRow(farmLeft, 1, "Auto Farm Coins", "Fast sweep collects active coins on map", nil, function(v) Config.CoinFarm = v end, Config.CoinFarm)
+    ctrls.CoinFarm = toggleRow(farmLeft, 1, "Auto Farm Coins", "High-speed sweep collects active coins on map", nil, function(v)
+        Config.CoinFarm = v
+        if v then
+            recentlyCollectedCoins = {}
+        end
+    end, Config.CoinFarm)
     ctrls.FarmMethod = dropdownRow(farmLeft, 2, "Movement Method", {"Glide", "Tween", "Walk"}, Config.FarmMethod, function(v) Config.FarmMethod = v end)
-    ctrls.FarmSpeed = sliderRow(farmLeft, 3, "Farm Speed", 16, 65, Config.FarmSpeed, " studs/s", function(v) Config.FarmSpeed = v end)
-    ctrls.QuickFarm = toggleRow(farmLeft, 4, "Turbo Mode", "High speed rapid coin sweep & instant grab", nil, function(v) Config.QuickFarm = v end, Config.QuickFarm)
+    ctrls.FarmSpeed = sliderRow(farmLeft, 3, "Farm Speed", 16, 85, Config.FarmSpeed, " studs/s", function(v) Config.FarmSpeed = v end)
+    ctrls.QuickFarm = toggleRow(farmLeft, 4, "Turbo Mode", "Ultra-fast coin sweep & multi-part pickup", nil, function(v) Config.QuickFarm = v end, Config.QuickFarm)
 
     ctrls.SafeCoinFarm = toggleRow(farmRight, 1, "Safe Farming", "Skips coins too close to Murderer", nil, function(v) Config.SafeCoinFarm = v end, Config.SafeCoinFarm)
     ctrls.SafeFarmRadius = sliderRow(farmRight, 2, "Safe Farm Buffer", 15, 80, Config.SafeFarmRadius, " studs", function(v) Config.SafeFarmRadius = v end)
     ctrls.BagFullStop = toggleRow(farmRight, 3, "Bag Full Stop", "Stops farming when bag reaches cap", nil, function(v) Config.BagFullStop = v end, Config.BagFullStop)
     ctrls.CoinBagCap = sliderRow(farmRight, 4, "Coin Bag Cap", 10, 100, Config.CoinBagCap, " coins", function(v) Config.CoinBagCap = v end)
 
-    -- 5. TELEPORTS TAB
+    -- 5. TELEPORTS TAB (OTHER PLAYERS AVATAR + ROLE BANNER)
     local teleTab = newTab("Teleports", 5)
-    local teleLeft = column(teleTab, 0, 0.5, "MAP & ROLE TELEPORTS")
-    local teleRight = column(teleTab, 0.5, 0.5, "SAVED COORDINATES")
+    local teleLeft = column(teleTab, 0, 0.44, "QUICK & MAP TELEPORTS")
+    local teleRight = column(teleTab, 0.44, 0.56, "OTHER PLAYERS (AVATAR & ROLE)")
 
     buttonRow(teleLeft, 1, "TELEPORT TO MURDERER", C.row, Actions.TeleportToMurderer)
     buttonRow(teleLeft, 2, "TELEPORT TO SHERIFF", C.row, Actions.TeleportToSheriff)
     buttonRow(teleLeft, 3, "TELEPORT TO ACTIVE MAP", C.row, Actions.TeleportToActiveMap)
     buttonRow(teleLeft, 4, "TELEPORT TO LOBBY", C.row, Actions.TeleportToLobby)
+    buttonRow(teleLeft, 5, "REFRESH PLAYERS BANNER", C.row, function()
+        RefreshTeleportPlayerBanners()
+        UpdateTeleportPlayerBannerStats()
+        SendNotification("Teleports", "Refreshed other players avatar & role banner.", 1.8)
+    end)
 
-    buttonRow(teleRight, 1, "SAVE LOCATION 1", C.row, Actions.SaveLocation1)
-    buttonRow(teleRight, 2, "TELEPORT LOCATION 1", C.row, Actions.TeleportLocation1)
-    buttonRow(teleRight, 3, "SAVE LOCATION 2", C.row, Actions.SaveLocation2)
-    buttonRow(teleRight, 4, "TELEPORT LOCATION 2", C.row, Actions.TeleportLocation2)
+    local avatarCache = {}
+    local teleportBannerEntries = {}
 
-    -- 6. TROLLING TAB (INSTANT FLING)
+    local function loadPlayerHeadshotAsync(p, imgLabel)
+        if not p or not imgLabel then return end
+        if avatarCache[p.UserId] then
+            if imgLabel and imgLabel.Parent then
+                imgLabel.Image = avatarCache[p.UserId]
+            end
+            return
+        end
+        task.spawn(function()
+            local ok, thumb = pcall(function()
+                return Players:GetUserThumbnailAsync(
+                    p.UserId,
+                    Enum.ThumbnailType.HeadShot,
+                    Enum.ThumbnailSize.Size100x100
+                )
+            end)
+            if ok and thumb then
+                avatarCache[p.UserId] = thumb
+                if imgLabel and imgLabel.Parent then
+                    imgLabel.Image = thumb
+                end
+            end
+        end)
+    end
+
+    local function getRoleBadgeStyle(roleName, alive)
+        if not alive then
+            return "[DEAD]", C.sub, Color3.fromRGB(42, 34, 46)
+        end
+        if roleName == "Murderer" then
+            return "MURDERER", C.bad, Color3.fromRGB(58, 20, 28)
+        elseif roleName == "Sheriff" then
+            return "SHERIFF", Color3.fromRGB(96, 165, 250), Color3.fromRGB(20, 36, 58)
+        end
+        return "INNOCENT", C.good, Color3.fromRGB(20, 48, 38)
+    end
+
+    UpdateTeleportPlayerBannerStats = function()
+        local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
+        for _, entry in ipairs(teleportBannerEntries) do
+            local p = entry.player
+            if p and p.Parent and entry.banner and entry.banner.Parent then
+                local alive = isPlayerAlive(p)
+                local role = getPlayerRole(p)
+                local badgeText, badgeCol, badgeBg = getRoleBadgeStyle(role, alive)
+
+                local distStr = ""
+                if alive and myRoot and p.Character then
+                    local tRoot = getRootPart(p.Character)
+                    if tRoot then
+                        distStr = " · " .. tostring(math.floor((myRoot.Position - tRoot.Position).Magnitude)) .. "m"
+                    end
+                end
+
+                entry.roleBadge.Text = badgeText
+                entry.roleBadge.TextColor3 = badgeCol
+                entry.roleBadge.BackgroundColor3 = badgeBg
+                entry.roleStroke.Color = badgeCol
+                entry.subLabel.Text = "@" .. p.Name .. distStr
+                entry.bannerStroke.Color = (role == "Murderer" and alive) and C.bad
+                    or ((role == "Sheriff" and alive) and Color3.fromRGB(96, 165, 250) or C.stroke)
+            end
+        end
+    end
+
+    RefreshTeleportPlayerBanners = function()
+        for _, child in ipairs(teleRight:GetChildren()) do
+            if child:IsA("Frame") or child:IsA("TextLabel") then
+                pcall(function() child:Destroy() end)
+            end
+        end
+        teleportBannerEntries = {}
+
+        local otherPlayers = {}
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer then
+                table.insert(otherPlayers, p)
+            end
+        end
+
+        table.sort(otherPlayers, function(a, b)
+            local ra, rb = getPlayerRole(a), getPlayerRole(b)
+            local pa = (ra == "Murderer" and 1) or (ra == "Sheriff" and 2) or 3
+            local pb = (rb == "Murderer" and 1) or (rb == "Sheriff" and 2) or 3
+            if pa ~= pb then return pa < pb end
+            return string.lower(a.Name) < string.lower(b.Name)
+        end)
+
+        if #otherPlayers == 0 then
+            local emptyLbl = make("TextLabel", {
+                Name = "NoOtherPlayers",
+                Size = UDim2.new(1, 0, 0, 44),
+                BackgroundColor3 = C.row,
+                Text = "No other players in server",
+                Font = Enum.Font.GothamBold,
+                TextSize = 11,
+                TextColor3 = C.sub,
+                BorderSizePixel = 0,
+                LayoutOrder = 1
+            }, teleRight)
+            corner(emptyLbl, 9)
+            return
+        end
+
+        for idx, p in ipairs(otherPlayers) do
+            local banner = make("Frame", {
+                Name = "PlayerBanner_" .. tostring(p.UserId),
+                Size = UDim2.new(1, 0, 0, 52),
+                BackgroundColor3 = C.row,
+                BorderSizePixel = 0,
+                LayoutOrder = idx
+            }, teleRight)
+            corner(banner, 10)
+
+            local bannerStroke = make("UIStroke", {
+                Color = C.stroke,
+                Transparency = 0.35,
+                Thickness = 1.2
+            }, banner)
+
+            local avImg = make("ImageLabel", {
+                Name = "BannerAvatar",
+                Size = UDim2.fromOffset(38, 38),
+                Position = UDim2.fromOffset(8, 7),
+                BackgroundColor3 = C.chip,
+                Image = "",
+                ScaleType = Enum.ScaleType.Crop,
+                BorderSizePixel = 0
+            }, banner)
+            corner(avImg, 19)
+            make("UIStroke", {Color = C.ACCENT, Thickness = 1.2, Transparency = 0.35}, avImg)
+            loadPlayerHeadshotAsync(p, avImg)
+
+            make("TextLabel", {
+                Name = "BannerDisplayName",
+                Size = UDim2.new(1, -142, 0, 16),
+                Position = UDim2.fromOffset(52, 7),
+                BackgroundTransparency = 1,
+                Text = p.DisplayName,
+                Font = Enum.Font.GothamBold,
+                TextSize = 11,
+                TextColor3 = C.text,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd
+            }, banner)
+
+            local subLbl = make("TextLabel", {
+                Name = "BannerUserAndDist",
+                Size = UDim2.new(1, -142, 0, 13),
+                Position = UDim2.fromOffset(52, 23),
+                BackgroundTransparency = 1,
+                Text = "@" .. p.Name,
+                Font = Enum.Font.Gotham,
+                TextSize = 9,
+                TextColor3 = C.sub,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd
+            }, banner)
+
+            local roleBadge = make("TextLabel", {
+                Name = "BannerRoleBadge",
+                Size = UDim2.fromOffset(76, 15),
+                Position = UDim2.fromOffset(52, 36),
+                BackgroundColor3 = C.chip,
+                Text = "INNOCENT",
+                Font = Enum.Font.GothamBlack,
+                TextSize = 8,
+                TextColor3 = C.good,
+                BorderSizePixel = 0
+            }, banner)
+            corner(roleBadge, 5)
+
+            local roleStroke = make("UIStroke", {
+                Color = C.good,
+                Thickness = 1,
+                Transparency = 0.35
+            }, roleBadge)
+
+            local tpBtn = make("TextButton", {
+                Name = "BannerTPBtn",
+                Size = UDim2.fromOffset(38, 28),
+                Position = UDim2.new(1, -46, 0.5, -14),
+                BackgroundColor3 = C.chip,
+                Text = "TP",
+                Font = Enum.Font.GothamBlack,
+                TextSize = 10,
+                TextColor3 = C.ACCENT,
+                BorderSizePixel = 0,
+                AutoButtonColor = false
+            }, banner)
+            corner(tpBtn, 7)
+            outline(tpBtn)
+
+            tpBtn.MouseButton1Click:Connect(function()
+                playSoftClick(1.22)
+                Actions.TeleportToPlayer(p)
+            end)
+
+            table.insert(teleportBannerEntries, {
+                player = p,
+                banner = banner,
+                bannerStroke = bannerStroke,
+                roleBadge = roleBadge,
+                roleStroke = roleStroke,
+                subLabel = subLbl
+            })
+
+            registerSearchable(banner, "Teleports", {p.Name, p.DisplayName, getPlayerRole(p), "teleport"})
+        end
+
+        UpdateTeleportPlayerBannerStats()
+    end
+
+    RefreshTeleportPlayerBanners()
+    table.insert(activeConnections, Players.PlayerAdded:Connect(function()
+        task.defer(RefreshTeleportPlayerBanners)
+    end))
+    table.insert(activeConnections, Players.PlayerRemoving:Connect(function()
+        task.defer(RefreshTeleportPlayerBanners)
+    end))
+
+    -- 6. TROLLING TAB
     local trollTab = newTab("Trolling", 6)
     local trollLeft = column(trollTab, 0, 0.5, "INSTANT FLING TARGETS")
     local trollRight = column(trollTab, 0.5, 0.5, "INSTANT FLING POWER")
@@ -3561,27 +4380,50 @@ local function Main()
 
     -- 7. MISC TAB
     local miscTab = newTab("Misc", 7)
-    local miscLeft = column(miscTab, 0, 0.5, "MOVEMENT & ENVIRONMENT")
+    local miscLeft = column(miscTab, 0, 0.5, "20 ANIMATIONS BUNDLE & MOVEMENT")
     local miscRight = column(miscTab, 0.5, 0.5, "PROTECTION & SERVER TOOLS")
 
-    ctrls.SpeedEnabled = toggleRow(miscLeft, 1, "Speed Boost", "Increases movement speed", nil, function(v) Config.SpeedEnabled = v end, Config.SpeedEnabled)
-    ctrls.SpeedValue = sliderRow(miscLeft, 2, "Walk Speed", 16, 60, Config.SpeedValue, "", function(v) Config.SpeedValue = v end)
-    ctrls.JumpEnabled = toggleRow(miscLeft, 3, "Safe Jump Boost", "Increases jump power", nil, function(v) Config.JumpEnabled = v end, Config.JumpEnabled)
-    ctrls.JumpValue = sliderRow(miscLeft, 4, "Jump Power", 50, 100, Config.JumpValue, "", function(v) Config.JumpValue = v end)
-    ctrls.InfiniteJump = toggleRow(miscLeft, 5, "Infinite Jump", "Jump mid-air with Space", nil, function(v) Config.InfiniteJump = v end, Config.InfiniteJump)
-    ctrls.Noclip = toggleRow(miscLeft, 6, "Noclip", "Walk through parts", nil, function(v) Config.Noclip = v end, Config.Noclip)
-    ctrls.Fullbright = toggleRow(miscLeft, 7, "Fullbright", "Eliminates darkness", nil, function(v)
+    ctrls.AnimationBundleEnabled = toggleRow(miscLeft, 1, "20 Animations Bundle", "Shows selected bundle look to you & others", nil, function(v)
+        Config.AnimationBundleEnabled = v
+        if not v then
+            clearAnimTrackCache()
+            SendNotification("Animations Bundle", "Custom animation bundle disabled.", 2)
+        else
+            Actions.ApplySelectedAnimationBundle()
+        end
+    end, Config.AnimationBundleEnabled)
+
+    ctrls.AnimationBundle = dropdownRow(miscLeft, 2, "Animation Bundle (20)", ANIMATION_BUNDLE_ORDER, Config.AnimationBundle, function(v)
+        Config.AnimationBundle = v
+        clearAnimTrackCache()
+        if Config.AnimationBundleEnabled then
+            Actions.ApplySelectedAnimationBundle()
+        else
+            SendNotification("Animations Bundle", "Selected bundle: " .. tostring(v), 1.8)
+        end
+    end)
+
+    buttonRow(miscLeft, 3, "SHOW / APPLY BUNDLE NOW", C.row, Actions.ApplySelectedAnimationBundle)
+    ctrls.SpeedEnabled = toggleRow(miscLeft, 4, "Speed Boost", "Increases movement speed", nil, function(v) Config.SpeedEnabled = v end, Config.SpeedEnabled)
+    ctrls.SpeedValue = sliderRow(miscLeft, 5, "Walk Speed", 16, 60, Config.SpeedValue, "", function(v) Config.SpeedValue = v end)
+    ctrls.JumpEnabled = toggleRow(miscLeft, 6, "Safe Jump Boost", "Increases jump power", nil, function(v) Config.JumpEnabled = v end, Config.JumpEnabled)
+    ctrls.JumpValue = sliderRow(miscLeft, 7, "Jump Power", 50, 100, Config.JumpValue, "", function(v) Config.JumpValue = v end)
+    ctrls.InfiniteJump = toggleRow(miscLeft, 8, "Infinite Jump", "Jump mid-air with Space", nil, function(v) Config.InfiniteJump = v end, Config.InfiniteJump)
+    ctrls.WallHop = toggleRow(miscLeft, 9, "Wall Hop", "Auto/Space hop off nearby walls with impulse", nil, function(v) Config.WallHop = v end, Config.WallHop)
+    ctrls.WallHopBoost = sliderRow(miscLeft, 10, "Wall Hop Boost", 25, 110, Config.WallHopBoost, "", function(v) Config.WallHopBoost = v end)
+    ctrls.Noclip = toggleRow(miscLeft, 11, "Noclip", "Walk through parts", nil, function(v) Config.Noclip = v end, Config.Noclip)
+    ctrls.Fullbright = toggleRow(miscLeft, 12, "Fullbright", "Eliminates darkness", nil, function(v)
         Config.Fullbright = v
         if not v then
             Lighting.Ambient = Color3.fromRGB(128, 128, 128)
             Lighting.Brightness = 1
         end
     end, Config.Fullbright)
-    ctrls.NoFog = toggleRow(miscLeft, 8, "Remove Fog", "Clears distance fog", nil, function(v)
+    ctrls.NoFog = toggleRow(miscLeft, 13, "Remove Fog", "Clears distance fog", nil, function(v)
         Config.NoFog = v
         if not v then Lighting.FogEnd = 1000 end
     end, Config.NoFog)
-    ctrls.DisableParticles = toggleRow(miscLeft, 9, "Disable Particles", "Tracks anti-lag particle toggle", nil, function(v) Config.DisableParticles = v end, Config.DisableParticles)
+    ctrls.DisableParticles = toggleRow(miscLeft, 14, "Disable Particles", "Tracks anti-lag particle toggle", nil, function(v) Config.DisableParticles = v end, Config.DisableParticles)
 
     ctrls.AntiFling = toggleRow(miscRight, 1, "Anti-Fling", "Blocks player collisions & flings", nil, function(v) Config.AntiFling = v end, Config.AntiFling)
     ctrls.AntiVoid = toggleRow(miscRight, 2, "Anti-Void", "Recovers when falling into void", nil, function(v) Config.AntiVoid = v end, Config.AntiVoid)
@@ -4038,7 +4880,6 @@ local function Main()
         })
     end
 
-    -- BIG FLOATING TOGGLE BUTTON (64x64 + CUSTOM LOGO + DRAGGABLE + CLICK TO OPEN/CLOSE)
     toggleBtn = make("TextButton", {
         Name = "KerrHubToggle",
         Size = UDim2.fromOffset(64, 64),
@@ -4133,12 +4974,20 @@ local function Main()
             Config.AutoShoot = false
             Config.CoinFarm = false
             Config.AutoSilentKnife = false
+            Config.WallHop = false
+            Config.AnimationBundleEnabled = false
+            clearAnimTrackCache()
             SyncUIWithConfig()
             SendNotification("Kerr Hub", "EMERGENCY STOP: Features halted.", 2)
             return
-        elseif input.KeyCode == Enum.KeyCode.Space and Config.InfiniteJump then
-            local hum = getHumanoid(LocalPlayer.Character)
-            if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+        elseif input.KeyCode == Enum.KeyCode.Space then
+            if Config.WallHop and performWallHop() then
+                return
+            end
+            if Config.InfiniteJump then
+                local hum = getHumanoid(LocalPlayer.Character)
+                if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+            end
         end
         local obj = binds[input.KeyCode]
         if obj then obj.Toggle() end
@@ -4643,19 +5492,29 @@ local function Main()
     local lastPingSampleTick = 0
     local currentPingMs = nil
 
-    -- Instant join role & ESP check as soon as script loads
     task.spawn(function()
         local initM, initS = getRolePlayers()
         murdererRow.SetValue(initM and (initM.Name .. (isPlayerAlive(initM) and "" or " [DEAD]")) or "Undetected")
         sheriffRow.SetValue(initS and (initS.Name .. (isPlayerAlive(initS) and "" or " [DEAD]")) or "Undetected")
         renderPlayerESPFrame(getActiveMap() ~= nil)
+        UpdateTeleportPlayerBannerStats()
         if initM or initS then
             SendNotification("Instant Role ESP", "Murderer: " .. (initM and initM.Name or "Unknown") .. " | Sheriff: " .. (initS and initS.Name or "Unknown"), 4)
         end
     end)
 
+    table.insert(activeConnections, LocalPlayer.CharacterAdded:Connect(function(newChar)
+        clearAnimTrackCache()
+        recentlyCollectedCoins = {}
+        if Config.AnimationBundleEnabled then
+            task.defer(function()
+                applyBundleToAnimateScript(newChar, Config.AnimationBundle)
+            end)
+        end
+    end))
+
     table.insert(activeConnections, RunService.Stepped:Connect(function()
-        if Config.AntiFling and not isFlinging then
+        if (Config.AntiFling or Config.CoinFarm) and not isFlinging then
             for _, p in ipairs(Players:GetPlayers()) do
                 if p ~= LocalPlayer and p.Character then
                     for _, part in ipairs(p.Character:GetChildren()) do
@@ -4721,6 +5580,7 @@ local function Main()
         if isRoundActive and not roundStartedFlag then
             roundStartedFlag = true
             deadPlayersList = {}
+            recentlyCollectedCoins = {}
             announceRoundStartRoles()
         elseif not isRoundActive then
             roundStartedFlag = false
@@ -4729,6 +5589,13 @@ local function Main()
 
         updateAuraRing(root)
         updateFOVCircle()
+        UpdateTeleportPlayerBannerStats()
+
+        if char and hum and root then
+            updateVisibleBundleAnimations(char, hum, root)
+        else
+            stopActiveBundleTrack()
+        end
 
         if root and hum and not isFlinging then
             local vel = root.AssemblyLinearVelocity
@@ -4736,12 +5603,12 @@ local function Main()
             local velMag = vel.Magnitude
             local angMag = angVel.Magnitude
 
-            if hum.Health > 0 and hum.FloorMaterial ~= Enum.Material.Air and velMag < 75 and angMag < 35 then
+            if hum.Health > 0 and hum.FloorMaterial ~= Enum.Material.Air and velMag < 95 and angMag < 35 then
                 lastSafePosition = root.CFrame
             end
 
             if (Config.AntiFling or Config.AntiVoid) and lastSafePosition then
-                if velMag > 120 or angMag > 90 then
+                if velMag > 145 or angMag > 90 then
                     root.AssemblyLinearVelocity = Vector3.zero
                     root.AssemblyAngularVelocity = Vector3.zero
                     root.CFrame = lastSafePosition
@@ -4759,7 +5626,7 @@ local function Main()
             if Config.SpeedEnabled then
                 if hum.WalkSpeed ~= Config.SpeedValue then hum.WalkSpeed = Config.SpeedValue end
             elseif Config.CoinFarm then
-                local farmSpeedCap = Config.QuickFarm and math.max(Config.FarmSpeed, 48) or Config.FarmSpeed
+                local farmSpeedCap = Config.QuickFarm and math.max(Config.FarmSpeed * 1.35, 62) or math.max(Config.FarmSpeed, 42)
                 if hum.WalkSpeed ~= farmSpeedCap then hum.WalkSpeed = farmSpeedCap end
             else
                 if hum.WalkSpeed ~= 16 then hum.WalkSpeed = 16 end
@@ -4767,6 +5634,13 @@ local function Main()
 
             if Config.JumpEnabled then
                 if hum.JumpPower ~= Config.JumpValue then hum.JumpPower = Config.JumpValue end
+            end
+        end
+
+        if Config.WallHop and char and root and hum and hum.Health > 0 and not isFlinging then
+            local state = hum:GetState()
+            if (state == Enum.HumanoidStateType.Freefall or hum.FloorMaterial == Enum.Material.Air) and root.AssemblyLinearVelocity.Y < 8 then
+                performWallHop()
             end
         end
 
@@ -4791,7 +5665,6 @@ local function Main()
         murdererRow.SetValue(murderer and (murderer.Name .. (isPlayerAlive(murderer) and "" or " [DEAD]")) or "Undetected")
         sheriffRow.SetValue(sheriff and (sheriff.Name .. (isPlayerAlive(sheriff) and "" or " [DEAD]")) or "Undetected")
 
-        -- Instant join & active ESP rendering
         renderPlayerESPFrame(isRoundActive)
 
         if Config.GunESP and root then
@@ -4825,10 +5698,10 @@ local function Main()
             end
         end
 
-        -- Sheriff Auto Shoot with Silent Aim
+        -- Sheriff Auto Shoot with Silent Aim & Prediction
         if char and hum and root and hum.Health > 0 and not isFlinging then
             local gun = getGunTool(char)
-            if gun and Config.AutoShoot and (now - lastShootTick >= 0.22) then
+            if gun and Config.AutoShoot and (now - lastShootTick >= 0.20) then
                 local shootTarget = getClosestGunTarget(true)
                 if shootTarget and shootTarget.Character and isPlayerAlive(shootTarget) then
                     local aimPos = computeAimPos(shootTarget.Character)
@@ -4843,7 +5716,7 @@ local function Main()
             end
         end
 
-        -- Murderer Kill Aura & Silent Throw logic (respects AuraRange without auto-equipping knife)
+        -- Murderer Kill Aura & Silent Throw logic
         if char and hum and root and hum.Health > 0 and not isFlinging and not isKillAllRunning then
             local knife = getKnifeTool(char)
             local equippedKnife = getEquippedKnifeTool(char)
@@ -4905,22 +5778,6 @@ local function Main()
             end
         end
 
-        if Config.HitboxExpander then
-            for _, p in ipairs(Players:GetPlayers()) do
-                if p ~= LocalPlayer and p.Character and isPlayerAlive(p) then
-                    local hrp = p.Character:FindFirstChild("HumanoidRootPart")
-                    if hrp then
-                        if not originalHitboxSizes[hrp] then
-                            originalHitboxSizes[hrp] = hrp.Size
-                        end
-                        hrp.Size = Vector3.new(Config.HitboxSize, Config.HitboxSize, Config.HitboxSize)
-                        hrp.Transparency = Config.HitboxTransparency
-                        hrp.CanCollide = false
-                    end
-                end
-            end
-        end
-
         if Config.FollowMurderer and root and murderer and murderer.Character and isPlayerAlive(murderer) and not isFlinging then
             local mRoot = getRootPart(murderer.Character)
             if mRoot then
@@ -4929,8 +5786,8 @@ local function Main()
             end
         end
 
-        -- IMPROVED FAST COIN FARM
-        if Config.CoinFarm and root and char and hum and hum.Health > 0 and not isFlinging and (now - lastFarmTick >= 0.02) then
+        -- HIGH-SPEED COIN FARM
+        if Config.CoinFarm and root and char and hum and hum.Health > 0 and not isFlinging and (now - lastFarmTick >= 0.01) then
             if Config.BagFullStop and getCurrentCoinCount() >= Config.CoinBagCap then
                 Config.CoinFarm = false
                 if ctrls.CoinFarm then ctrls.CoinFarm.Set(false, true) end
@@ -4942,7 +5799,7 @@ local function Main()
                 local mRoot = (Config.SafeCoinFarm and murderer and murderer.Character and isPlayerAlive(murderer)) and getRootPart(murderer.Character) or nil
 
                 for _, c in ipairs(coins) do
-                    if c and c.Parent and c.Transparency < 0.95 then
+                    if c and c.Parent and c.Transparency < 0.92 then
                         local d = (root.Position - c.Position).Magnitude
                         local isSafe = true
                         if mRoot and (c.Position - mRoot.Position).Magnitude < Config.SafeFarmRadius then
@@ -4956,40 +5813,50 @@ local function Main()
                 end
 
                 if bestCoin then
-                    for _, part in ipairs(char:GetChildren()) do
+                    for _, part in ipairs(char:GetDescendants()) do
                         if part:IsA("BasePart") and part.CanCollide then
                             part.CanCollide = false
                         end
                     end
 
-                    local speed = Config.QuickFarm and math.max(Config.FarmSpeed * 1.25, 52) or math.clamp(Config.FarmSpeed, 16, 65)
+                    local speed = Config.QuickFarm and math.max(Config.FarmSpeed * 1.35, 62) or math.clamp(Config.FarmSpeed, 16, 85)
                     hum.WalkSpeed = speed
 
                     local targetPos = bestCoin.Position
                     local dist = (root.Position - targetPos).Magnitude
 
-                    if dist <= 10 then
+                    -- Instant-touch nearby coins in sweep path
+                    for _, c in ipairs(coins) do
+                        if c and c.Parent and (root.Position - c.Position).Magnitude <= 14 then
+                            collectCoinFast(char, root, c)
+                        end
+                    end
+
+                    if dist <= 12 then
                         collectCoinFast(char, root, bestCoin)
                     end
 
                     if Config.FarmMethod == "Tween" then
-                        local travelTime = math.clamp(dist / math.max(speed, 16), 0.015, 0.25)
+                        local travelTime = math.clamp(dist / math.max(speed, 20), 0.01, 0.18)
                         local tw = TweenService:Create(
                             root,
                             TweenInfo.new(travelTime, Enum.EasingStyle.Linear),
                             {CFrame = CFrame.new(targetPos)}
                         )
                         tw:Play()
-                        if dist <= 10 then
+                        if dist <= 12 then
                             collectCoinFast(char, root, bestCoin)
                         end
                     elseif Config.FarmMethod == "Glide" or Config.QuickFarm then
                         local delta = targetPos - root.Position
-                        if delta.Magnitude > 0.2 then
+                        if delta.Magnitude > 0.15 then
+                            local stepVec = delta.Unit * math.min(speed * math.max(dt or 0.016, 0.016) * 2.2, delta.Magnitude)
                             root.AssemblyLinearVelocity = delta.Unit * speed
-                            if dist <= math.max(speed * 0.08, 6) then
+                            if dist <= math.max(speed * 0.12, 8) then
                                 root.CFrame = CFrame.new(targetPos)
                                 collectCoinFast(char, root, bestCoin)
+                            elseif Config.QuickFarm and dist > 28 then
+                                root.CFrame = CFrame.new(root.Position + stepVec)
                             end
                         else
                             root.AssemblyLinearVelocity = Vector3.zero
@@ -5000,7 +5867,7 @@ local function Main()
                         if targetPos.Y > root.Position.Y + 1.8 and hum:GetState() ~= Enum.HumanoidStateType.Jumping then
                             hum:ChangeState(Enum.HumanoidStateType.Jumping)
                         end
-                        if dist <= 10 then
+                        if dist <= 12 then
                             collectCoinFast(char, root, bestCoin)
                         end
                     end
@@ -5015,6 +5882,7 @@ local function Main()
         table.insert(activeConnections, p.CharacterAdded:Connect(function(c)
             task.defer(function()
                 renderPlayerESPFrame(getActiveMap() ~= nil)
+                UpdateTeleportPlayerBannerStats()
             end)
             local h = c:WaitForChild("Humanoid", 5)
             if h then
@@ -5023,6 +5891,7 @@ local function Main()
                     removeCS2BoxForId(p.UserId)
                     removeSkeletonForId(p.UserId)
                     table.insert(deadPlayersList, p.Name)
+                    UpdateTeleportPlayerBannerStats()
                     if Config.DeathNotifs then
                         local r = getPlayerRole(p)
                         SendNotification("Death Alert", p.Name .. " [" .. r .. "] has died!", 3)
@@ -5071,6 +5940,8 @@ local function Main()
         end
         activeConnections = {}
         aimTrackerState = {}
+        recentlyCollectedCoins = {}
+        clearAnimTrackCache()
         clearESPCategory("")
         clearCS2Boxes()
         clearSkeletons()
@@ -5085,13 +5956,6 @@ local function Main()
         end
         safeRemoveDrawing(fovCircle)
         fovCircle = nil
-        for part, sz in pairs(originalHitboxSizes) do
-            if part and part.Parent then
-                part.Size = sz
-                part.Transparency = 1
-            end
-        end
-        originalHitboxSizes = {}
         if soundFolder and soundFolder.Parent then
             pcall(function() soundFolder:Destroy() end)
         end
