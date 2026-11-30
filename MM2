@@ -44,15 +44,9 @@ local Config = {
 
     AutoShoot = false,
     SilentAim = false,
-    WallbangMode = true,
-    WallCheck = false,
     AimPrediction = true,
     AimPredictionLead = 0.11,
     ProjectileSpeed = 160,
-    DropCompensation = true,
-    ProjectileDrop = 14,
-    AimPriority = "Murderer",
-    PingAdaptiveLead = true,
     AimTargetPart = "Head",
     SingleShot = false,
     FOVRadius = 160,
@@ -372,114 +366,23 @@ local function clearESPCategory(prefix)
     end
 end
 
-local function isValidPlayerCharacter(model)
-    if not model or not model:IsA("Model") then return false end
-    return Players:GetPlayerFromCharacter(model) ~= nil
-end
-
 local function getRootPart(char)
-    if not char or not isValidPlayerCharacter(char) then return nil end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    if hrp and hrp:IsA("BasePart") then return hrp end
-    local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
-    if torso and torso:IsA("BasePart") then return torso end
-    local head = char:FindFirstChild("Head")
-    if head and head:IsA("BasePart") then return head end
-    return nil
-end
-
-local function getESPAnchorPart(char)
-    if not char or not isValidPlayerCharacter(char) then return nil end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    if hrp and hrp:IsA("BasePart") then return hrp end
-    local head = char:FindFirstChild("Head")
-    if head and head:IsA("BasePart") then return head end
-    local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
-    if torso and torso:IsA("BasePart") then return torso end
-    return char:FindFirstChildWhichIsA("BasePart")
+    if not char then return nil end
+    return char:FindFirstChild("HumanoidRootPart")
+        or char:FindFirstChild("Torso")
+        or char:FindFirstChild("UpperTorso")
+        or char:FindFirstChildWhichIsA("BasePart")
 end
 
 local function getHumanoid(char)
-    if not char or not isValidPlayerCharacter(char) then return nil end
+    if not char then return nil end
     return char:FindFirstChildOfClass("Humanoid")
 end
 
 local function isPlayerAlive(p)
-    if not p or not p.Character or not isValidPlayerCharacter(p.Character) then return false end
+    if not p or not p.Character then return false end
     local hum = getHumanoid(p.Character)
-    local root = getESPAnchorPart(p.Character)
-    return hum ~= nil and hum.Health > 0 and root ~= nil and root.Parent ~= nil
-end
-
--- Spectate-aware reference origin so ESP works even when spectating from map/lobby
-local function getESPReferenceOrigin()
-    local cam = Workspace.CurrentCamera
-    local subj = cam and cam.CameraSubject
-    if subj then
-        if subj:IsA("Humanoid") and subj.Parent and isValidPlayerCharacter(subj.Parent) then
-            local sRoot = getESPAnchorPart(subj.Parent)
-            if sRoot then return sRoot.Position end
-        elseif subj:IsA("BasePart") then
-            if subj.Parent and isValidPlayerCharacter(subj.Parent) then
-                local sRoot = getESPAnchorPart(subj.Parent)
-                if sRoot then return sRoot.Position end
-            end
-            return subj.Position
-        end
-    end
-
-    local localRoot = getESPAnchorPart(LocalPlayer and LocalPlayer.Character)
-    if localRoot then
-        return localRoot.Position
-    end
-
-    return cam and cam.CFrame.Position or Vector3.zero
-end
-
-local function getSpectatedPlayer()
-    local cam = Workspace.CurrentCamera
-    local subj = cam and cam.CameraSubject
-    if subj and subj:IsA("Humanoid") and subj.Parent and isValidPlayerCharacter(subj.Parent) then
-        return Players:GetPlayerFromCharacter(subj.Parent)
-    elseif subj and subj:IsA("BasePart") and subj.Parent and isValidPlayerCharacter(subj.Parent) then
-        return Players:GetPlayerFromCharacter(subj.Parent)
-    end
-    return nil
-end
-
--- Wallbang / Line-of-Sight helper
-local function isTargetValidForAim(targetChar, targetPart)
-    if not targetChar or not targetPart then return false end
-    -- If WallCheck is ON (and WallbangMode is OFF), require clear line-of-sight
-    if Config.WallCheck and not Config.WallbangMode then
-        local origin = (Camera and Camera.CFrame.Position) or (getRootPart(LocalPlayer and LocalPlayer.Character) and getRootPart(LocalPlayer.Character).Position)
-        if not origin then return true end
-
-        local dir = targetPart.Position - origin
-        if dir.Magnitude <= 0.1 then return true end
-
-        local params = RaycastParams.new()
-        params.FilterType = Enum.RaycastFilterType.Exclude
-        local ignoreList = {}
-        if LocalPlayer and LocalPlayer.Character then
-            table.insert(ignoreList, LocalPlayer.Character)
-        end
-        if espFolder then
-            table.insert(ignoreList, espFolder)
-        end
-        params.FilterDescendantsInstances = ignoreList
-        params.IgnoreWater = true
-
-        local ok, result = pcall(function()
-            return Workspace:Raycast(origin, dir, params)
-        end)
-        if ok and result and result.Instance then
-            if not result.Instance:IsDescendantOf(targetChar) then
-                return false
-            end
-        end
-    end
-    return true
+    return hum ~= nil and hum.Health > 0
 end
 
 local function hasRoleTool(container, roleKind)
@@ -598,7 +501,7 @@ local function getKnifeOriginPart(knife, root)
     return root
 end
 
--- ENHANCED AIM PREDICTION (1: Acceleration, 2: Travel Time + Drop Compensation, 3: EMA Smoothing, 4: Jump/Fall State, 5: Ping-Adaptive Lead)
+-- ENHANCED AIM PREDICTION (1: Acceleration, 2: Travel Time, 3: EMA Smoothing, 4: Jump/Fall State)
 local function updateAimTracker(targetKey, rawVel, rawPos, now)
     local entry = aimTrackerState[targetKey]
     if not entry then
@@ -647,7 +550,7 @@ local function computeAimPos(targetCharOrRoot)
     if not targetCharOrRoot then return nil end
     local tRoot = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot or getRootPart(targetCharOrRoot)
     local tChar = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot.Parent or targetCharOrRoot
-    if not tRoot or not isValidPlayerCharacter(tChar) then return nil end
+    if not tRoot then return nil end
 
     local aimPart = tRoot
     if Config.AimTargetPart == "Head" and tChar then
@@ -671,21 +574,13 @@ local function computeAimPos(targetCharOrRoot)
             or (tHum and tHum.FloorMaterial == Enum.Material.Air and math.abs(tracked.smoothVel.Y) > 2.5)
 
         local baseLead = math.clamp(tonumber(Config.AimPredictionLead) or 0.11, 0, 0.25)
-        local pingOffset = 0
-        if Config.PingAdaptiveLead then
-            local pingMs = getCurrentPingMs()
-            if pingMs and pingMs > 0 then
-                pingOffset = math.clamp((pingMs / 1000) * 0.45, 0, 0.12)
-            end
-        end
-
         local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
         local dist = myRoot and (myRoot.Position - aimPos).Magnitude or 0
 
         local projSpeed = math.max(tonumber(Config.ProjectileSpeed) or 160, 25)
         local travelTime = dist / projSpeed
         local distScale = math.clamp(0.75 + (dist / 160), 0.72, 1.35)
-        local leadTime = math.clamp(((baseLead + pingOffset) * distScale) + (travelTime * 0.65), 0, 0.42)
+        local leadTime = math.clamp((baseLead * distScale) + (travelTime * 0.65), 0, 0.35)
 
         local horizVel = Vector3.new(tracked.smoothVel.X, 0, tracked.smoothVel.Z)
         local horizSpeed = horizVel.Magnitude
@@ -706,15 +601,8 @@ local function computeAimPos(targetCharOrRoot)
             vertDisp = vertVel * (leadTime * 0.35)
         end
 
-        -- Bullet / Knife Drop Compensation (distance & travel time based upward lift)
-        local dropLift = 0
-        if Config.DropCompensation then
-            local dropCoeff = math.clamp(tonumber(Config.ProjectileDrop) or 14, 0, 60)
-            dropLift = 0.5 * dropCoeff * (travelTime * travelTime)
-        end
-
         local smoothedBasePos = tracked.smoothPos:Lerp(aimPos, 0.45)
-        aimPos = smoothedBasePos + Vector3.new(horizDisp.X, vertDisp + dropLift, horizDisp.Z)
+        aimPos = smoothedBasePos + Vector3.new(horizDisp.X, vertDisp, horizDisp.Z)
     end
 
     return aimPos
@@ -777,16 +665,32 @@ local function executeKnifeStrikeOnTarget(knife, root, targetRoot)
     return fired
 end
 
+local function classifyRoleText(val)
+    if type(val) ~= "string" or val == "" then return nil end
+    local lrole = string.lower(val)
+    if string.find(lrole, "murd", 1, true) then
+        return "Murderer"
+    elseif string.find(lrole, "sher", 1, true) or string.find(lrole, "hero", 1, true) then
+        return "Sheriff"
+    end
+    return nil
+end
+
 local function getPlayerRole(p)
     if not p then return "Innocent" end
 
-    local attrRole = p:GetAttribute("Role") or (p.Character and p.Character:GetAttribute("Role"))
-    if type(attrRole) == "string" then
-        local lrole = string.lower(attrRole)
-        if string.find(lrole, "murd", 1, true) then
-            return "Murderer"
-        elseif string.find(lrole, "sher", 1, true) or string.find(lrole, "hero", 1, true) then
-            return "Sheriff"
+    local attrRole = classifyRoleText(p:GetAttribute("Role"))
+        or classifyRoleText(p:GetAttribute("PlayerRole"))
+        or (p.Character and (classifyRoleText(p.Character:GetAttribute("Role")) or classifyRoleText(p.Character:GetAttribute("PlayerRole"))))
+    if attrRole then
+        return attrRole
+    end
+
+    for _, attrName in ipairs({"Role", "PlayerRole", "AssignedRole"}) do
+        local objVal = p:FindFirstChild(attrName)
+        if objVal and (objVal:IsA("StringValue") or objVal:IsA("ObjectValue")) then
+            local r = classifyRoleText(objVal:IsA("StringValue") and objVal.Value or (objVal.Value and objVal.Value.Name))
+            if r then return r end
         end
     end
 
@@ -914,9 +818,6 @@ local function fireGunAtPosition(gun, root, targetPos)
 end
 
 local function getClosestGunTarget(preferMurderer)
-    local priority = Config.AimPriority or "Murderer"
-    local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
-
     local murderer = nil
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and isPlayerAlive(p) and getPlayerRole(p) == "Murderer" then
@@ -925,9 +826,9 @@ local function getClosestGunTarget(preferMurderer)
         end
     end
 
-    if (preferMurderer or priority == "Murderer") and murderer and murderer.Character then
+    if preferMurderer and murderer and murderer.Character then
         local mRoot = getRootPart(murderer.Character)
-        if mRoot and isTargetValidForAim(murderer.Character, mRoot) then
+        if mRoot then
             if not Config.ShowFOV or not Camera then
                 return murderer
             end
@@ -944,31 +845,25 @@ local function getClosestGunTarget(preferMurderer)
     if not Camera then return murderer end
     local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
     local bestTarget = nil
-    local bestScore = math.huge
+    local bestScreenDist = math.huge
 
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
             local tRoot = getRootPart(p.Character)
-            if tRoot and isTargetValidForAim(p.Character, tRoot) then
+            if tRoot then
                 local screenPos, onScreen = Camera:WorldToViewportPoint(tRoot.Position)
                 if onScreen then
                     local sDist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
-                    if not Config.ShowFOV or sDist <= Config.FOVRadius then
-                        local score = sDist
-                        if priority == "Closest" and myRoot then
-                            score = (myRoot.Position - tRoot.Position).Magnitude
-                        end
-                        if score < bestScore then
-                            bestScore = score
-                            bestTarget = p
-                        end
+                    if (not Config.ShowFOV or sDist <= Config.FOVRadius) and sDist < bestScreenDist then
+                        bestScreenDist = sDist
+                        bestTarget = p
                     end
                 end
             end
         end
     end
 
-    return bestTarget
+    return bestTarget or murderer
 end
 
 local function getActiveMap()
@@ -984,15 +879,11 @@ end
 
 local function getLobbyModel()
     for _, c in ipairs(Workspace:GetChildren()) do
-        if c:IsA("Model") and string.find(string.lower(c.Name), "lobby") and not Players:GetPlayerFromCharacter(c) then
+        if c:IsA("Model") and string.find(string.lower(c.Name), "lobby") then
             return c
         end
     end
-    local l1 = Workspace:FindFirstChild("SummerLobby")
-    if l1 and not Players:GetPlayerFromCharacter(l1) then return l1 end
-    local l2 = Workspace:FindFirstChild("Lobby")
-    if l2 and not Players:GetPlayerFromCharacter(l2) then return l2 end
-    return nil
+    return Workspace:FindFirstChild("SummerLobby") or Workspace:FindFirstChild("Lobby")
 end
 
 local function getAllActiveCoins()
@@ -1880,29 +1771,20 @@ local function getClosestKnifeTarget(maxRange)
     if not root then return nil end
 
     local mousePos = UserInputService:GetMouseLocation()
-    local priority = Config.AimPriority or "Murderer"
     local bestTarget = nil
-    local bestScore = math.huge
+    local bestDist = math.huge
 
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
             local tRoot = getRootPart(p.Character)
-            if tRoot and isTargetValidForAim(p.Character, tRoot) then
+            if tRoot then
                 local worldDist = (root.Position - tRoot.Position).Magnitude
                 if not maxRange or worldDist <= maxRange then
                     local screenPos = Camera:WorldToViewportPoint(tRoot.Position)
                     local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
-                    if not Config.ShowFOV or screenDist <= Config.FOVRadius then
-                        local score = screenDist
-                        if priority == "Closest" then
-                            score = worldDist
-                        elseif priority == "Murderer" and getPlayerRole(p) == "Murderer" then
-                            score = screenDist * 0.25
-                        end
-                        if score < bestScore then
-                            bestScore = score
-                            bestTarget = p
-                        end
+                    if (not Config.ShowFOV or screenDist <= Config.FOVRadius) and screenDist < bestDist then
+                        bestDist = screenDist
+                        bestTarget = p
                     end
                 end
             end
@@ -1914,7 +1796,7 @@ local function getClosestKnifeTarget(maxRange)
         for _, p in ipairs(Players:GetPlayers()) do
             if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
                 local tRoot = getRootPart(p.Character)
-                if tRoot and isTargetValidForAim(p.Character, tRoot) then
+                if tRoot then
                     local d = (root.Position - tRoot.Position).Magnitude
                     if (not maxRange or d <= maxRange) and d < minDist then
                         minDist = d
@@ -3522,33 +3404,15 @@ local function Main()
 
     ctrls.AutoShoot = toggleRow(combatLeft, 1, "Auto Shoot Murderer", "Auto-fires revolver with silent aim", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
     ctrls.SilentAim = toggleRow(combatLeft, 2, "Sheriff Silent Aim", "Snaps gun shots to target aim point", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
-    ctrls.WallbangMode = toggleRow(combatLeft, 3, "Wallbang / Ignore Walls", "Targets players behind walls when allowed", nil, function(v)
-        Config.WallbangMode = v
-        if v then
-            Config.WallCheck = false
-            if ctrls.WallCheck then ctrls.WallCheck.Set(false, true) end
-        end
-    end, Config.WallbangMode)
-    ctrls.WallCheck = toggleRow(combatLeft, 4, "Visible Only (Wall Check)", "Only targets visible players with line-of-sight", nil, function(v)
-        Config.WallCheck = v
-        if v then
-            Config.WallbangMode = false
-            if ctrls.WallbangMode then ctrls.WallbangMode.Set(false, true) end
-        end
-    end, Config.WallCheck)
-    ctrls.AimPriority = dropdownRow(combatLeft, 5, "Target Priority", {"Murderer", "Closest", "Crosshair"}, Config.AimPriority, function(v) Config.AimPriority = v end)
-    ctrls.AimPrediction = toggleRow(combatLeft, 6, "Aim Prediction", "Accel, travel-time, EMA & jump/fall lead", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
-    ctrls.AimPredictionLead = sliderRow(combatLeft, 7, "Prediction Lead Time", 0, 0.25, Config.AimPredictionLead, "s", function(v) Config.AimPredictionLead = v end, true)
-    ctrls.PingAdaptiveLead = toggleRow(combatLeft, 8, "Ping-Adaptive Lead", "Adjusts lead automatically using live ping", nil, function(v) Config.PingAdaptiveLead = v end, Config.PingAdaptiveLead)
-    ctrls.ProjectileSpeed = sliderRow(combatLeft, 9, "Projectile Speed", 40, 400, Config.ProjectileSpeed, " st/s", function(v) Config.ProjectileSpeed = v end)
-    ctrls.DropCompensation = toggleRow(combatLeft, 10, "Drop Compensation", "Compensates vertical drop over distance", nil, function(v) Config.DropCompensation = v end, Config.DropCompensation)
-    ctrls.ProjectileDrop = sliderRow(combatLeft, 11, "Projectile Drop", 0, 50, Config.ProjectileDrop, " g", function(v) Config.ProjectileDrop = v end)
-    ctrls.AimTargetPart = dropdownRow(combatLeft, 12, "Prediction Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
-    ctrls.SingleShot = toggleRow(combatLeft, 13, "Single Shot Lock", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
-    ctrls.GrabGunAuto = toggleRow(combatLeft, 14, "Full Gun Grabber", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
-    ctrls.ShowFOV = toggleRow(combatLeft, 15, "Show FOV Circle", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
-    ctrls.FOVRadius = sliderRow(combatLeft, 16, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
-    ctrls.GunGrabDist = sliderRow(combatLeft, 17, "Gun Grab Distance", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
+    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Accel, travel-time, EMA & jump/fall lead", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
+    ctrls.AimPredictionLead = sliderRow(combatLeft, 4, "Prediction Lead Time", 0, 0.25, Config.AimPredictionLead, "s", function(v) Config.AimPredictionLead = v end, true)
+    ctrls.ProjectileSpeed = sliderRow(combatLeft, 5, "Projectile Speed", 40, 400, Config.ProjectileSpeed, " st/s", function(v) Config.ProjectileSpeed = v end)
+    ctrls.AimTargetPart = dropdownRow(combatLeft, 6, "Prediction Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
+    ctrls.SingleShot = toggleRow(combatLeft, 7, "Single Shot Lock", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
+    ctrls.GrabGunAuto = toggleRow(combatLeft, 8, "Full Gun Grabber", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
+    ctrls.ShowFOV = toggleRow(combatLeft, 9, "Show FOV Circle", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
+    ctrls.FOVRadius = sliderRow(combatLeft, 10, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
+    ctrls.GunGrabDist = sliderRow(combatLeft, 11, "Gun Grab Distance", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
 
     ctrls.KillAll1s = toggleRow(combatRight, 1, "Kill All (1s)", "Triggers fast 1s kill pass across targets", nil, function(v)
         Config.KillAll1s = v
@@ -3588,7 +3452,7 @@ local function Main()
     local visualsLeft = column(visualsTab, 0, 0.5, "CS2, BONE & PRE-ROUND ESP")
     local visualsRight = column(visualsTab, 0.5, 0.5, "WORLD & PICKUP VISUALS")
 
-    ctrls.RoleESP = toggleRow(visualsLeft, 1, "Player ESP (Pre-Round)", "Shows roles & visuals before round starts too", nil, function(v)
+    ctrls.RoleESP = toggleRow(visualsLeft, 1, "Player ESP (Instant Join)", "Shows Murderer & Sheriff immediately on join", nil, function(v)
         Config.RoleESP = v
         if not v then clearESPCategory("mm2_") end
     end, Config.RoleESP)
@@ -4290,9 +4154,9 @@ local function Main()
     print("DISCORD: " .. DISCORD_INVITE)
     print("RIGHT SHIFT = MENU")
 
-    -- CS2 ESP + SKELETON ESP + PRE-ROUND ESP + RUNTIME LOOPS
+    -- CS2 ESP + SKELETON ESP + INSTANT JOIN ESP + RUNTIME LOOPS
     local function getOrCreateESP(id, adornee, text, color, offset)
-        if not espFolder or not adornee or not adornee.Parent then return nil end
+        if not espFolder then return nil end
         local bb = trackedESPElements[id]
         if not bb or not bb.Parent then
             bb = Instance.new("BillboardGui")
@@ -4300,7 +4164,7 @@ local function Main()
             bb.Size = UDim2.new(0, 190, 0, 26)
             bb.StudsOffset = offset or Vector3.new(0, 3.3, 0)
             bb.AlwaysOnTop = true
-            bb.MaxDistance = math.max(Config.ESPDistanceMax or 650, 2500)
+            bb.MaxDistance = Config.ESPDistanceMax
             bb.Adornee = adornee
             bb.Parent = espFolder
 
@@ -4319,7 +4183,7 @@ local function Main()
         end
         bb.Adornee = adornee
         bb.StudsOffset = offset or Vector3.new(0, 3.3, 0)
-        bb.MaxDistance = math.max(Config.ESPDistanceMax or 650, 2500)
+        bb.MaxDistance = Config.ESPDistanceMax
         local tag = bb:FindFirstChild("Tag")
         if tag then
             tag.Text = text
@@ -4329,7 +4193,7 @@ local function Main()
     end
 
     local function getOrCreateCham(id, targetChar, color)
-        if not espFolder or not targetChar or not isValidPlayerCharacter(targetChar) then return nil end
+        if not espFolder then return nil end
         local hl = trackedESPElements["cham_" .. id]
         if not hl or not hl.Parent then
             hl = Instance.new("Highlight")
@@ -4348,16 +4212,15 @@ local function Main()
     end
 
     local function getCharacterScreenBox(char)
-        local activeCam = Workspace.CurrentCamera
-        if not char or not isValidPlayerCharacter(char) or not activeCam then return nil end
-        local root = getESPAnchorPart(char)
+        if not char or not Camera then return nil end
+        local root = getRootPart(char)
         if not root then return nil end
         local head = char:FindFirstChild("Head")
         local topWorld = head and (head.Position + Vector3.new(0, head.Size.Y * 0.5 + 0.5, 0)) or (root.Position + Vector3.new(0, 2.8, 0))
         local bottomWorld = root.Position - Vector3.new(0, 3.15, 0)
 
-        local topScreen, topVis = activeCam:WorldToViewportPoint(topWorld)
-        local botScreen, botVis = activeCam:WorldToViewportPoint(bottomWorld)
+        local topScreen, topVis = Camera:WorldToViewportPoint(topWorld)
+        local botScreen, botVis = Camera:WorldToViewportPoint(bottomWorld)
         if topScreen.Z <= 0 and botScreen.Z <= 0 then
             return nil
         end
@@ -4366,7 +4229,7 @@ local function Main()
         end
 
         local height = math.abs(botScreen.Y - topScreen.Y)
-        if height < 8 or height > 2400 then
+        if height < 10 or height > 2200 then
             return nil
         end
 
@@ -4382,7 +4245,6 @@ local function Main()
         }
     end
 
-    -- CS2 Corner Bracket Box (8 lines = 4 corners)
     local function updateCS2CornerBox(userId, char, color, inRange)
         local entry = trackedCS2Boxes[userId]
         if not entry then
@@ -4462,7 +4324,6 @@ local function Main()
         end
     end
 
-    -- SKELETON ESP (R6 + R15)
     local SKELETON_LINKS = {
         {"Head", "UpperTorso"},
         {"UpperTorso", "LowerTorso"},
@@ -4516,8 +4377,7 @@ local function Main()
             end
         end
 
-        local activeCam = Workspace.CurrentCamera
-        if not inRange or not char or not isValidPlayerCharacter(char) or not activeCam then
+        if not inRange or not char or not Camera then
             hideSkel()
             return
         end
@@ -4528,8 +4388,8 @@ local function Main()
             local pB = char:FindFirstChild(link[2])
 
             if b and pA and pB and pA:IsA("BasePart") and pB:IsA("BasePart") then
-                local sA, visA = activeCam:WorldToViewportPoint(pA.Position)
-                local sB, visB = activeCam:WorldToViewportPoint(pB.Position)
+                local sA, visA = Camera:WorldToViewportPoint(pA.Position)
+                local sB, visB = Camera:WorldToViewportPoint(pB.Position)
                 if sA.Z > 0 and sB.Z > 0 and (visA or visB) then
                     local v2A = Vector2.new(sA.X, sA.Y)
                     local v2B = Vector2.new(sB.X, sB.Y)
@@ -4556,8 +4416,7 @@ local function Main()
     end
 
     local function updateTracer(id, targetPos, color)
-        local activeCam = Workspace.CurrentCamera
-        if not activeCam then return end
+        if not Camera then return end
         local line = trackedTracers[id]
         if not line then
             line = safeDrawingNew("Line")
@@ -4572,22 +4431,22 @@ local function Main()
 
         if Config.ESPTracers then
             local targetFeet = targetPos - Vector3.new(0, 2.5, 0)
-            local screenPos, onScreen = activeCam:WorldToViewportPoint(targetFeet)
+            local screenPos, onScreen = Camera:WorldToViewportPoint(targetFeet)
             if onScreen then
+                local localChar = LocalPlayer.Character
+                local localRoot = getRootPart(localChar)
                 local fromPos = nil
-                local refChar = getSpectatedPlayer() and getSpectatedPlayer().Character or LocalPlayer.Character
-                local refRoot = getESPAnchorPart(refChar)
 
-                if refRoot then
-                    local feetWorldPos = refRoot.Position - Vector3.new(0, 2.8, 0)
-                    local myScreenPos, myOnScreen = activeCam:WorldToViewportPoint(feetWorldPos)
+                if localRoot then
+                    local feetWorldPos = localRoot.Position - Vector3.new(0, 2.8, 0)
+                    local myScreenPos, myOnScreen = Camera:WorldToViewportPoint(feetWorldPos)
                     if myOnScreen then
                         fromPos = Vector2.new(myScreenPos.X, myScreenPos.Y)
                     end
                 end
 
                 if not fromPos then
-                    fromPos = Vector2.new(activeCam.ViewportSize.X / 2, activeCam.ViewportSize.Y)
+                    fromPos = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
                 end
 
                 line.From = fromPos
@@ -4606,6 +4465,95 @@ local function Main()
         if trackedTracers[id] then
             safeRemoveDrawing(trackedTracers[id])
             trackedTracers[id] = nil
+        end
+    end
+
+    local function renderPlayerESPFrame(isRoundActive)
+        if not Config.RoleESP then
+            clearCS2Boxes()
+            clearSkeletons()
+            return
+        end
+
+        local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
+        local originPos = myRoot and myRoot.Position or (Camera and Camera.CFrame.Position) or Vector3.zero
+
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and p.Character and isPlayerAlive(p) then
+                local pRoot = getRootPart(p.Character)
+                if pRoot then
+                    local dist = math.floor((originPos - pRoot.Position).Magnitude)
+                    local role = getPlayerRole(p)
+                    local col = Colors.AccentGreen
+                    if role == "Murderer" then
+                        col = Colors.AccentRed
+                    elseif role == "Sheriff" then
+                        col = Colors.AccentBlue
+                    end
+
+                    local inRange = dist <= Config.ESPDistanceMax
+                    if inRange then
+                        if Config.ESPHeaderTag then
+                            local tagLabel = (not isRoundActive and role == "Innocent")
+                                and ("[SCANNING] " .. p.Name)
+                                or ("[" .. string.upper(role) .. "] " .. p.Name)
+                            getOrCreateESP("mm2_" .. p.UserId, pRoot, tagLabel, col, Vector3.new(0, 3.3, 0))
+                            getOrCreateESP("mm2_dist_" .. p.UserId, pRoot, dist .. "m", C.text, Vector3.new(0, -3.3, 0))
+                        else
+                            if trackedESPElements["mm2_" .. p.UserId] then
+                                trackedESPElements["mm2_" .. p.UserId]:Destroy()
+                                trackedESPElements["mm2_" .. p.UserId] = nil
+                            end
+                            if trackedESPElements["mm2_dist_" .. p.UserId] then
+                                trackedESPElements["mm2_dist_" .. p.UserId]:Destroy()
+                                trackedESPElements["mm2_dist_" .. p.UserId] = nil
+                            end
+                        end
+
+                        if Config.ESPChams then
+                            getOrCreateCham(p.UserId, p.Character, col)
+                        end
+                        updateTracer("mm2_" .. p.UserId, pRoot.Position, col)
+                    else
+                        if trackedESPElements["mm2_" .. p.UserId] then
+                            trackedESPElements["mm2_" .. p.UserId]:Destroy()
+                            trackedESPElements["mm2_" .. p.UserId] = nil
+                        end
+                        if trackedESPElements["mm2_dist_" .. p.UserId] then
+                            trackedESPElements["mm2_dist_" .. p.UserId]:Destroy()
+                            trackedESPElements["mm2_dist_" .. p.UserId] = nil
+                        end
+                        if trackedESPElements["cham_" .. p.UserId] then
+                            trackedESPElements["cham_" .. p.UserId]:Destroy()
+                            trackedESPElements["cham_" .. p.UserId] = nil
+                        end
+                        removeTracer("mm2_" .. p.UserId)
+                    end
+
+                    if Config.ESPCornerBox then
+                        updateCS2CornerBox(p.UserId, p.Character, col, inRange)
+                    else
+                        removeCS2BoxForId(p.UserId)
+                    end
+
+                    if Config.ESPSkeleton then
+                        updateSkeletonESP(p.UserId, p.Character, col, inRange)
+                    else
+                        removeSkeletonForId(p.UserId)
+                    end
+                end
+            else
+                for _, suffix in ipairs({"mm2_", "mm2_dist_", "cham_"}) do
+                    local key = suffix .. p.UserId
+                    if trackedESPElements[key] then
+                        trackedESPElements[key]:Destroy()
+                        trackedESPElements[key] = nil
+                    end
+                end
+                removeTracer("mm2_" .. p.UserId)
+                removeCS2BoxForId(p.UserId)
+                removeSkeletonForId(p.UserId)
+            end
         end
     end
 
@@ -4679,12 +4627,11 @@ local function Main()
     end
 
     local function updateFOVCircle()
-        local activeCam = Workspace.CurrentCamera
-        if not fovCircle or not activeCam then return end
+        if not fovCircle or not Camera then return end
         if Config.ShowFOV then
             fovCircle.Visible = true
             fovCircle.Radius = Config.FOVRadius
-            fovCircle.Position = Vector2.new(activeCam.ViewportSize.X / 2, activeCam.ViewportSize.Y / 2)
+            fovCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
         else
             fovCircle.Visible = false
         end
@@ -4695,6 +4642,17 @@ local function Main()
     local currentFps = 60
     local lastPingSampleTick = 0
     local currentPingMs = nil
+
+    -- Instant join role & ESP check as soon as script loads
+    task.spawn(function()
+        local initM, initS = getRolePlayers()
+        murdererRow.SetValue(initM and (initM.Name .. (isPlayerAlive(initM) and "" or " [DEAD]")) or "Undetected")
+        sheriffRow.SetValue(initS and (initS.Name .. (isPlayerAlive(initS) and "" or " [DEAD]")) or "Undetected")
+        renderPlayerESPFrame(getActiveMap() ~= nil)
+        if initM or initS then
+            SendNotification("Instant Role ESP", "Murderer: " .. (initM and initM.Name or "Unknown") .. " | Sheriff: " .. (initS and initS.Name or "Unknown"), 4)
+        end
+    end)
 
     table.insert(activeConnections, RunService.Stepped:Connect(function()
         if Config.AntiFling and not isFlinging then
@@ -4711,7 +4669,6 @@ local function Main()
     end))
 
     table.insert(activeConnections, RunService.Heartbeat:Connect(function(dt)
-        Camera = Workspace.CurrentCamera or Camera
         local char = LocalPlayer.Character
         local root = getRootPart(char)
         local hum = getHumanoid(char)
@@ -4834,104 +4791,15 @@ local function Main()
         murdererRow.SetValue(murderer and (murderer.Name .. (isPlayerAlive(murderer) and "" or " [DEAD]")) or "Undetected")
         sheriffRow.SetValue(sheriff and (sheriff.Name .. (isPlayerAlive(sheriff) and "" or " [DEAD]")) or "Undetected")
 
-        -- Spectate-safe ESP for all players (works even while spectating from map/lobby)
-        local espOrigin = getESPReferenceOrigin()
-        local spectatedPlayer = getSpectatedPlayer()
+        -- Instant join & active ESP rendering
+        renderPlayerESPFrame(isRoundActive)
 
-        if Config.RoleESP then
-            for _, p in ipairs(Players:GetPlayers()) do
-                if p ~= LocalPlayer and p ~= spectatedPlayer and isPlayerAlive(p) and p.Character then
-                    local pAnchor = getESPAnchorPart(p.Character)
-                    if pAnchor then
-                        local dist = math.floor((espOrigin - pAnchor.Position).Magnitude)
-                        local role = getPlayerRole(p)
-                        local col = Colors.AccentGreen
-                        if role == "Murderer" then
-                            col = Colors.AccentRed
-                        elseif role == "Sheriff" then
-                            col = Colors.AccentBlue
-                        end
-
-                        local inRange = (dist <= (Config.ESPDistanceMax or 650)) or (spectatedPlayer ~= nil)
-                        if inRange then
-                            if Config.ESPHeaderTag then
-                                local tagLabel = (not isRoundActive and role == "Innocent")
-                                    and ("[PRE-ROUND] " .. p.Name)
-                                    or ("[" .. string.upper(role) .. "] " .. p.Name)
-                                getOrCreateESP("mm2_" .. p.UserId, pAnchor, tagLabel, col, Vector3.new(0, 3.3, 0))
-                                getOrCreateESP("mm2_dist_" .. p.UserId, pAnchor, dist .. "m", C.text, Vector3.new(0, -3.3, 0))
-                            else
-                                if trackedESPElements["mm2_" .. p.UserId] then
-                                    trackedESPElements["mm2_" .. p.UserId]:Destroy()
-                                    trackedESPElements["mm2_" .. p.UserId] = nil
-                                end
-                                if trackedESPElements["mm2_dist_" .. p.UserId] then
-                                    trackedESPElements["mm2_dist_" .. p.UserId]:Destroy()
-                                    trackedESPElements["mm2_dist_" .. p.UserId] = nil
-                                end
-                            end
-
-                            if Config.ESPChams then
-                                getOrCreateCham(p.UserId, p.Character, col)
-                            else
-                                if trackedESPElements["cham_" .. p.UserId] then
-                                    trackedESPElements["cham_" .. p.UserId]:Destroy()
-                                    trackedESPElements["cham_" .. p.UserId] = nil
-                                end
-                            end
-                            updateTracer("mm2_" .. p.UserId, pAnchor.Position, col)
-                        else
-                            if trackedESPElements["mm2_" .. p.UserId] then
-                                trackedESPElements["mm2_" .. p.UserId]:Destroy()
-                                trackedESPElements["mm2_" .. p.UserId] = nil
-                            end
-                            if trackedESPElements["mm2_dist_" .. p.UserId] then
-                                trackedESPElements["mm2_dist_" .. p.UserId]:Destroy()
-                                trackedESPElements["mm2_dist_" .. p.UserId] = nil
-                            end
-                            if trackedESPElements["cham_" .. p.UserId] then
-                                trackedESPElements["cham_" .. p.UserId]:Destroy()
-                                trackedESPElements["cham_" .. p.UserId] = nil
-                            end
-                            removeTracer("mm2_" .. p.UserId)
-                        end
-
-                        if Config.ESPCornerBox then
-                            updateCS2CornerBox(p.UserId, p.Character, col, inRange)
-                        else
-                            removeCS2BoxForId(p.UserId)
-                        end
-
-                        if Config.ESPSkeleton then
-                            updateSkeletonESP(p.UserId, p.Character, col, inRange)
-                        else
-                            removeSkeletonForId(p.UserId)
-                        end
-                    end
-                else
-                    for _, suffix in ipairs({"mm2_", "mm2_dist_", "cham_"}) do
-                        local key = suffix .. p.UserId
-                        if trackedESPElements[key] then
-                            trackedESPElements[key]:Destroy()
-                            trackedESPElements[key] = nil
-                        end
-                    end
-                    removeTracer("mm2_" .. p.UserId)
-                    removeCS2BoxForId(p.UserId)
-                    removeSkeletonForId(p.UserId)
-                end
-            end
-        else
-            clearCS2Boxes()
-            clearSkeletons()
-        end
-
-        if Config.GunESP then
+        if Config.GunESP and root then
             local drop = getGunDrop()
             local gunPart = getGunDropPart(drop)
             if gunPart then
-                local dist = math.floor((espOrigin - gunPart.Position).Magnitude)
-                if dist <= (Config.ESPDistanceMax or 650) or (spectatedPlayer ~= nil) then
+                local dist = math.floor((root.Position - gunPart.Position).Magnitude)
+                if dist <= Config.ESPDistanceMax then
                     getOrCreateESP("gun_drop", gunPart, "[GUN DROP] " .. dist .. "m", Colors.AccentYellow, Vector3.new(0, 2.2, 0))
                 end
             else
@@ -4939,11 +4807,11 @@ local function Main()
             end
         end
 
-        if Config.CoinESP then
+        if Config.CoinESP and root then
             local coins = getAllActiveCoins()
             for _, coin in ipairs(coins) do
-                local dist = math.floor((espOrigin - coin.Position).Magnitude)
-                if dist <= (Config.ESPDistanceMax or 650) then
+                local dist = math.floor((root.Position - coin.Position).Magnitude)
+                if dist <= Config.ESPDistanceMax then
                     getOrCreateESP("coin_" .. coin:GetDebugId(), coin, "Coin", Colors.AccentYellow, Vector3.new(0, 1.5, 0))
                 end
             end
@@ -4961,7 +4829,7 @@ local function Main()
         if char and hum and root and hum.Health > 0 and not isFlinging then
             local gun = getGunTool(char)
             if gun and Config.AutoShoot and (now - lastShootTick >= 0.22) then
-                local shootTarget = getClosestGunTarget(Config.AimPriority == "Murderer")
+                local shootTarget = getClosestGunTarget(true)
                 if shootTarget and shootTarget.Character and isPlayerAlive(shootTarget) then
                     local aimPos = computeAimPos(shootTarget.Character)
                     if aimPos and fireGunAtPosition(gun, root, aimPos) then
@@ -5005,7 +4873,7 @@ local function Main()
                     for _, p in ipairs(Players:GetPlayers()) do
                         if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
                             local tRoot = getRootPart(p.Character)
-                            if tRoot and isTargetValidForAim(p.Character, tRoot) then
+                            if tRoot then
                                 local d = (root.Position - tRoot.Position).Magnitude
                                 if d <= auraRadius then
                                     table.insert(inRangeTargets, {player = p, root = tRoot, dist = d})
@@ -5145,6 +5013,9 @@ local function Main()
 
     local function hookPlayerDeath(p)
         table.insert(activeConnections, p.CharacterAdded:Connect(function(c)
+            task.defer(function()
+                renderPlayerESPFrame(getActiveMap() ~= nil)
+            end)
             local h = c:WaitForChild("Humanoid", 5)
             if h then
                 h.Died:Connect(function()
@@ -5170,6 +5041,9 @@ local function Main()
     table.insert(activeConnections, Players.PlayerAdded:Connect(function(p)
         if p ~= LocalPlayer then
             hookPlayerDeath(p)
+            task.defer(function()
+                renderPlayerESPFrame(getActiveMap() ~= nil)
+            end)
         end
     end))
 
