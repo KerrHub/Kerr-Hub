@@ -17,6 +17,7 @@ local Lighting = game:GetService("Lighting")
 local SoundService = game:GetService("SoundService")
 local CoreGui = game:GetService("CoreGui")
 local PathfindingService = game:GetService("PathfindingService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
@@ -73,7 +74,7 @@ local Config = {
 	HubName = "KerrHub",
 	Subtitle = "monochrome ui",
 	LogoUrl = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg",
-	BackgroundUrl = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/84c485065d54bf8ac5766c7edb25cbee8252a58a/3680eaba4c591ed4aaa8f552b3cff9a0%20(1).mp4",
+	BackgroundUrl = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/11566d5c1b4f1b9aa309e3bef5ad6bfa.jpg",
 	BackgroundTransparency = 0.72,
 
 	Aimbot = false,
@@ -205,7 +206,7 @@ local Config = {
 	FreecamSpeed = 40,
 
 	MenuKey = Enum.KeyCode.RightShift,
-	MobileToggle = false
+	MobileToggle = true
 }
 
 local Theme = {
@@ -261,7 +262,7 @@ local function resolveImageUrl(url, fileName)
 end
 
 local ResolvedBrandLogo = resolveImageUrl(Config.LogoUrl, "kerrhub_logo.jpeg")
-local ResolvedBackground = resolveImageUrl(Config.BackgroundUrl, "kerrhub_bg.jpeg")
+local ResolvedBackground = resolveImageUrl(Config.BackgroundUrl, "kerrhub_bg.jpg")
 
 local LOBBY_CENTER = Vector3.new(109, -680, 1184)
 local function isInLobby()
@@ -283,7 +284,10 @@ local function isTeammate(p)
 		elseif LocalPlayer.Character and (p == LocalPlayer.Character or p:IsDescendantOf(LocalPlayer.Character)) then
 			return true
 		else
-			pl = Players:GetPlayerFromCharacter(p:IsA("Model") and p or p:FindFirstAncestorOfClass("Model"))
+			local model = p:IsA("Model") and p or p:FindFirstAncestorOfClass("Model")
+			if model then
+				pl = Players:GetPlayerFromCharacter(model)
+			end
 		end
 	end
 
@@ -1094,6 +1098,75 @@ local lastRageAutoShootTime = 0
 local lastAutoShootTime = 0
 local isTargetStrafing = false
 
+local function getPointerLocation()
+	local ok, loc = pcall(function()
+		return UserInputService:GetMouseLocation()
+	end)
+	if ok and typeof(loc) == "Vector2" then
+		return loc
+	end
+	local vp = Camera and Camera.ViewportSize or Vector2.new(1280, 720)
+	return Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+end
+
+local function triggerPrimaryFire()
+	if typeof(mouse1click) == "function" then
+		local ok = pcall(mouse1click)
+		if ok then return end
+	end
+	if typeof(mouse1press) == "function" and typeof(mouse1release) == "function" then
+		local ok = pcall(function()
+			mouse1press()
+			task.delay(0.015, function()
+				pcall(mouse1release)
+			end)
+		end)
+		if ok then return end
+	end
+	local vp = Camera and Camera.ViewportSize or Vector2.new(1280, 720)
+	local cx = math.floor(vp.X * 0.5)
+	local cy = math.floor(vp.Y * 0.5)
+	if VirtualInputManager then
+		if UserInputService.TouchEnabled and not UserInputService.MouseEnabled and VirtualInputManager.SendTouchEvent then
+			pcall(function()
+				VirtualInputManager:SendTouchEvent(1, Enum.UserInputState.Begin.Value, cx, cy)
+				task.delay(0.015, function()
+					pcall(function()
+						VirtualInputManager:SendTouchEvent(1, Enum.UserInputState.End.Value, cx, cy)
+					end)
+				end)
+			end)
+			return
+		end
+		if VirtualInputManager.SendMouseButtonEvent then
+			pcall(function()
+				VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, Workspace, 0)
+				task.delay(0.015, function()
+					pcall(function()
+						VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, Workspace, 0)
+					end)
+				end)
+			end)
+		end
+	end
+end
+hideFromStack(triggerPrimaryFire)
+
+local function isPrimaryFiringHeld()
+	if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+		return true
+	end
+	if UserInputService.TouchEnabled then
+		local ok, touches = pcall(function()
+			return UserInputService:GetTouches()
+		end)
+		if ok and typeof(touches) == "table" and #touches > 0 then
+			return true
+		end
+	end
+	return false
+end
+
 local function hasWeaponEquipped()
 	local char = LocalPlayer.Character
 	if not char then return false end
@@ -1189,7 +1262,7 @@ local function makeDraggable(targetFrame, onTap)
 	local dragStart = nil
 	local startPos = nil
 	local movedDistance = 0
-	local TAP_THRESHOLD = 6
+	local TAP_THRESHOLD = 8
 
 	targetFrame.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -1210,7 +1283,7 @@ local function makeDraggable(targetFrame, onTap)
 	end)
 
 	table.insert(activeConnections, UserInputService.InputChanged:Connect(function(input)
-		if dragging and input == activeInput and dragStart and startPos then
+		if dragging and (input == activeInput or input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) and dragStart and startPos then
 			local delta = input.Position - dragStart
 			movedDistance = math.max(movedDistance, delta.Magnitude)
 			targetFrame.Position = UDim2.new(
@@ -1223,7 +1296,7 @@ local function makeDraggable(targetFrame, onTap)
 	end))
 
 	table.insert(activeConnections, UserInputService.InputEnded:Connect(function(input)
-		if dragging and input == activeInput then
+		if dragging and (input == activeInput or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
 			local wasTap = movedDistance <= TAP_THRESHOLD
 			dragging = false
 			activeInput = nil
@@ -1236,23 +1309,23 @@ end
 
 local FloatingToggle = Instance.new("ImageButton")
 FloatingToggle.Name = "FloatingToggle"
-FloatingToggle.Size = UDim2.fromOffset(54, 54)
-FloatingToggle.Position = UDim2.new(0, 20, 0.5, -27)
+FloatingToggle.Size = UDim2.fromOffset(78, 78)
+FloatingToggle.Position = UDim2.new(0, 22, 0.5, -39)
 FloatingToggle.BackgroundColor3 = Theme.RailBg
 FloatingToggle.BorderSizePixel = 0
 FloatingToggle.Image = ResolvedBrandLogo
 FloatingToggle.ScaleType = Enum.ScaleType.Crop
 FloatingToggle.AutoButtonColor = false
 FloatingToggle.Active = true
-FloatingToggle.Visible = false
+FloatingToggle.Visible = Config.MobileToggle
 FloatingToggle.ZIndex = 20
 FloatingToggle.Parent = KerrHubMenu
-Instance.new("UICorner", FloatingToggle).CornerRadius = UDim.new(0, 14)
+Instance.new("UICorner", FloatingToggle).CornerRadius = UDim.new(0, 18)
 
 ToggleStroke = Instance.new("UIStroke")
 ToggleStroke.Color = Theme.AccentWhite
 ToggleStroke.Transparency = 0.2
-ToggleStroke.Thickness = 1.5
+ToggleStroke.Thickness = 2
 ToggleStroke.Parent = FloatingToggle
 
 CloseButton.MouseButton1Click:Connect(function()
@@ -1606,8 +1679,8 @@ local function addSlider(parent, labelText, minVal, maxVal, defaultVal, displayT
 	valLbl.Parent = track
 
 	local isSliding = false
-	local function updateFromInput(input)
-		local relX = math.clamp((input.Position.X - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+	local function updateFromX(posX)
+		local relX = math.clamp((posX - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
 		local raw = minVal + (maxVal - minVal) * relX
 		curVal = roundVal(raw)
 		local visualPct = math.clamp((curVal - minVal) / (maxVal - minVal), 0, 1)
@@ -1619,7 +1692,7 @@ local function addSlider(parent, labelText, minVal, maxVal, defaultVal, displayT
 	track.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			isSliding = true
-			updateFromInput(input)
+			updateFromX(input.Position.X)
 		end
 	end)
 	table.insert(activeConnections, UserInputService.InputEnded:Connect(function(input)
@@ -1629,7 +1702,7 @@ local function addSlider(parent, labelText, minVal, maxVal, defaultVal, displayT
 	end))
 	table.insert(activeConnections, UserInputService.InputChanged:Connect(function(input)
 		if isSliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-			updateFromInput(input)
+			updateFromX(input.Position.X)
 		end
 	end))
 
@@ -1924,44 +1997,6 @@ local function addTextbox(parent, labelText, defaultVal, placeholder, callback)
 	}
 end
 
-local function clickWeapon()
-	if mouse1click then
-		pcall(mouse1click)
-		return
-	end
-	if mouse1press and mouse1release then
-		pcall(function()
-			mouse1press()
-			task.wait(0.01)
-			mouse1release()
-		end)
-		return
-	end
-	local vim = game:GetService("VirtualInputManager")
-	if vim then
-		local vp = Camera and Camera.ViewportSize or Vector2.new(1280, 720)
-		local cx = math.floor(vp.X * 0.5)
-		local cy = math.floor(vp.Y * 0.5)
-		if UserInputService.TouchEnabled and not UserInputService.MouseEnabled and vim.SendTouchEvent then
-			pcall(function()
-				vim:SendTouchEvent(0, 0, cx, cy)
-				task.wait(0.01)
-				vim:SendTouchEvent(0, 2, cx, cy)
-			end)
-			return
-		end
-		if vim.SendMouseButtonEvent then
-			pcall(function()
-				vim:SendMouseButtonEvent(cx, cy, 0, true, Workspace, 0)
-				task.wait(0.01)
-				vim:SendMouseButtonEvent(cx, cy, 0, false, Workspace, 0)
-			end)
-			return
-		end
-	end
-end
-hideFromStack(clickWeapon)
-
 local uiRegistry = {}
 local isSyncingTeamCheck = false
 local function updateTeamCheck(v)
@@ -2053,7 +2088,7 @@ local function getClosestTarget(maxFOV, checkVisible, partMode, targetPriority)
 	end
 
 	local closest, closestScore = nil, math.huge
-	local mousePos = UserInputService:GetMouseLocation()
+	local pointerPos = getPointerLocation()
 	local myChar = LocalPlayer.Character
 	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
 	local camPos = Camera.CFrame.Position
@@ -2094,8 +2129,8 @@ local function getClosestTarget(maxFOV, checkVisible, partMode, targetPriority)
 							local hScr, hOn = Camera:WorldToViewportPoint(headCandidate.Position)
 							local bScr, bOn = Camera:WorldToViewportPoint(bodyCandidate.Position)
 							if hOn and bOn then
-								local hDist = (Vector2.new(hScr.X, hScr.Y) - mousePos).Magnitude
-								local bDist = (Vector2.new(bScr.X, bScr.Y) - mousePos).Magnitude
+								local hDist = (Vector2.new(hScr.X, hScr.Y) - pointerPos).Magnitude
+								local bDist = (Vector2.new(bScr.X, bScr.Y) - pointerPos).Magnitude
 								hitPart = (hDist <= bDist) and headCandidate or bodyCandidate
 							elseif hOn then
 								hitPart = headCandidate
@@ -2127,7 +2162,7 @@ local function getClosestTarget(maxFOV, checkVisible, partMode, targetPriority)
 						else
 							local scrPos, onScreen = Camera:WorldToViewportPoint(hitPart.Position)
 							if onScreen and scrPos.Z > 0 then
-								local fovDist = (Vector2.new(scrPos.X, scrPos.Y) - mousePos).Magnitude
+								local fovDist = (Vector2.new(scrPos.X, scrPos.Y) - pointerPos).Magnitude
 								if fovDist <= (maxFOV or math.huge) then
 									inRange = true
 									if targetPriority == "Health" then
@@ -2233,7 +2268,7 @@ addButton(gbSessionActions, "Rejoin server", function()
 	task.spawn(function()
 		task.wait(0.5)
 		pcall(function()
-			TeleportService:Teleport(17625359962, LocalPlayer)
+			TeleportService:Teleport(game.PlaceId > 0 and game.PlaceId or 17625359962, LocalPlayer)
 		end)
 	end)
 end)
@@ -2241,7 +2276,7 @@ end)
 addButton(gbSessionActions, "Join lowest-ping server", function()
 	ShowNotification("KerrHub", "Searching for lowest-ping public server...", "INFO", 3)
 	task.spawn(function()
-		local placeId = 17625359962
+		local placeId = game.PlaceId > 0 and game.PlaceId or 17625359962
 		local url = string.format("https://games.roblox.com/v1/games/%d/servers/0?sortOrder=2&excludeFullGames=true&limit=25", placeId)
 		local success, res = pcall(function() return game:HttpGet(url) end)
 		local targetServer = nil
@@ -3450,7 +3485,7 @@ pcall(function()
 				if Config.BulletTracers and isRunning then
 					pcall(function()
 						local cam = Workspace.CurrentCamera
-						local mPos = UserInputService:GetMouseLocation()
+						local mPos = getPointerLocation()
 						local ray = cam:ViewportPointToRay(mPos.X, mPos.Y)
 						local origin = cam.CFrame.Position - Vector3.new(0, 0.4, 0)
 						local hitPos = origin + (ray.Direction * 350)
@@ -3506,20 +3541,18 @@ end)
 
 if hookmetamethod and newcclosure and checkcaller then
 	originalNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-		local method = getnamecallmethod()
-		if not isRunning or checkcaller() or not method then
-			if setnamecallmethod then setnamecallmethod(method) end
+		local method = getnamecallmethod and getnamecallmethod() or ""
+		if not isRunning or checkcaller() or method == "" then
 			return originalNamecall(self, ...)
 		end
 
 		local m = method:lower()
 		if m ~= "fireserver" and m ~= "invokeserver" then
-			if setnamecallmethod then setnamecallmethod(method) end
 			return originalNamecall(self, ...)
 		end
 
-		local args = { ... }
-		if Config.SilentAim and typeof(self) == "Instance" and (self.Name == "UseItem" or self.Name == "UseItemFeedback" or self.Name == "SnowballThrow") then
+		local argCount = select("#", ...)
+		if Config.SilentAim and argCount > 0 and typeof(self) == "Instance" and (self.Name == "UseItem" or self.Name == "UseItemFeedback" or self.Name == "SnowballThrow") then
 			local target = getClosestTarget(Config.SilentFOV, Config.SilentVisibleOnly, Config.SilentTargetPart)
 			if target and not isTeammate(target) then
 				local hitRoll = math.random(1, 100)
@@ -3530,25 +3563,25 @@ if hookmetamethod and newcclosure and checkcaller then
 						local head = tChar and (tChar:FindFirstChild("Head") or tChar:FindFirstChild("HitboxHead"))
 						if head then aimPos = head.Position end
 					end
-					if #args >= 2 and typeof(args[2]) == "Vector3" then
+					local args = { ... }
+					local modified = false
+					if argCount >= 2 and typeof(args[2]) == "Vector3" then
 						args[2] = aimPos
-					elseif #args >= 1 and typeof(args[1]) == "Vector3" then
+						modified = true
+					elseif argCount >= 1 and typeof(args[1]) == "Vector3" then
 						args[1] = aimPos
+						modified = true
 					end
-					if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
-						CreateBulletTracer(LocalPlayer.Character.HumanoidRootPart.Position, aimPos)
+					if modified then
+						if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+							CreateBulletTracer(LocalPlayer.Character.HumanoidRootPart.Position, aimPos)
+						end
+						return originalNamecall(self, unpack(args, 1, argCount))
 					end
-					if setnamecallmethod then setnamecallmethod(method) end
-					return originalNamecall(self, unpack(args))
 				end
 			end
 		end
 
-		if m == "invokeserver" and typeof(self) == "Instance" and self.ClassName == "RemoteFunction" then
-			return self.InvokeServer(self, ...)
-		end
-
-		if setnamecallmethod then setnamecallmethod(method) end
 		return originalNamecall(self, ...)
 	end))
 end
@@ -3997,7 +4030,7 @@ table.insert(activeConnections, RunService.RenderStepped:Connect(function(dt)
 	if Config.ESP_FOV then
 		fovCircleGui.Visible = true
 		fovCircleGui.Size = UDim2.fromOffset(Config.SilentFOV * 2, Config.SilentFOV * 2)
-		local mPos = UserInputService:GetMouseLocation()
+		local mPos = getPointerLocation()
 		fovCircleGui.Position = UDim2.fromOffset(mPos.X - Config.SilentFOV, mPos.Y - Config.SilentFOV)
 	else
 		fovCircleGui.Visible = false
@@ -4034,7 +4067,7 @@ table.insert(activeConnections, RunService.RenderStepped:Connect(function(dt)
 		end
 
 		local camCF = cam.CFrame
-		local dir = Vector3.zero
+		local dir = hum.MoveDirection
 		if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir = dir + camCF.LookVector end
 		if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir = dir - camCF.LookVector end
 		if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir = dir - camCF.RightVector end
@@ -4179,7 +4212,7 @@ table.insert(activeConnections, RunService.RenderStepped:Connect(function(dt)
 				else
 					local scrPos, onScreen = cam:WorldToViewportPoint(targetPos)
 					if onScreen and scrPos.Z > 0 then
-						local mPos = UserInputService:GetMouseLocation()
+						local mPos = getPointerLocation()
 						local deltaX = scrPos.X - mPos.X
 						local deltaY = scrPos.Y - mPos.Y
 						local smooth = math.clamp(tonumber(Config.AimbotSmoothing) or 0.28, 0.02, 1)
@@ -4364,7 +4397,7 @@ table.insert(activeConnections, RunService.RenderStepped:Connect(function(dt)
 				local now = tick()
 				if now - lastRageAutoShootTime >= 0.12 then
 					lastRageAutoShootTime = now
-					clickWeapon()
+					triggerPrimaryFire()
 				end
 			end
 		else
@@ -4394,15 +4427,7 @@ table.insert(activeConnections, RunService.RenderStepped:Connect(function(dt)
 						local now = tick()
 						if now - lastRageAutoShootTime >= 0.12 then
 							lastRageAutoShootTime = now
-							pcall(function()
-								if mouse1click then
-									mouse1click()
-								elseif mouse1press and mouse1release then
-									mouse1press()
-									task.wait(0.01)
-									mouse1release()
-								end
-							end)
+							triggerPrimaryFire()
 						end
 					end
 				end
@@ -4463,11 +4488,11 @@ table.insert(activeConnections, RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	if Config.AutomaticGuns and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) and not MainFrame.Visible and hasWeaponEquipped() then
+	if Config.AutomaticGuns and isPrimaryFiringHeld() and not MainFrame.Visible and hasWeaponEquipped() then
 		local now = tick()
 		if now - lastAutoShootTime >= 0.08 then
 			lastAutoShootTime = now
-			clickWeapon()
+			triggerPrimaryFire()
 		end
 	end
 
@@ -4699,11 +4724,16 @@ task.spawn(function()
 					local pwMod = pages and pages:FindFirstChild("PickWeapons")
 					if pwMod then
 						local pw = require(pwMod)
-						if pw and pw._is_open then
+						if pw and pw._is_open and typeof(getconnections) == "function" then
 							if Config.AutoVoteMaps and pw.MapFrame then
 								for _, d in ipairs(pw.MapFrame:GetDescendants()) do
-									if (d:IsA("TextButton") or d:IsA("ImageButton")) and getconnections then
-										for _, c in ipairs(getconnections(d.MouseButton1Click) or {}) do c:Fire() end
+									if d:IsA("TextButton") or d:IsA("ImageButton") then
+										local okC, conns = pcall(getconnections, d.MouseButton1Click)
+										if okC and type(conns) == "table" then
+											for _, c in ipairs(conns) do
+												if c and c.Fire then pcall(function() c:Fire() end) end
+											end
+										end
 									end
 								end
 							end
@@ -4711,8 +4741,13 @@ task.spawn(function()
 								for _, frame in pairs(pw._ban_frames) do
 									if typeof(frame) == "Instance" then
 										for _, btn in ipairs(frame:GetDescendants()) do
-											if (btn:IsA("TextButton") or btn:IsA("ImageButton")) and getconnections then
-												for _, c in ipairs(getconnections(btn.MouseButton1Click) or {}) do c:Fire() end
+											if btn:IsA("TextButton") or btn:IsA("ImageButton") then
+												local okC, conns = pcall(getconnections, btn.MouseButton1Click)
+												if okC and type(conns) == "table" then
+													for _, c in ipairs(conns) do
+														if c and c.Fire then pcall(function() c:Fire() end) end
+													end
+												end
 											end
 										end
 									end
