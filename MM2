@@ -66,7 +66,7 @@ local Config = {
 	FollowMurderer = false,
 	FollowDist = 18,
 
-	PlayerESP = true,
+	HighlightIESP = false,
 	NameESP = true,
 	BoxESP = true,
 	TracerESP = false,
@@ -77,10 +77,10 @@ local Config = {
 	FreeXRay = false,
 
 	CoinFarm = false,
-	FarmSpeed = 52,
+	FarmSpeed = 55,
 	FarmMethod = "Glide",
 	SafeCoinFarm = true,
-	SafeFarmRadius = 35,
+	SafeFarmRadius = 22,
 	BagFullStop = true,
 	QuickFarm = true,
 	CoinBagCap = 40,
@@ -129,8 +129,14 @@ local function LoadSavedConfig()
 					end
 				end
 			end
-			if Config.PlayerESP == nil and (data.HighlightMurderer ~= nil or data.HighlightSheriff ~= nil or data.HighlightInnocent ~= nil) then
-				Config.PlayerESP = (data.HighlightMurderer or data.HighlightSheriff or data.HighlightInnocent) and true or false
+			if Config.HighlightIESP == nil then
+				if data.HighlightI ~= nil then
+					Config.HighlightIESP = data.HighlightI and true or false
+				elseif data.PlayerESP ~= nil then
+					Config.HighlightIESP = data.PlayerESP and true or false
+				elseif data.HighlightMurderer ~= nil or data.HighlightSheriff ~= nil or data.HighlightInnocent ~= nil then
+					Config.HighlightIESP = (data.HighlightMurderer or data.HighlightSheriff or data.HighlightInnocent) and true or false
+				end
 			end
 			return true
 		end
@@ -220,7 +226,6 @@ local activeConnections = {}
 local trackedCoinESP = {}
 local savedXRayTransparencies = {}
 local deadPlayersList = {}
-local recentlyCollectedCoins = {}
 local isFlinging = false
 local isKillAllRunning = false
 local isTeleportingServer = false
@@ -235,6 +240,339 @@ local Murder, Sheriff, Hero = nil, nil, nil
 local roles = {}
 local KnownMurderer = nil
 local ESPDrawings = {}
+
+-- Forward UI & Action references
+local isSyncingUI = false
+local SyncUIWithConfig = function() end
+local RefreshFlingPlayerList = function() end
+local RefreshTeleportPlayerBanners = function() end
+local UpdateTeleportPlayerBannerStats = function() end
+local ctrls = {}
+
+local SendNotification = function(title, text, duration)
+	pcall(function()
+		game:GetService("StarterGui"):SetCore("SendNotification", {
+			Title = title or "Kerr Hub V 2.0",
+			Text = text or "",
+			Duration = duration or 3
+		})
+	end)
+end
+
+-- COIN FARM SYSTEM
+local CoinFarmSystem = {
+	Enabled = false,
+	Mode = "Smooth", -- "Teleport", "Smooth", or "Walk"
+	MoveSpeed = 55, -- Used for "Smooth" mode (studs/sec)
+	WalkSpeed = 32, -- Used for "Walk" mode
+	TeleportDelay = 0.08, -- Short pause after snapping to a coin
+	CheckInterval = 0.15, -- Loop delay when farming
+	AvoidMurdererDistance = 22, -- Pause/step away if Murderer is closer than this (0 to disable)
+	MaxBagCoins = 40, -- Standard MM2 coin bag cap before stopping until next round
+	CollectedThisRound = 0,
+	Thread = nil,
+	VisitedCoins = setmetatable({}, { __mode = "k" }),
+	MapContainers = {
+		"Factory",
+		"Hospital3",
+		"MilBase",
+		"House2",
+		"Workplace",
+		"Mansion2",
+		"BioLab",
+		"Hotel",
+		"Bank2",
+		"PoliceStation",
+		"ResearchFacility",
+		"Lobby"
+	}
+}
+
+local function getCharacterParts()
+	local char = LocalPlayer.Character
+	if not char then
+		return nil, nil, nil
+	end
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	local humanoid = char:FindFirstChildOfClass("Humanoid")
+	if not hrp or not humanoid or humanoid.Health <= 0 then
+		return nil, nil, nil
+	end
+	return char, hrp, humanoid
+end
+
+local function getCoinBasePart(coinInstance)
+	if not coinInstance then
+		return nil
+	end
+	if coinInstance:IsA("BasePart") then
+		return coinInstance
+	end
+	if coinInstance:IsA("Model") then
+		return coinInstance.PrimaryPart
+			or coinInstance:FindFirstChild("CoinVisual")
+			or coinInstance:FindFirstChildWhichIsA("BasePart", true)
+	end
+	return coinInstance:FindFirstChild("CoinVisual") or coinInstance:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function isCoinAvailable(coinInstance)
+	if not coinInstance or not coinInstance.Parent then
+		return false
+	end
+	if CoinFarmSystem.VisitedCoins[coinInstance] then
+		return false
+	end
+
+	local visual = coinInstance:FindFirstChild("CoinVisual") or (coinInstance.Name == "CoinVisual" and coinInstance)
+	if visual then
+		if visual:GetAttribute("Collected") == true then
+			return false
+		end
+		if visual:IsA("BasePart") and visual.Transparency >= 0.95 then
+			return false
+		end
+	end
+
+	local part = getCoinBasePart(coinInstance)
+	if not part or not part:IsA("BasePart") or part.Transparency >= 0.95 then
+		return false
+	end
+
+	return true
+end
+
+local function getMurdererRoot()
+	local murdererName = Murder or rawget(_G, "Murder") or nil
+	if not murdererName then
+		return nil
+	end
+	local mPlayer = Players:FindFirstChild(murdererName)
+	local mChar = mPlayer and mPlayer.Character
+	return mChar and mChar:FindFirstChild("HumanoidRootPart") or nil
+end
+
+local function findNearestCoin(fromPos)
+	local bestCoin = nil
+	local bestPart = nil
+	local bestDist = math.huge
+
+	for _, mapName in ipairs(CoinFarmSystem.MapContainers) do
+		local mapFolder = Workspace:FindFirstChild(mapName)
+		if mapFolder then
+			local coinContainer = (mapName == "Lobby") and mapFolder or mapFolder:FindFirstChild("CoinContainer")
+			if coinContainer then
+				for _, coin in ipairs(coinContainer:GetChildren()) do
+					if isCoinAvailable(coin) then
+						local part = getCoinBasePart(coin)
+						if part then
+							local dist = (part.Position - fromPos).Magnitude
+							if dist < bestDist then
+								bestDist = dist
+								bestCoin = coin
+								bestPart = part
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if not bestPart then
+		for _, desc in ipairs(Workspace:GetDescendants()) do
+			if desc.Name == "CoinContainer" then
+				for _, coin in ipairs(desc:GetChildren()) do
+					if isCoinAvailable(coin) then
+						local part = getCoinBasePart(coin)
+						if part then
+							local dist = (part.Position - fromPos).Magnitude
+							if dist < bestDist then
+								bestDist = dist
+								bestCoin = coin
+								bestPart = part
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return bestCoin, bestPart
+end
+
+local function touchCoin(hrp, coin, part)
+	if not hrp or not part then
+		return
+	end
+	if typeof(firetouchinterest) == "function" then
+		pcall(function()
+			firetouchinterest(hrp, part, 0)
+			firetouchinterest(hrp, part, 1)
+		end)
+	end
+	if coin then
+		CoinFarmSystem.VisitedCoins[coin] = true
+	end
+	CoinFarmSystem.CollectedThisRound += 1
+end
+
+local function moveToCoin(coin, part)
+	local _, hrp, humanoid = getCharacterParts()
+	if not hrp or not humanoid or not part then
+		return false
+	end
+
+	local targetPos = part.Position + Vector3.new(0, 2.5, 0)
+
+	if CoinFarmSystem.Mode == "Teleport" then
+		hrp.CFrame = CFrame.new(targetPos)
+		if CoinFarmSystem.TeleportDelay > 0 then
+			task.wait(CoinFarmSystem.TeleportDelay)
+		end
+		return true
+
+	elseif CoinFarmSystem.Mode == "Walk" then
+		humanoid.WalkSpeed = CoinFarmSystem.WalkSpeed
+		humanoid:MoveTo(targetPos)
+		local deadline = os.clock() + 4
+		while CoinFarmSystem.Enabled and Config.CoinFarm and part.Parent and os.clock() < deadline do
+			local _, currentHRP = getCharacterParts()
+			if not currentHRP then
+				return false
+			end
+			if (currentHRP.Position - part.Position).Magnitude <= 4.5 then
+				return true
+			end
+			humanoid:MoveTo(targetPos)
+			task.wait(0.08)
+		end
+		return true
+
+	else -- "Smooth"
+		local startPos = hrp.Position
+		local totalDist = (targetPos - startPos).Magnitude
+		local speed = math.max(CoinFarmSystem.MoveSpeed, 10)
+		local duration = math.clamp(totalDist / speed, 0.03, 2.5)
+		local startTime = os.clock()
+
+		while CoinFarmSystem.Enabled and Config.CoinFarm and part.Parent do
+			local _, currentHRP, currentHum = getCharacterParts()
+			if not currentHRP or not currentHum then
+				return false
+			end
+
+			local elapsed = os.clock() - startTime
+			local alpha = math.clamp(elapsed / duration, 0, 1)
+			local nextPos = startPos:Lerp(targetPos, alpha)
+
+			currentHRP.AssemblyLinearVelocity = Vector3.zero
+			currentHRP.CFrame = CFrame.new(nextPos, part.Position)
+
+			if alpha >= 1 or (currentHRP.Position - part.Position).Magnitude <= 4 then
+				return true
+			end
+			RunService.Heartbeat:Wait()
+		end
+		return false
+	end
+end
+
+function CoinFarmSystem:ResetRoundCounter()
+	self.CollectedThisRound = 0
+	table.clear(self.VisitedCoins)
+end
+
+function CoinFarmSystem:SyncFromConfig()
+	local m = tostring(Config.FarmMethod or "Smooth")
+	if m == "Walk" then
+		self.Mode = "Walk"
+	elseif m == "Teleport" then
+		self.Mode = "Teleport"
+	else
+		self.Mode = "Smooth"
+	end
+
+	local spd = tonumber(Config.FarmSpeed) or 55
+	if Config.QuickFarm then
+		spd = math.max(spd * 1.25, 65)
+	end
+	self.MoveSpeed = spd
+	self.WalkSpeed = math.clamp(spd, 20, 85)
+	self.AvoidMurdererDistance = Config.SafeCoinFarm and (tonumber(Config.SafeFarmRadius) or 22) or 0
+	self.MaxBagCoins = Config.BagFullStop and (tonumber(Config.CoinBagCap) or 40) or 0
+	self.CheckInterval = Config.QuickFarm and 0.06 or 0.15
+	self.TeleportDelay = Config.QuickFarm and 0.03 or 0.08
+end
+
+function CoinFarmSystem:SetEnabled(state)
+	self.Enabled = state and true or false
+	if not self.Enabled then
+		if self.Thread then
+			task.cancel(self.Thread)
+			self.Thread = nil
+		end
+		return
+	end
+
+	if self.Thread then
+		task.cancel(self.Thread)
+		self.Thread = nil
+	end
+
+	self:SyncFromConfig()
+
+	self.Thread = task.spawn(function()
+		while self.Enabled and Config.CoinFarm and scriptActive do
+			self:SyncFromConfig()
+
+			if self.MaxBagCoins > 0 and self.CollectedThisRound >= self.MaxBagCoins then
+				Config.CoinFarm = false
+				self.Enabled = false
+				if ctrls.CoinFarm then
+					ctrls.CoinFarm.Set(false, true)
+				end
+				SendNotification("Coin Farm", "Coin bag reached " .. tostring(self.MaxBagCoins) .. " coins! Auto-stopped.", 3)
+				break
+			end
+
+			local _, hrp = getCharacterParts()
+			if hrp then
+				local mRoot = getMurdererRoot()
+				if mRoot and self.AvoidMurdererDistance > 0 then
+					local mDist = (hrp.Position - mRoot.Position).Magnitude
+					if mDist < self.AvoidMurdererDistance then
+						local awayDir = (hrp.Position - mRoot.Position)
+						if awayDir.Magnitude > 0 then
+							hrp.CFrame = CFrame.new(hrp.Position + awayDir.Unit * 15)
+						end
+						task.wait(0.35)
+						continue
+					end
+				end
+
+				local coin, part = findNearestCoin(hrp.Position)
+				if coin and part then
+					local reached = moveToCoin(coin, part)
+					if reached and self.Enabled and Config.CoinFarm then
+						local _, updatedHRP = getCharacterParts()
+						if updatedHRP then
+							touchCoin(updatedHRP, coin, part)
+						end
+					end
+				else
+					table.clear(self.VisitedCoins)
+					self.CollectedThisRound = 0
+					task.wait(1.5)
+				end
+			end
+
+			task.wait(self.CheckInterval)
+		end
+		self.Thread = nil
+	end)
+end
 
 -- MOBILE + PC FLY ENGINE
 local flyVelObj = nil
@@ -948,7 +1286,7 @@ local function getLobbyModel()
 	return Workspace:FindFirstChild("SummerLobby") or Workspace:FindFirstChild("Lobby")
 end
 
-local function isCoinValidAndFresh(part, now)
+local function isCoinValidAndFresh(part)
 	if not part or not part.Parent or not part:IsA("BasePart") then
 		return false
 	end
@@ -958,23 +1296,18 @@ local function isCoinValidAndFresh(part, now)
 	if part.Transparency >= 0.92 then
 		return false
 	end
-	local stamp = recentlyCollectedCoins[part]
-	if stamp and (now - stamp) < 1.35 then
-		return false
-	end
 	return true
 end
 
 local function getAllActiveCoins()
 	local coins = {}
 	local seen = {}
-	local now = tick()
 
 	for _, tag in ipairs({"CoinVisual", "Coin"}) do
 		for _, v in ipairs(CollectionService:GetTagged(tag)) do
 			if v and v.Parent and not v:GetAttribute("Collected") and not v:GetAttribute("Delete") then
 				local part = v:IsA("BasePart") and v or v:FindFirstChildWhichIsA("BasePart")
-				if part and not seen[part] and isCoinValidAndFresh(part, now) then
+				if part and not seen[part] and isCoinValidAndFresh(part) then
 					seen[part] = true
 					table.insert(coins, part)
 				end
@@ -988,12 +1321,12 @@ local function getAllActiveCoins()
 		if container then
 			for _, c in ipairs(container:GetChildren()) do
 				for _, d in ipairs(c:GetDescendants()) do
-					if (d:GetAttribute("CoinID") or string.find(string.lower(d.Name), "coin")) and d:IsA("BasePart") and not seen[d] and isCoinValidAndFresh(d, now) then
+					if (d:GetAttribute("CoinID") or string.find(string.lower(d.Name), "coin")) and d:IsA("BasePart") and not seen[d] and isCoinValidAndFresh(d) then
 						seen[d] = true
 						table.insert(coins, d)
 					end
 				end
-				if (c:GetAttribute("CoinID") or string.find(string.lower(c.Name), "coin")) and c:IsA("BasePart") and not seen[c] and isCoinValidAndFresh(c, now) then
+				if (c:GetAttribute("CoinID") or string.find(string.lower(c.Name), "coin")) and c:IsA("BasePart") and not seen[c] and isCoinValidAndFresh(c) then
 					seen[c] = true
 					table.insert(coins, c)
 				end
@@ -1003,7 +1336,7 @@ local function getAllActiveCoins()
 
 	if #coins == 0 then
 		for _, v in ipairs(Workspace:GetDescendants()) do
-			if v:IsA("BasePart") and not seen[v] and v.Name == "Coin_Server" and isCoinValidAndFresh(v, now) then
+			if v:IsA("BasePart") and not seen[v] and v.Name == "Coin_Server" and isCoinValidAndFresh(v) then
 				seen[v] = true
 				table.insert(coins, v)
 			end
@@ -1011,41 +1344,6 @@ local function getAllActiveCoins()
 	end
 
 	return coins
-end
-
-local function collectCoinFast(char, root, coin)
-	if not char or not root or not coin then return end
-	recentlyCollectedCoins[coin] = tick()
-	fireTouch(root, coin)
-	for _, partName in ipairs({"RightHand", "Right Arm", "LeftHand", "Left Arm", "Head"}) do
-		local limb = char:FindFirstChild(partName)
-		if limb and limb:IsA("BasePart") then
-			fireTouch(limb, coin)
-		end
-	end
-	local prompt = coin:FindFirstChildOfClass("ProximityPrompt")
-		or (coin.Parent and coin.Parent:FindFirstChildOfClass("ProximityPrompt"))
-	if prompt and fireproximityprompt then
-		pcall(fireproximityprompt, prompt)
-	end
-end
-
-local function getCurrentCoinCount()
-	local pgui = LocalPlayer:FindFirstChild("PlayerGui")
-	local mg = pgui and pgui:FindFirstChild("MainGUI")
-	local gameUi = mg and mg:FindFirstChild("Game")
-	local coinBag = gameUi and gameUi:FindFirstChild("CoinBag")
-	if coinBag then
-		for _, desc in ipairs(coinBag:GetDescendants()) do
-			if desc:IsA("TextLabel") and string.find(desc.Text, "/") then
-				local current = tonumber(string.match(desc.Text, "(%d+)%s*/"))
-				if current then
-					return current
-				end
-			end
-		end
-	end
-	return 0
 end
 
 local function getGunDrop()
@@ -1116,24 +1414,6 @@ local function getRoundInfo()
 		if tm and tm.Text ~= "" then timerText = tm.Text end
 	end
 	return stateText, timerText
-end
-
--- Forward UI & Action references
-local isSyncingUI = false
-local SyncUIWithConfig = function() end
-local RefreshFlingPlayerList = function() end
-local RefreshTeleportPlayerBanners = function() end
-local UpdateTeleportPlayerBannerStats = function() end
-local ctrls = {}
-
-local SendNotification = function(title, text, duration)
-	pcall(function()
-		game:GetService("StarterGui"):SetCore("SendNotification", {
-			Title = title or "Kerr Hub V 2.0",
-			Text = text or "",
-			Duration = duration or 3
-		})
-	end)
 end
 
 -- CUSTOM MM2 ESP SYSTEM
@@ -1275,6 +1555,7 @@ local function UpdateRolesESP()
 		Murder = foundMurder
 		Sheriff = foundSheriff
 		Hero = foundHero
+		_G.Murder = Murder
 
 		if Config.ESPAlerts and Murder and KnownMurderer ~= Murder then
 			KnownMurderer = Murder
@@ -1286,7 +1567,7 @@ local function UpdateRolesESP()
 end
 
 local function GetESPColorAndState(player)
-	local anyVisual = Config.PlayerESP or Config.NameESP or Config.BoxESP or Config.TracerESP
+	local anyVisual = Config.HighlightIESP or Config.NameESP or Config.BoxESP or Config.TracerESP
 	if not anyVisual then
 		return false, nil
 	end
@@ -1305,11 +1586,9 @@ local function GetESPColorAndState(player)
 		return true, Color3.fromRGB(0, 100, 255)
 	elseif player.Name == Hero and not sheriffAlive then
 		return true, Color3.fromRGB(255, 250, 0)
-	elseif Config.PlayerESP then
+	else
 		return true, Color3.fromRGB(0, 255, 0)
 	end
-
-	return false, nil
 end
 
 local function UpdateESPVisuals()
@@ -1319,10 +1598,10 @@ local function UpdateESPVisuals()
 	for _, player in ipairs(Players:GetPlayers()) do
 		if player ~= LocalPlayer and player.Character then
 			local shouldShow, color = GetESPColorAndState(player)
-			local wantsCham = shouldShow and Config.PlayerESP
+			local wantsHighlightI = shouldShow and Config.HighlightIESP
 
 			local highlight = player.Character:FindFirstChild("MM2_ESP_Highlight")
-			if wantsCham then
+			if wantsHighlightI then
 				highlight = highlight or GetOrCreateHighlight(player)
 				if highlight then
 					highlight.FillColor = color
@@ -1729,6 +2008,7 @@ function Actions.ResetDefaults()
 	for k, v in pairs(DefaultConfig) do
 		Config[k] = v
 	end
+	CoinFarmSystem:SetEnabled(false)
 	setFreeXRayEnabled(false)
 	stopFlyPhysics()
 	UpdateGunDropESP()
@@ -3871,15 +4151,15 @@ local function Main()
 	ctrls.FollowMurderer = toggleRow(combatRight, 12, "Follow Murder", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
 	ctrls.FollowDist = sliderRow(combatRight, 13, "Follow Distance", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
 
-	-- 2. VISUALS TAB (UNIFIED PLAYER ESP + BOX ESP)
+	-- 2. VISUALS TAB (HIGHLIGHTI ESP + BOX ESP)
 	local visualsTab = newTab("Visuals", 2)
-	local visualsLeft = column(visualsTab, 0, 0.5, "PLAYER & BOX ESP")
+	local visualsLeft = column(visualsTab, 0, 0.5, "HIGHLIGHTI & BOX ESP")
 	local visualsRight = column(visualsTab, 0.5, 0.5, "WORLD & ALERTS")
 
-	ctrls.PlayerESP = toggleRow(visualsLeft, 1, "Player ESP", "Highlights Murder, Sheriff, Hero & Innocent by role", nil, function(v)
-		Config.PlayerESP = v
+	ctrls.HighlightIESP = toggleRow(visualsLeft, 1, "HighlightI ESP", "3D role highlight chams for Murder, Sheriff, Hero & Innocent", nil, function(v)
+		Config.HighlightIESP = v
 		UpdateESPVisuals()
-	end, Config.PlayerESP)
+	end, Config.HighlightIESP)
 	ctrls.BoxESP = toggleRow(visualsLeft, 2, "Box ESP", "Draws 2D bounding boxes around players", nil, function(v)
 		Config.BoxESP = v
 		UpdateESPVisuals()
@@ -3919,18 +4199,37 @@ local function Main()
 
 	ctrls.CoinFarm = toggleRow(farmLeft, 1, "Coin Farm", "Sweeps and collects active coins on map", nil, function(v)
 		Config.CoinFarm = v
-		if v then
-			recentlyCollectedCoins = {}
-		end
+		CoinFarmSystem:SetEnabled(v)
 	end, Config.CoinFarm)
-	ctrls.FarmMethod = dropdownRow(farmLeft, 2, "Farm Mode", {"Glide", "Tween", "Walk"}, Config.FarmMethod, function(v) Config.FarmMethod = v end)
-	ctrls.FarmSpeed = sliderRow(farmLeft, 3, "Farm Speed", 16, 85, Config.FarmSpeed, " studs/s", function(v) Config.FarmSpeed = v end)
-	ctrls.QuickFarm = toggleRow(farmLeft, 4, "Fast Farm", "Fast coin sweep & multi-part pickup", nil, function(v) Config.QuickFarm = v end, Config.QuickFarm)
+	ctrls.FarmMethod = dropdownRow(farmLeft, 2, "Farm Mode", {"Glide", "Walk", "Teleport"}, Config.FarmMethod, function(v)
+		Config.FarmMethod = v
+		CoinFarmSystem:SyncFromConfig()
+	end)
+	ctrls.FarmSpeed = sliderRow(farmLeft, 3, "Farm Speed", 16, 85, Config.FarmSpeed, " studs/s", function(v)
+		Config.FarmSpeed = v
+		CoinFarmSystem:SyncFromConfig()
+	end)
+	ctrls.QuickFarm = toggleRow(farmLeft, 4, "Fast Farm", "Fast coin sweep & multi-part pickup", nil, function(v)
+		Config.QuickFarm = v
+		CoinFarmSystem:SyncFromConfig()
+	end, Config.QuickFarm)
 
-	ctrls.SafeCoinFarm = toggleRow(farmRight, 1, "Safe Farm", "Skips coins too close to Murderer", nil, function(v) Config.SafeCoinFarm = v end, Config.SafeCoinFarm)
-	ctrls.SafeFarmRadius = sliderRow(farmRight, 2, "Safe Distance", 15, 80, Config.SafeFarmRadius, " studs", function(v) Config.SafeFarmRadius = v end)
-	ctrls.BagFullStop = toggleRow(farmRight, 3, "Bag Stop", "Stops farming when bag reaches cap", nil, function(v) Config.BagFullStop = v end, Config.BagFullStop)
-	ctrls.CoinBagCap = sliderRow(farmRight, 4, "Bag Limit", 10, 100, Config.CoinBagCap, " coins", function(v) Config.CoinBagCap = v end)
+	ctrls.SafeCoinFarm = toggleRow(farmRight, 1, "Safe Farm", "Avoids coins too close to Murderer", nil, function(v)
+		Config.SafeCoinFarm = v
+		CoinFarmSystem:SyncFromConfig()
+	end, Config.SafeCoinFarm)
+	ctrls.SafeFarmRadius = sliderRow(farmRight, 2, "Safe Distance", 0, 80, Config.SafeFarmRadius, " studs", function(v)
+		Config.SafeFarmRadius = v
+		CoinFarmSystem:SyncFromConfig()
+	end)
+	ctrls.BagFullStop = toggleRow(farmRight, 3, "Bag Stop", "Stops farming when bag reaches cap", nil, function(v)
+		Config.BagFullStop = v
+		CoinFarmSystem:SyncFromConfig()
+	end, Config.BagFullStop)
+	ctrls.CoinBagCap = sliderRow(farmRight, 4, "Bag Limit", 0, 100, Config.CoinBagCap, " coins", function(v)
+		Config.CoinBagCap = v
+		CoinFarmSystem:SyncFromConfig()
+	end)
 
 	-- 4. TELEPORTS TAB
 	local teleTab = newTab("Teleports", 4)
@@ -4682,6 +4981,8 @@ local function Main()
 			end
 		end
 		telemetryPill.Visible = Config.ShowTelemetryPill and true or false
+		CoinFarmSystem:SyncFromConfig()
+		CoinFarmSystem:SetEnabled(Config.CoinFarm)
 		isSyncingUI = false
 	end
 
@@ -4827,6 +5128,7 @@ local function Main()
 			Config.KillAura = false
 			Config.AutoShoot = false
 			Config.CoinFarm = false
+			CoinFarmSystem:SetEnabled(false)
 			Config.AutoSilentKnife = false
 			Config.WallHop = false
 			Config.FlyEnabled = false
@@ -4879,7 +5181,6 @@ local function Main()
 		end
 	end))
 
-	local lastFarmTick = 0
 	local lastShootTick = 0
 	local lastKnifeTick = 0
 	local lastSafePosition = nil
@@ -4988,7 +5289,10 @@ local function Main()
 
 	table.insert(activeConnections, LocalPlayer.CharacterAdded:Connect(function()
 		stopFlyPhysics()
-		recentlyCollectedCoins = {}
+		CoinFarmSystem:ResetRoundCounter()
+		if Config.CoinFarm then
+			CoinFarmSystem:SetEnabled(true)
+		end
 	end))
 
 	table.insert(activeConnections, RunService.Stepped:Connect(function()
@@ -5049,7 +5353,6 @@ local function Main()
 			end
 		end
 
-		local curCoins = getCurrentCoinCount()
 		local dropObj = getGunDrop()
 		local gunDropPart = getGunDropPart(dropObj)
 		if gunDropPart then
@@ -5068,7 +5371,7 @@ local function Main()
 		if isRoundActive and not roundStartedFlag then
 			roundStartedFlag = true
 			deadPlayersList = {}
-			recentlyCollectedCoins = {}
+			CoinFarmSystem:ResetRoundCounter()
 			announceRoundStartRoles()
 		elseif not isRoundActive then
 			roundStartedFlag = false
@@ -5123,9 +5426,8 @@ local function Main()
 		if hum and not isFlinging then
 			if Config.SpeedEnabled then
 				if hum.WalkSpeed ~= Config.SpeedValue then hum.WalkSpeed = Config.SpeedValue end
-			elseif Config.CoinFarm then
-				local farmSpeedCap = Config.QuickFarm and math.max(Config.FarmSpeed * 1.35, 62) or math.max(Config.FarmSpeed, 42)
-				if hum.WalkSpeed ~= farmSpeedCap then hum.WalkSpeed = farmSpeedCap end
+			elseif Config.CoinFarm and CoinFarmSystem.Mode == "Walk" then
+				if hum.WalkSpeed ~= CoinFarmSystem.WalkSpeed then hum.WalkSpeed = CoinFarmSystem.WalkSpeed end
 			else
 				if hum.WalkSpeed ~= 16 then hum.WalkSpeed = 16 end
 			end
@@ -5279,64 +5581,6 @@ local function Main()
 				end
 			end
 		end
-
-		local farmCooldown = Config.QuickFarm and 0.018 or 0.045
-		if Config.CoinFarm and root and hum and hum.Health > 0 and not isFlinging and (now - lastFarmTick) >= farmCooldown then
-			if Config.BagFullStop then
-				if curCoins >= Config.CoinBagCap then
-					Config.CoinFarm = false
-					if ctrls.CoinFarm then ctrls.CoinFarm.Set(false, true) end
-					SendNotification("Coin Farm", "Coin bag reached " .. tostring(Config.CoinBagCap) .. " coins! Auto-stopped.", 3)
-				end
-			end
-
-			if Config.CoinFarm then
-				local coins = getAllActiveCoins()
-				if #coins > 0 then
-					local bestCoin = nil
-					local bestDist = math.huge
-					local mRoot = murderer and murderer.Character and getRootPart(murderer.Character)
-
-					for _, c in ipairs(coins) do
-						local dist = (root.Position - c.Position).Magnitude
-						local isSafe = true
-						if Config.SafeCoinFarm and mRoot then
-							if (c.Position - mRoot.Position).Magnitude < Config.SafeFarmRadius then
-								isSafe = false
-							end
-						end
-						if isSafe and dist < bestDist then
-							bestDist = dist
-							bestCoin = c
-						end
-					end
-
-					if not bestCoin and not Config.SafeCoinFarm then
-						bestCoin = coins[1]
-						bestDist = (root.Position - bestCoin.Position).Magnitude
-					end
-
-					if bestCoin then
-						lastFarmTick = now
-						local targetPos = bestCoin.Position + Vector3.new(0, 1.35, 0)
-						local stepSpeed = Config.QuickFarm and math.max(Config.FarmSpeed * 1.45, 72) or math.max(Config.FarmSpeed, 46)
-						local stepDist = math.max(stepSpeed * math.max(dt or 0.016, 0.016), 8)
-
-						if bestDist <= stepDist + 4.5 then
-							root.CFrame = CFrame.new(targetPos)
-							root.AssemblyLinearVelocity = Vector3.zero
-							collectCoinFast(char, root, bestCoin)
-						else
-							local dir = (targetPos - root.Position).Unit
-							local nextPos = root.Position + (dir * stepDist)
-							root.CFrame = CFrame.new(nextPos, targetPos)
-							root.AssemblyLinearVelocity = dir * stepSpeed
-							collectCoinFast(char, root, bestCoin)
-						end
-					end
-				end
-			end
-		end
 	end))
 
 	local function hookPlayerDeath(p)
@@ -5382,6 +5626,7 @@ local function Main()
 	local function cleanup()
 		scriptActive = false
 		silentAimHookActive = false
+		CoinFarmSystem:SetEnabled(false)
 		Config.Aimbot = false
 		Config.FlyEnabled = false
 		stopFlyPhysics()
