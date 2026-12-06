@@ -270,11 +270,11 @@ local Config = {
     AutoShoot = false,
     SilentAim = true,
     AimPrediction = true,
-    AimPredictionLead = 0.12,
-    ProjectileSpeed = 185,
+    AimPredictionLead = 0.13,
+    ProjectileSpeed = 210,
     AimTargetPart = "Head",
     SingleShot = false,
-    FOVRadius = 180,
+    FOVRadius = 210,
     ShowFOV = false,
     GrabGunAuto = false,
     GunGrabDist = 300,
@@ -444,6 +444,7 @@ local trackedCS2Boxes = {}
 local trackedSkeletons = {}
 local deadPlayersList = {}
 local recentlyCollectedCoins = {}
+local predictionHistory = {}
 local isFlinging = false
 local isKillAllRunning = false
 local isTeleportingServer = false
@@ -981,8 +982,8 @@ local function getKnifeOriginPart(knife, root)
     return root
 end
 
--- VELOCITY-BASED AIM PREDICTION
-local function computeAimPos(targetCharOrRoot)
+-- ENHANCED KINEMATIC + VELOCITY AIM PREDICTION
+local function computeAimPos(targetCharOrRoot, originPosOverride)
     if not targetCharOrRoot then return nil end
     local tRoot = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot or getRootPart(targetCharOrRoot)
     local tChar = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot.Parent or targetCharOrRoot
@@ -996,19 +997,68 @@ local function computeAimPos(targetCharOrRoot)
         end
     end
 
-    local aimPos = aimPart.Position
-    if Config.AimPrediction then
-        local vel = aimPart.AssemblyLinearVelocity or tRoot.AssemblyLinearVelocity or Vector3.zero
-        local lead = math.clamp(tonumber(Config.AimPredictionLead) or 0.12, 0, 0.25)
-        aimPos = aimPos + (vel * lead)
+    local basePos = aimPart.Position
+    if not Config.AimPrediction then
+        return basePos
     end
 
-    return aimPos
+    local rawVel = aimPart.AssemblyLinearVelocity
+    if rawVel.Magnitude < 0.25 and tRoot ~= aimPart then
+        rawVel = tRoot.AssemblyLinearVelocity
+    end
+    rawVel = rawVel or Vector3.zero
+
+    local now = tick()
+    local key = tostring(tChar and tChar:GetDebugId() or tRoot:GetDebugId())
+    local hist = predictionHistory[key]
+    local accel = Vector3.zero
+
+    if hist and (now - hist.time) > 0.004 and (now - hist.time) < 0.25 then
+        local dt = now - hist.time
+        local sampleVel = (basePos - hist.pos) / dt
+        if sampleVel.Magnitude > rawVel.Magnitude and sampleVel.Magnitude < 140 then
+            rawVel = rawVel:Lerp(sampleVel, 0.55)
+        end
+        local rawAccel = (rawVel - hist.vel) / dt
+        if rawAccel.Magnitude < 180 then
+            accel = rawAccel * 0.25
+        end
+    end
+
+    predictionHistory[key] = {
+        pos = basePos,
+        vel = rawVel,
+        time = now
+    }
+
+    local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
+    local shooterPos = originPosOverride or (myRoot and myRoot.Position) or (Camera and Camera.CFrame.Position) or basePos
+    local dist = (basePos - shooterPos).Magnitude
+    local projSpeed = math.max(tonumber(Config.ProjectileSpeed) or 210, 40)
+    local travelTime = math.clamp(dist / projSpeed, 0, 0.45)
+    local manualLead = math.clamp(tonumber(Config.AimPredictionLead) or 0.13, 0, 0.30)
+    local totalLead = math.clamp(travelTime + manualLead, 0, 0.55)
+
+    local predictedPos = basePos + (rawVel * totalLead) + (0.5 * accel * totalLead * totalLead)
+
+    local tHum = tChar and getHumanoid(tChar)
+    if tHum and tHum.FloorMaterial ~= Enum.Material.Air and math.abs(rawVel.Y) < 1.5 then
+        predictedPos = Vector3.new(predictedPos.X, basePos.Y, predictedPos.Z)
+    end
+
+    return predictedPos
+end
+
+local function buildAimCFrame(originPos, targetPos)
+    if originPos and targetPos and (targetPos - originPos).Magnitude > 0.05 then
+        return CFrame.lookAt(originPos, targetPos)
+    end
+    return CFrame.new(targetPos)
 end
 
 local function fireKnifeThrowRemote(remote, originCF, targetPos)
     if not remote or not originCF or not targetPos then return false end
-    local targetCF = CFrame.new(targetPos)
+    local targetCF = buildAimCFrame(originCF.Position, targetPos)
     local ok = false
 
     if remote:IsA("RemoteEvent") then
@@ -1192,7 +1242,7 @@ local function fireGunAtPosition(gun, root, targetPos)
     local shootRemote = getGunShootRemote(gun)
     if not shootRemote then return false end
     local originCF = getGunOriginCFrame(gun, root)
-    local targetCF = CFrame.new(targetPos)
+    local targetCF = buildAimCFrame(originCF.Position, targetPos)
 
     if shootRemote:IsA("RemoteEvent") then
         if pcall(function() shootRemote:FireServer(originCF, targetCF) end) then
@@ -1216,6 +1266,7 @@ local function fireGunAtPosition(gun, root, targetPos)
 end
 
 local function getClosestGunTarget(preferMurderer)
+    local center = Camera and Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5) or nil
     local murderer = nil
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and isPlayerAlive(p) and getPlayerRole(p) == "Murderer" then
@@ -1227,12 +1278,11 @@ local function getClosestGunTarget(preferMurderer)
     if preferMurderer and murderer and murderer.Character then
         local mRoot = getRootPart(murderer.Character)
         if mRoot then
-            if not Config.ShowFOV or not Camera then
+            if not Config.ShowFOV or not Camera or not center then
                 return murderer
             end
             local screenPos, onScreen = Camera:WorldToViewportPoint(mRoot.Position)
-            if onScreen then
-                local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+            if onScreen and screenPos.Z > 0 then
                 if (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude <= Config.FOVRadius then
                     return murderer
                 end
@@ -1240,21 +1290,24 @@ local function getClosestGunTarget(preferMurderer)
         end
     end
 
-    if not Camera then return murderer end
-    local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+    if not Camera or not center then return murderer end
     local bestTarget = nil
-    local bestScreenDist = math.huge
+    local bestScore = math.huge
 
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
             local tRoot = getRootPart(p.Character)
             if tRoot then
                 local screenPos, onScreen = Camera:WorldToViewportPoint(tRoot.Position)
-                if onScreen then
+                if onScreen and screenPos.Z > 0 then
                     local sDist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
-                    if (not Config.ShowFOV or sDist <= Config.FOVRadius) and sDist < bestScreenDist then
-                        bestScreenDist = sDist
-                        bestTarget = p
+                    if (not Config.ShowFOV or sDist <= Config.FOVRadius) then
+                        local roleBonus = (getPlayerRole(p) == "Murderer") and 0.65 or 1.0
+                        local score = sDist * roleBonus
+                        if score < bestScore then
+                            bestScore = score
+                            bestTarget = p
+                        end
                     end
                 end
             end
@@ -1634,7 +1687,8 @@ function Actions.ShootMurderer()
         return
     end
 
-    local aimPos = computeAimPos(target.Character)
+    local originCF = getGunOriginCFrame(gun, root)
+    local aimPos = computeAimPos(target.Character, originCF.Position)
     if aimPos and fireGunAtPosition(gun, root, aimPos) then
         SendNotification("Sheriff", "Shot fired at " .. target.Name .. " [" .. getPlayerRole(target) .. "]!", 2)
     else
@@ -1806,7 +1860,7 @@ function Actions.TeleportToLobby()
     end
 end
 
--- RELIABLE NO-SHAKE FLING ENGINE V2
+-- RELIABLE NO-SHAKE FLING ENGINE V3 (SOLID CONTACT + AUTO RETRY)
 local function cleanupFlingMovers(root)
     if not root then return end
     for _, obj in ipairs(root:GetChildren()) do
@@ -1825,6 +1879,27 @@ local function refreshFlingOwnership()
     end
     if setsimulationradius then
         pcall(setsimulationradius, math.huge, math.huge)
+    end
+end
+
+local function ensureTargetCollidable(tChar, tRoot)
+    if not tChar then return end
+    for _, tPart in ipairs(tChar:GetDescendants()) do
+        if tPart:IsA("BasePart") then
+            if tPart == tRoot
+                or tPart.Name == "Torso"
+                or tPart.Name == "UpperTorso"
+                or tPart.Name == "LowerTorso"
+                or tPart.Name == "Head"
+                or tPart.Name == "Left Arm"
+                or tPart.Name == "Right Arm"
+                or tPart.Name == "Left Leg"
+                or tPart.Name == "Right Leg"
+                or tPart.Name == "LeftUpperLeg"
+                or tPart.Name == "RightUpperLeg" then
+                pcall(function() tPart.CanCollide = true end)
+            end
+        end
     end
 end
 
@@ -1923,8 +1998,8 @@ local function flingCharacter(targetPlayerOrChar)
 
     local ranOk, runErr = pcall(function()
         local power = math.clamp(tonumber(Config.FlingPower) or 155, 35, 300)
-        local spinSpeed = math.max(power * 1800, 220000)
-        local launchSpeed = math.max(power * 850, 110000)
+        local spinSpeed = math.max(power * 2200, 260000)
+        local launchSpeed = math.max(power * 980, 135000)
 
         refreshFlingOwnership()
         cleanupFlingMovers(root)
@@ -1940,7 +2015,7 @@ local function flingCharacter(targetPlayerOrChar)
                     child.CanCollide = isCore
                     child.Massless = false
                     if isCore then
-                        child.CustomPhysicalProperties = PhysicalProperties.new(100, 0.25, 1.0, 1.0, 1.0)
+                        child.CustomPhysicalProperties = PhysicalProperties.new(100, 0.35, 1.0, 1.0, 1.0)
                     end
                 end)
             end
@@ -1948,67 +2023,78 @@ local function flingCharacter(targetPlayerOrChar)
 
         local bAV = Instance.new("BodyAngularVelocity")
         bAV.Name = "FlingTorque"
-        bAV.AngularVelocity = Vector3.new(spinSpeed, spinSpeed * 2.6, spinSpeed)
+        bAV.AngularVelocity = Vector3.new(spinSpeed, spinSpeed * 2.8, spinSpeed)
         bAV.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
         bAV.P = 1e9
         bAV.Parent = root
 
         local bV = Instance.new("BodyVelocity")
         bV.Name = "FlingVelocity"
-        bV.Velocity = Vector3.new(launchSpeed, launchSpeed * 0.95, launchSpeed)
+        bV.Velocity = Vector3.new(launchSpeed, launchSpeed * 1.15, launchSpeed)
         bV.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
         bV.P = 1e9
         bV.Parent = root
 
-        local startTime = tick()
-        local duration = 0.52
-        local tickCount = 0
+        local function runContactPass(passDuration)
+            local startTime = tick()
+            local tickCount = 0
+            local launched = false
 
-        while (tick() - startTime) < duration do
-            tickCount = tickCount + 1
-            char = LocalPlayer.Character
-            root = getRootPart(char)
-            hum = getHumanoid(char)
-            tChar = (targetPlayer and targetPlayer.Character) or initialTargetChar
-            tRoot = getRootPart(tChar)
-            tHum = getHumanoid(tChar)
+            while (tick() - startTime) < passDuration do
+                tickCount = tickCount + 1
+                char = LocalPlayer.Character
+                root = getRootPart(char)
+                hum = getHumanoid(char)
+                tChar = (targetPlayer and targetPlayer.Character) or initialTargetChar
+                tRoot = getRootPart(tChar)
+                tHum = getHumanoid(tChar)
 
-            if not tChar or not tChar.Parent or not tRoot or not tRoot.Parent or not tHum or tHum.Health <= 0 then
-                break
-            end
-            if not char or not char.Parent or not root or not root.Parent or not hum or hum.Health <= 0 then
-                break
-            end
-
-            for _, tPart in ipairs(tChar:GetChildren()) do
-                if tPart:IsA("BasePart") and (tPart == tRoot or tPart.Name == "Torso" or tPart.Name == "UpperTorso" or tPart.Name == "LowerTorso") then
-                    pcall(function() tPart.CanCollide = true end)
+                if not tChar or not tChar.Parent or not tRoot or not tRoot.Parent or not tHum or tHum.Health <= 0 then
+                    launched = true
+                    break
                 end
+                if not char or not char.Parent or not root or not root.Parent or not hum or hum.Health <= 0 then
+                    break
+                end
+
+                ensureTargetCollidable(tChar, tRoot)
+
+                if bAV.Parent ~= root then bAV.Parent = root end
+                if bV.Parent ~= root then bV.Parent = root end
+                refreshFlingOwnership()
+
+                local tVel = tRoot.AssemblyLinearVelocity or Vector3.zero
+                local leadPos = tRoot.Position + (tVel * 0.08)
+                local theta = tickCount * 2.35
+                local orbitRadius = (tickCount % 4 == 0) and 0.05 or 0.28
+                local contactPos = leadPos + Vector3.new(math.cos(theta) * orbitRadius, -0.05, math.sin(theta) * orbitRadius)
+
+                local flingVec = Vector3.new(
+                    math.cos(theta) * launchSpeed,
+                    launchSpeed * 1.15,
+                    math.sin(theta) * launchSpeed
+                )
+
+                root.CFrame = CFrame.new(contactPos, leadPos) * CFrame.Angles(theta, theta * 2.1, theta * 0.9)
+                bV.Velocity = flingVec
+                bAV.AngularVelocity = Vector3.new(spinSpeed, spinSpeed * 2.8, spinSpeed)
+                root.AssemblyLinearVelocity = flingVec
+                root.AssemblyAngularVelocity = bAV.AngularVelocity
+
+                if tRoot.AssemblyLinearVelocity.Magnitude > 38 then
+                    launched = true
+                end
+
+                RunService.Heartbeat:Wait()
             end
 
-            if bAV.Parent ~= root then bAV.Parent = root end
-            if bV.Parent ~= root then bV.Parent = root end
-            refreshFlingOwnership()
+            return launched
+        end
 
-            local tVel = tRoot.AssemblyLinearVelocity or Vector3.zero
-            local leadPos = tRoot.Position + (tVel * 0.10)
-            local theta = tickCount * 2.55
-            local orbitRadius = (tickCount % 6 < 3) and 0.15 or 0.55
-            local contactPos = leadPos + Vector3.new(math.cos(theta) * orbitRadius, -0.15, math.sin(theta) * orbitRadius)
-
-            local flingVec = Vector3.new(
-                math.cos(theta) * launchSpeed,
-                launchSpeed * 1.05,
-                math.sin(theta) * launchSpeed
-            )
-
-            root.CFrame = CFrame.new(contactPos, leadPos) * CFrame.Angles(theta, theta * 1.9, theta * 0.85)
-            bV.Velocity = flingVec
-            bAV.AngularVelocity = Vector3.new(spinSpeed, spinSpeed * 2.6, spinSpeed)
-            root.AssemblyLinearVelocity = flingVec
-            root.AssemblyAngularVelocity = bAV.AngularVelocity
-
-            RunService.Heartbeat:Wait()
+        local didLaunch = runContactPass(0.55)
+        if not didLaunch then
+            task.wait(0.08)
+            runContactPass(0.40)
         end
 
         pcall(function() bAV:Destroy() end)
@@ -2017,7 +2103,7 @@ local function flingCharacter(targetPlayerOrChar)
 
     restoreState()
     if not ranOk then
-        warn("[No-Shake Fling V2] Recovered safely: " .. tostring(runErr))
+        warn("[No-Shake Fling V3] Recovered safely: " .. tostring(runErr))
     end
 end
 
@@ -2315,7 +2401,7 @@ local function getClosestKnifeTarget(maxRange)
 
     local mousePos = UserInputService:GetMouseLocation()
     local bestTarget = nil
-    local bestDist = math.huge
+    local bestScore = math.huge
 
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
@@ -2323,11 +2409,14 @@ local function getClosestKnifeTarget(maxRange)
             if tRoot then
                 local worldDist = (root.Position - tRoot.Position).Magnitude
                 if not maxRange or worldDist <= maxRange then
-                    local screenPos = Camera:WorldToViewportPoint(tRoot.Position)
-                    local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
-                    if (not Config.ShowFOV or screenDist <= Config.FOVRadius) and screenDist < bestDist then
-                        bestDist = screenDist
-                        bestTarget = p
+                    local screenPos, onScreen = Camera:WorldToViewportPoint(tRoot.Position)
+                    local screenDist = onScreen and (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude or (worldDist * 14)
+                    if (not Config.ShowFOV or screenDist <= Config.FOVRadius) then
+                        local score = screenDist * 0.75 + (worldDist * 0.25)
+                        if score < bestScore then
+                            bestScore = score
+                            bestTarget = p
+                        end
                     end
                 end
             end
@@ -2357,7 +2446,15 @@ local function rewriteAimArgs(args, aimPos)
     if type(args) ~= "table" or #args == 0 or not aimPos then
         return false
     end
-    local targetCF = CFrame.new(aimPos)
+    local originRef = nil
+    for i = 1, #args do
+        if typeof(args[i]) == "CFrame" then
+            originRef = args[i]
+            break
+        end
+    end
+    local targetCF = originRef and buildAimCFrame(originRef.Position, aimPos) or CFrame.new(aimPos)
+
     for i = 1, #args do
         local v = args[i]
         if typeof(v) == "CFrame" and i >= 2 then
@@ -2906,11 +3003,12 @@ local function Main()
         end
     end)
 
-    local WIN_W, WIN_H = 820, 560
+    -- BIG PANEL SIZE (1020 x 680)
+    local WIN_W, WIN_H = 1020, 680
     local window = make("Frame", {
         Name = "Window",
         Size = UDim2.fromOffset(WIN_W, WIN_H),
-        Position = UDim2.new(0.5, -90, 0.5, 20),
+        Position = UDim2.new(0.5, 0, 0.5, 14),
         AnchorPoint = Vector2.new(0.5, 0.5),
         BackgroundColor3 = C.bg,
         BorderSizePixel = 0,
@@ -2937,21 +3035,21 @@ local function Main()
     local baseScale = 1
     pcall(function()
         local size = workspace.CurrentCamera.ViewportSize
-        baseScale = math.clamp(math.min((size.X - 280) / WIN_W, (size.Y - 40) / WIN_H), 0.5, 1)
+        baseScale = math.clamp(math.min((size.X - 160) / WIN_W, (size.Y - 96) / WIN_H), 0.62, 1.18)
     end)
     scale.Scale = baseScale
 
     local header = make("Frame", {
-        Size = UDim2.new(1, 0, 0, 64),
+        Size = UDim2.new(1, 0, 0, 68),
         BackgroundTransparency = 1,
         ZIndex = 2
     }, window)
-    make("Frame", {Size = UDim2.new(0, 1, 1, 0), Position = UDim2.fromOffset(100, 0), BackgroundColor3 = C.stroke, BorderSizePixel = 0, ZIndex = 2}, window)
+    make("Frame", {Size = UDim2.new(0, 1, 1, 0), Position = UDim2.fromOffset(112, 0), BackgroundColor3 = C.stroke, BorderSizePixel = 0, ZIndex = 2}, window)
 
     local searchFrame = make("Frame", {
         Name = "SearchContainer",
-        Size = UDim2.fromOffset(170, 30),
-        Position = UDim2.new(1, -258, 0, 17),
+        Size = UDim2.fromOffset(210, 32),
+        Position = UDim2.new(1, -304, 0, 18),
         BackgroundColor3 = C.chip,
         BorderSizePixel = 0
     }, header)
@@ -2960,7 +3058,7 @@ local function Main()
 
     local searchLens = make("Frame", {
         Size = UDim2.fromOffset(9, 9),
-        Position = UDim2.fromOffset(10, 8),
+        Position = UDim2.fromOffset(10, 9),
         BackgroundTransparency = 1,
         BorderSizePixel = 0
     }, searchFrame)
@@ -2968,7 +3066,7 @@ local function Main()
     make("UIStroke", {Color = C.sub, Thickness = 1.7}, searchLens)
     make("Frame", {
         Size = UDim2.fromOffset(6, 2),
-        Position = UDim2.fromOffset(17, 18),
+        Position = UDim2.fromOffset(17, 19),
         Rotation = 45,
         BackgroundColor3 = C.sub,
         BorderSizePixel = 0
@@ -2984,17 +3082,17 @@ local function Main()
         PlaceholderColor3 = C.sub,
         TextColor3 = C.text,
         Font = Enum.Font.Gotham,
-        TextSize = 10,
+        TextSize = 11,
         TextXAlignment = Enum.TextXAlignment.Left,
         ClearTextOnFocus = false,
         BorderSizePixel = 0
     }, searchFrame)
 
-    -- BIG LOGO (44x44)
+    -- BIG LOGO (48x48)
     local logo = make("Frame", {
         Name = "Logo",
-        Size = UDim2.fromOffset(44, 44),
-        Position = UDim2.fromOffset(28, 10),
+        Size = UDim2.fromOffset(48, 48),
+        Position = UDim2.fromOffset(32, 10),
         BackgroundColor3 = C.ACCENT,
         BorderSizePixel = 0,
         ClipsDescendants = true
@@ -3012,7 +3110,7 @@ local function Main()
         BackgroundTransparency = 1,
         Text = "K",
         Font = Enum.Font.GothamBlack,
-        TextSize = 28,
+        TextSize = 30,
         TextColor3 = Color3.fromRGB(89, 52, 112),
         TextXAlignment = Enum.TextXAlignment.Center,
         TextYAlignment = Enum.TextYAlignment.Center,
@@ -3025,7 +3123,7 @@ local function Main()
         BackgroundTransparency = 1,
         Text = "K",
         Font = Enum.Font.GothamBlack,
-        TextSize = 28,
+        TextSize = 30,
         TextColor3 = Color3.fromRGB(255, 250, 255),
         TextStrokeColor3 = Color3.fromRGB(142, 92, 170),
         TextStrokeTransparency = 0.55,
@@ -3047,20 +3145,20 @@ local function Main()
     corner(logoImage, 12)
 
     make("TextLabel", {
-        Size = UDim2.fromOffset(240, 18),
-        Position = UDim2.fromOffset(120, 15),
+        Size = UDim2.fromOffset(260, 20),
+        Position = UDim2.fromOffset(130, 15),
         BackgroundTransparency = 1,
         Text = "Kerr Hub",
         Font = Enum.Font.GothamBold,
-        TextSize = 16,
+        TextSize = 17,
         TextColor3 = C.text,
         TextXAlignment = Enum.TextXAlignment.Left
     }, header)
 
     local gameTitleLabel = make("TextLabel", {
         Name = "ExperienceName",
-        Size = UDim2.fromOffset(260, 14),
-        Position = UDim2.fromOffset(120, 35),
+        Size = UDim2.fromOffset(320, 15),
+        Position = UDim2.fromOffset(130, 36),
         BackgroundTransparency = 1,
         Text = "V 2.0 · by biyxznd · " .. DISCORD_INVITE,
         Font = Enum.Font.Gotham,
@@ -3072,8 +3170,8 @@ local function Main()
 
     local function headerButton(txt, x)
         local b = make("TextButton", {
-            Size = UDim2.fromOffset(30, 26),
-            Position = UDim2.new(1, x, 0, 19),
+            Size = UDim2.fromOffset(32, 28),
+            Position = UDim2.new(1, x, 0, 20),
             BackgroundColor3 = C.row,
             Text = txt,
             TextColor3 = C.text,
@@ -3090,8 +3188,8 @@ local function Main()
         return b
     end
 
-    local closeBtn = headerButton("X", -46)
-    local minBtn = headerButton("-", -82)
+    local closeBtn = headerButton("X", -48)
+    local minBtn = headerButton("-", -86)
 
     local dragging, dragStart, startPos
     header.InputBegan:Connect(function(input)
@@ -3116,15 +3214,15 @@ local function Main()
     end)
 
     local sidebar = make("Frame", {
-        Size = UDim2.new(0, 100, 1, 0),
+        Size = UDim2.new(0, 112, 1, 0),
         Position = UDim2.fromOffset(0, 0),
         BackgroundTransparency = 1,
         ZIndex = 2
     }, window)
 
     local tabList = make("ScrollingFrame", {
-        Size = UDim2.new(1, -12, 1, -196),
-        Position = UDim2.fromOffset(6, 78),
+        Size = UDim2.new(1, -12, 1, -206),
+        Position = UDim2.fromOffset(6, 82),
         BackgroundTransparency = 1,
         ScrollBarThickness = 2,
         ScrollBarImageColor3 = C.off,
@@ -3139,8 +3237,8 @@ local function Main()
 
     local profile = make("Frame", {
         Name = "PlayerProfile",
-        Size = UDim2.new(1, -12, 0, 106),
-        Position = UDim2.new(0, 6, 1, -112),
+        Size = UDim2.new(1, -12, 0, 112),
+        Position = UDim2.new(0, 6, 1, -118),
         BackgroundColor3 = C.row,
         BorderSizePixel = 0
     }, sidebar)
@@ -3149,24 +3247,24 @@ local function Main()
 
     local avatar = make("ImageLabel", {
         Name = "Avatar",
-        Size = UDim2.fromOffset(34, 34),
-        Position = UDim2.new(0.5, -17, 0, 6),
+        Size = UDim2.fromOffset(36, 36),
+        Position = UDim2.new(0.5, -18, 0, 6),
         BackgroundColor3 = C.chip,
         Image = "",
         ScaleType = Enum.ScaleType.Crop,
         BorderSizePixel = 0
     }, profile)
-    corner(avatar, 17)
+    corner(avatar, 18)
     outline(avatar)
 
     make("TextLabel", {
         Name = "PlayerDisplayName",
         Size = UDim2.new(1, -8, 0, 15),
-        Position = UDim2.fromOffset(4, 43),
+        Position = UDim2.fromOffset(4, 45),
         BackgroundTransparency = 1,
         Text = player.DisplayName,
         Font = Enum.Font.GothamBold,
-        TextSize = 9,
+        TextSize = 10,
         TextColor3 = C.text,
         TextXAlignment = Enum.TextXAlignment.Center,
         TextTruncate = Enum.TextTruncate.AtEnd
@@ -3175,11 +3273,11 @@ local function Main()
     make("TextLabel", {
         Name = "PlayerUsername",
         Size = UDim2.new(1, -8, 0, 13),
-        Position = UDim2.fromOffset(4, 58),
+        Position = UDim2.fromOffset(4, 61),
         BackgroundTransparency = 1,
         Text = "@" .. player.Name,
         Font = Enum.Font.Gotham,
-        TextSize = 8,
+        TextSize = 9,
         TextColor3 = C.sub,
         TextXAlignment = Enum.TextXAlignment.Center,
         TextTruncate = Enum.TextTruncate.AtEnd
@@ -3187,12 +3285,12 @@ local function Main()
 
     local profileGameLabel = make("TextLabel", {
         Name = "CurrentExperience",
-        Size = UDim2.new(1, -8, 0, 15),
-        Position = UDim2.fromOffset(4, 77),
+        Size = UDim2.new(1, -8, 0, 16),
+        Position = UDim2.fromOffset(4, 81),
         BackgroundTransparency = 1,
         Text = game.Name,
         Font = Enum.Font.Gotham,
-        TextSize = 7,
+        TextSize = 8,
         TextColor3 = C.sub,
         TextXAlignment = Enum.TextXAlignment.Center,
         TextTruncate = Enum.TextTruncate.AtEnd
@@ -3226,15 +3324,15 @@ local function Main()
     end)
 
     local content = make("Frame", {
-        Size = UDim2.new(1, -126, 1, -112),
-        Position = UDim2.fromOffset(114, 70),
+        Size = UDim2.new(1, -142, 1, -118),
+        Position = UDim2.fromOffset(128, 76),
         BackgroundTransparency = 1,
         ZIndex = 2
     }, window)
 
     local status = make("TextLabel", {
-        Size = UDim2.new(1, -126, 0, 24),
-        Position = UDim2.new(0, 114, 1, -36),
+        Size = UDim2.new(1, -142, 0, 24),
+        Position = UDim2.new(0, 128, 1, -36),
         BackgroundTransparency = 1,
         Text = "READY",
         Font = Enum.Font.GothamBold,
@@ -3339,7 +3437,7 @@ local function Main()
 
     local function newTab(name, order)
         local b = make("TextButton", {
-            Size = UDim2.new(1, -8, 0, 44),
+            Size = UDim2.new(1, -8, 0, 46),
             BackgroundColor3 = C.side,
             Text = (tabIcons[name] or "•") .. "\n" .. name,
             Font = Enum.Font.GothamBold,
@@ -3389,7 +3487,7 @@ local function Main()
 
     local function column(page, x, w, title)
         make("TextLabel", {
-            Size = UDim2.new(w, -8, 0, 18),
+            Size = UDim2.new(w, -10, 0, 20),
             Position = UDim2.new(x, 0, 0, 0),
             BackgroundTransparency = 1,
             Text = title,
@@ -3400,8 +3498,8 @@ local function Main()
         }, page)
 
         local col = make("ScrollingFrame", {
-            Size = UDim2.new(w, -8, 1, -26),
-            Position = UDim2.new(x, 0, 0, 26),
+            Size = UDim2.new(w, -10, 1, -28),
+            Position = UDim2.new(x, 0, 0, 28),
             BackgroundColor3 = C.side,
             BackgroundTransparency = 0,
             BorderSizePixel = 0,
@@ -3415,14 +3513,14 @@ local function Main()
         outline(col)
 
         make("UIPadding", {
-            PaddingTop = UDim.new(0, 8),
-            PaddingLeft = UDim.new(0, 8),
-            PaddingRight = UDim.new(0, 8),
-            PaddingBottom = UDim.new(0, 8)
+            PaddingTop = UDim.new(0, 10),
+            PaddingLeft = UDim.new(0, 10),
+            PaddingRight = UDim.new(0, 10),
+            PaddingBottom = UDim.new(0, 10)
         }, col)
 
         make("UIListLayout", {
-            Padding = UDim.new(0, 8),
+            Padding = UDim.new(0, 9),
             SortOrder = Enum.SortOrder.LayoutOrder
         }, col)
 
@@ -3433,7 +3531,7 @@ local function Main()
 
     local function toggleRow(col, order, title, desc, key, onChange, defaultState)
         local row = make("Frame", {
-            Size = UDim2.new(1, 0, 0, desc and 50 or 40),
+            Size = UDim2.new(1, 0, 0, desc and 54 or 42),
             BackgroundColor3 = C.row,
             BorderSizePixel = 0,
             LayoutOrder = order
@@ -3447,8 +3545,8 @@ local function Main()
         }, row)
 
         make("TextLabel", {
-            Size = UDim2.new(1, -142, 0, 16),
-            Position = UDim2.fromOffset(14, desc and 9 or 12),
+            Size = UDim2.new(1, -148, 0, 17),
+            Position = UDim2.fromOffset(14, desc and 10 or 12),
             BackgroundTransparency = 1,
             Text = title,
             Font = Enum.Font.GothamBold,
@@ -3459,8 +3557,8 @@ local function Main()
 
         if desc then
             make("TextLabel", {
-                Size = UDim2.new(1, -142, 0, 14),
-                Position = UDim2.fromOffset(14, 26),
+                Size = UDim2.new(1, -148, 0, 15),
+                Position = UDim2.fromOffset(14, 28),
                 BackgroundTransparency = 1,
                 Text = desc,
                 Font = Enum.Font.Gotham,
@@ -3472,14 +3570,14 @@ local function Main()
 
         local switchBtn = make("TextButton", {
             Name = "AestheticSwitch",
-            Size = UDim2.fromOffset(58, 24),
-            Position = UDim2.new(1, -68, 0.5, -12),
+            Size = UDim2.fromOffset(60, 26),
+            Position = UDim2.new(1, -72, 0.5, -13),
             BackgroundColor3 = C.chip,
             Text = "",
             BorderSizePixel = 0,
             AutoButtonColor = false
         }, row)
-        corner(switchBtn, 12)
+        corner(switchBtn, 13)
 
         local switchStroke = make("UIStroke", {
             Color = C.off,
@@ -3496,18 +3594,18 @@ local function Main()
 
         local pulseHalo = make("Frame", {
             Name = "PulseHalo",
-            Size = UDim2.fromOffset(22, 22),
+            Size = UDim2.fromOffset(24, 24),
             Position = UDim2.fromOffset(1, 1),
             BackgroundColor3 = C.ACCENT,
             BackgroundTransparency = 0.82,
             BorderSizePixel = 0
         }, switchBtn)
-        corner(pulseHalo, 11)
+        corner(pulseHalo, 12)
 
         local stateTag = make("TextLabel", {
             Name = "StateLabel",
             Size = UDim2.new(1, -26, 1, 0),
-            Position = UDim2.fromOffset(23, 0),
+            Position = UDim2.fromOffset(24, 0),
             BackgroundTransparency = 1,
             Text = "OFF",
             Font = Enum.Font.GothamBlack,
@@ -3518,12 +3616,12 @@ local function Main()
 
         local thumb = make("Frame", {
             Name = "Thumb",
-            Size = UDim2.fromOffset(16, 16),
+            Size = UDim2.fromOffset(18, 18),
             Position = UDim2.fromOffset(4, 4),
             BackgroundColor3 = C.sub,
             BorderSizePixel = 0
         }, switchBtn)
-        corner(thumb, 8)
+        corner(thumb, 9)
 
         local thumbRing = make("UIStroke", {
             Color = C.bg,
@@ -3533,8 +3631,8 @@ local function Main()
 
         if key then
             local chip = make("TextLabel", {
-                Size = UDim2.fromOffset(28, 20),
-                Position = UDim2.new(1, -102, 0.5, -10),
+                Size = UDim2.fromOffset(30, 20),
+                Position = UDim2.new(1, -108, 0.5, -10),
                 BackgroundColor3 = C.chip,
                 Text = key.Name,
                 Font = Enum.Font.GothamBold,
@@ -3592,7 +3690,7 @@ local function Main()
                     Position = UDim2.fromOffset(4, 4),
                     BackgroundColor3 = C.sub
                 })
-                stateTag.Position = UDim2.fromOffset(23, 0)
+                stateTag.Position = UDim2.fromOffset(24, 0)
                 stateTag.Size = UDim2.new(1, -26, 1, 0)
                 stateTag.Text = "OFF"
                 stateTag.TextColor3 = C.sub
@@ -3647,7 +3745,7 @@ local function Main()
 
     local function sliderRow(col, order, title, min, max, default, suffix, callback, isFloat)
         local row = make("Frame", {
-            Size = UDim2.new(1, 0, 0, 52),
+            Size = UDim2.new(1, 0, 0, 56),
             BackgroundColor3 = C.row,
             BorderSizePixel = 0,
             LayoutOrder = order
@@ -3655,8 +3753,8 @@ local function Main()
         corner(row, 9)
 
         make("TextLabel", {
-            Size = UDim2.new(0.6, 0, 0, 16),
-            Position = UDim2.fromOffset(14, 8),
+            Size = UDim2.new(0.6, 0, 0, 17),
+            Position = UDim2.fromOffset(14, 9),
             BackgroundTransparency = 1,
             Text = title,
             Font = Enum.Font.GothamBold,
@@ -3666,8 +3764,8 @@ local function Main()
         }, row)
 
         local valueLabel = make("TextLabel", {
-            Size = UDim2.new(0.4, -14, 0, 16),
-            Position = UDim2.new(0.6, 0, 0, 8),
+            Size = UDim2.new(0.4, -14, 0, 17),
+            Position = UDim2.new(0.6, 0, 0, 9),
             BackgroundTransparency = 1,
             Text = "",
             Font = Enum.Font.GothamBold,
@@ -3677,8 +3775,8 @@ local function Main()
         }, row)
 
         local track = make("Frame", {
-            Size = UDim2.new(1, -28, 0, 4),
-            Position = UDim2.fromOffset(14, 38),
+            Size = UDim2.new(1, -28, 0, 5),
+            Position = UDim2.fromOffset(14, 41),
             BackgroundColor3 = C.off,
             BorderSizePixel = 0
         }, row)
@@ -3692,8 +3790,8 @@ local function Main()
         corner(fill, 2)
 
         local hit = make("TextButton", {
-            Size = UDim2.new(1, -28, 0, 24),
-            Position = UDim2.fromOffset(14, 28),
+            Size = UDim2.new(1, -28, 0, 26),
+            Position = UDim2.fromOffset(14, 30),
             BackgroundTransparency = 1,
             Text = ""
         }, row)
@@ -3752,7 +3850,7 @@ local function Main()
 
     local function dropdownRow(col, order, title, options, defaultOption, callback)
         local row = make("Frame", {
-            Size = UDim2.new(1, 0, 0, 44),
+            Size = UDim2.new(1, 0, 0, 46),
             BackgroundColor3 = C.row,
             BorderSizePixel = 0,
             LayoutOrder = order
@@ -3788,8 +3886,8 @@ local function Main()
         end
 
         local dropBtn = make("TextButton", {
-            Size = UDim2.new(0.44, -10, 0, 26),
-            Position = UDim2.new(0.54, 0, 0.5, -13),
+            Size = UDim2.new(0.44, -10, 0, 28),
+            Position = UDim2.new(0.54, 0, 0.5, -14),
             BackgroundColor3 = C.chip,
             Text = tostring(selected) .. " v",
             Font = Enum.Font.GothamBold,
@@ -3855,7 +3953,7 @@ local function Main()
 
     local function infoRow(col, order, title, initialValue, valueColor)
         local row = make("Frame", {
-            Size = UDim2.new(1, 0, 0, 38),
+            Size = UDim2.new(1, 0, 0, 40),
             BackgroundColor3 = C.row,
             BorderSizePixel = 0,
             LayoutOrder = order
@@ -3896,7 +3994,7 @@ local function Main()
 
     local function buttonRow(col, order, text, color, callback)
         local b = make("TextButton", {
-            Size = UDim2.new(1, 0, 0, 38),
+            Size = UDim2.new(1, 0, 0, 40),
             BackgroundColor3 = color or C.row,
             Text = text,
             Font = Enum.Font.GothamBold,
@@ -3955,9 +4053,9 @@ local function Main()
     local combatRight = column(combatTab, 0.5, 0.5, "MURDERER & KNIFE")
 
     ctrls.AutoShoot = toggleRow(combatLeft, 1, "Auto Shoot Murderer", "Auto-fires revolver with silent aim & prediction", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
-    ctrls.SilentAim = toggleRow(combatLeft, 2, "Sheriff Silent Aim", "Redirects gun shots to target aim point", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
-    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Leads target movement using velocity & lead time", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
-    ctrls.AimPredictionLead = sliderRow(combatLeft, 4, "Prediction Lead Time", 0, 0.25, Config.AimPredictionLead, "s", function(v) Config.AimPredictionLead = v end, true)
+    ctrls.SilentAim = toggleRow(combatLeft, 2, "Sheriff Silent Aim", "Redirects gun shots to predicted target aim point", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
+    ctrls.AimPrediction = toggleRow(combatLeft, 3, "Aim Prediction", "Leads target movement using velocity, accel & travel time", nil, function(v) Config.AimPrediction = v end, Config.AimPrediction)
+    ctrls.AimPredictionLead = sliderRow(combatLeft, 4, "Prediction Lead Time", 0, 0.30, Config.AimPredictionLead, "s", function(v) Config.AimPredictionLead = v end, true)
     ctrls.ProjectileSpeed = sliderRow(combatLeft, 5, "Projectile Speed", 40, 400, Config.ProjectileSpeed, " st/s", function(v) Config.ProjectileSpeed = v end)
     ctrls.AimTargetPart = dropdownRow(combatLeft, 6, "Prediction Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
     ctrls.SingleShot = toggleRow(combatLeft, 7, "Single Shot Lock", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
@@ -3975,7 +4073,7 @@ local function Main()
     buttonRow(combatRight, 2, "KILL ALL INSTANT (1S)", C.bad, Actions.KillAllInstant)
     ctrls.KillAura = toggleRow(combatRight, 3, "Kill Aura", "Strikes players inside aura reach", nil, function(v) Config.KillAura = v end, Config.KillAura)
     ctrls.KillMode = dropdownRow(combatRight, 4, "Kill Mode", {"Legit", "Blatant", "Throw"}, Config.KillMode, function(v) Config.KillMode = v end)
-    ctrls.KnifeSilentAim = toggleRow(combatRight, 5, "Knife Silent Aim", "Redirects thrown knives to target", nil, function(v) Config.KnifeSilentAim = v end, Config.KnifeSilentAim)
+    ctrls.KnifeSilentAim = toggleRow(combatRight, 5, "Knife Silent Aim", "Redirects thrown knives to predicted target", nil, function(v) Config.KnifeSilentAim = v end, Config.KnifeSilentAim)
     ctrls.AutoSilentKnife = toggleRow(combatRight, 6, "Auto Silent Knife Throw", "Automatically throws knife silently at target", nil, function(v) Config.AutoSilentKnife = v end, Config.AutoSilentKnife)
     ctrls.AuraRange = sliderRow(combatRight, 7, "Aura Range", 5, 45, Config.AuraRange, " studs", function(v) Config.AuraRange = v end)
     ctrls.ShowAuraRing = toggleRow(combatRight, 8, "Show Aura Ring", "Draws aura ring under character", nil, function(v) Config.ShowAuraRing = v end, Config.ShowAuraRing)
@@ -4050,8 +4148,8 @@ local function Main()
 
     -- 5. TELEPORTS TAB
     local teleTab = newTab("Teleports", 5)
-    local teleLeft = column(teleTab, 0, 0.44, "QUICK & MAP TELEPORTS")
-    local teleRight = column(teleTab, 0.44, 0.56, "OTHER PLAYERS (AVATAR & ROLE)")
+    local teleLeft = column(teleTab, 0, 0.42, "QUICK & MAP TELEPORTS")
+    local teleRight = column(teleTab, 0.42, 0.58, "OTHER PLAYERS (AVATAR & ROLE)")
 
     buttonRow(teleLeft, 1, "TELEPORT TO MURDERER", C.row, Actions.TeleportToMurderer)
     buttonRow(teleLeft, 2, "TELEPORT TO SHERIFF", C.row, Actions.TeleportToSheriff)
@@ -4173,7 +4271,7 @@ local function Main()
         for idx, p in ipairs(otherPlayers) do
             local banner = make("Frame", {
                 Name = "PlayerBanner_" .. tostring(p.UserId),
-                Size = UDim2.new(1, 0, 0, 52),
+                Size = UDim2.new(1, 0, 0, 56),
                 BackgroundColor3 = C.row,
                 BorderSizePixel = 0,
                 LayoutOrder = idx
@@ -4188,21 +4286,21 @@ local function Main()
 
             local avImg = make("ImageLabel", {
                 Name = "BannerAvatar",
-                Size = UDim2.fromOffset(38, 38),
-                Position = UDim2.fromOffset(8, 7),
+                Size = UDim2.fromOffset(40, 40),
+                Position = UDim2.fromOffset(8, 8),
                 BackgroundColor3 = C.chip,
                 Image = "",
                 ScaleType = Enum.ScaleType.Crop,
                 BorderSizePixel = 0
             }, banner)
-            corner(avImg, 19)
+            corner(avImg, 20)
             make("UIStroke", {Color = C.ACCENT, Thickness = 1.2, Transparency = 0.35}, avImg)
             loadPlayerHeadshotAsync(p, avImg)
 
             make("TextLabel", {
                 Name = "BannerDisplayName",
-                Size = UDim2.new(1, -142, 0, 16),
-                Position = UDim2.fromOffset(52, 7),
+                Size = UDim2.new(1, -148, 0, 16),
+                Position = UDim2.fromOffset(54, 8),
                 BackgroundTransparency = 1,
                 Text = p.DisplayName,
                 Font = Enum.Font.GothamBold,
@@ -4214,8 +4312,8 @@ local function Main()
 
             local subLbl = make("TextLabel", {
                 Name = "BannerUserAndDist",
-                Size = UDim2.new(1, -142, 0, 13),
-                Position = UDim2.fromOffset(52, 23),
+                Size = UDim2.new(1, -148, 0, 13),
+                Position = UDim2.fromOffset(54, 24),
                 BackgroundTransparency = 1,
                 Text = "@" .. p.Name,
                 Font = Enum.Font.Gotham,
@@ -4227,8 +4325,8 @@ local function Main()
 
             local roleBadge = make("TextLabel", {
                 Name = "BannerRoleBadge",
-                Size = UDim2.fromOffset(76, 15),
-                Position = UDim2.fromOffset(52, 36),
+                Size = UDim2.fromOffset(80, 15),
+                Position = UDim2.fromOffset(54, 38),
                 BackgroundColor3 = C.chip,
                 Text = "INNOCENT",
                 Font = Enum.Font.GothamBlack,
@@ -4246,8 +4344,8 @@ local function Main()
 
             local tpBtn = make("TextButton", {
                 Name = "BannerTPBtn",
-                Size = UDim2.fromOffset(38, 28),
-                Position = UDim2.new(1, -46, 0.5, -14),
+                Size = UDim2.fromOffset(42, 30),
+                Position = UDim2.new(1, -50, 0.5, -15),
                 BackgroundColor3 = C.chip,
                 Text = "TP",
                 Font = Enum.Font.GothamBlack,
@@ -4742,7 +4840,7 @@ local function Main()
         window.BackgroundTransparency = transparency
     end)
 
-    sliderRow(settingsRight, 3, "UI Scale", 50, 125, 100, "%", function(v)
+    sliderRow(settingsRight, 3, "UI Scale", 60, 130, 100, "%", function(v)
         baseScale = v / 100
         scale.Scale = baseScale
     end)
@@ -4823,7 +4921,7 @@ local function Main()
         sidebar.Visible = not v
         status.Visible = not v
         tween(window, 0.2, {
-            Size = v and UDim2.fromOffset(WIN_W, 64) or UDim2.fromOffset(WIN_W, WIN_H)
+            Size = v and UDim2.fromOffset(WIN_W, 68) or UDim2.fromOffset(WIN_W, WIN_H)
         })
     end
 
@@ -5453,6 +5551,7 @@ local function Main()
     table.insert(activeConnections, LocalPlayer.CharacterAdded:Connect(function(newChar)
         clearAnimTrackCache()
         recentlyCollectedCoins = {}
+        predictionHistory = {}
         if Config.AnimationBundleEnabled then
             task.defer(function()
                 applyBundleToAnimateScript(newChar, Config.AnimationBundle, true)
@@ -5688,10 +5787,11 @@ local function Main()
 
         if char and hum and root and hum.Health > 0 and not isFlinging then
             local gun = getGunTool(char)
-            if gun and Config.AutoShoot and (now - lastShootTick >= 0.20) then
+            if gun and Config.AutoShoot and (now - lastShootTick >= 0.18) then
                 local shootTarget = getClosestGunTarget(true)
                 if shootTarget and shootTarget.Character and isPlayerAlive(shootTarget) then
-                    local aimPos = computeAimPos(shootTarget.Character)
+                    local originCF = getGunOriginCFrame(gun, root)
+                    local aimPos = computeAimPos(shootTarget.Character, originCF.Position)
                     if aimPos and fireGunAtPosition(gun, root, aimPos) then
                         lastShootTick = now
                         if Config.SingleShot then
@@ -5719,7 +5819,7 @@ local function Main()
                         if tRoot and (Config.AutoSilentKnife or (root.Position - tRoot.Position).Magnitude <= auraRadius) then
                             local originPart = getKnifeOriginPart(knife, root)
                             local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
-                            local targetPos = computeAimPos(target.Character)
+                            local targetPos = computeAimPos(target.Character, originCF.Position)
                             if fireKnifeThrowRemote(throwRemote, originCF, targetPos) then
                                 lastKnifeTick = now
                             end
@@ -5920,6 +6020,7 @@ local function Main()
         end
         activeConnections = {}
         recentlyCollectedCoins = {}
+        predictionHistory = {}
         clearAnimTrackCache()
         clearESPCategory("")
         clearCS2Boxes()
