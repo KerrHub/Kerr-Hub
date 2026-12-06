@@ -24,7 +24,6 @@ local TeleportService = game:GetService("TeleportService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local SoundService = game:GetService("SoundService")
 local CollectionService = game:GetService("CollectionService")
-local Stats = game:GetService("Stats")
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
@@ -34,13 +33,8 @@ local DEFAULT_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.pn
 local DEFAULT_TOGGLE_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
 
 local Config = {
-	RoundTimer = true,
-	DeathNotifs = true,
 	RoleReveals = true,
 	GunDropAlert = true,
-	MurdererProximityAlert = false,
-	ShowTelemetryPill = true,
-	SoftClickSound = true,
 
 	Aimbot = false,
 	AutoShoot = false,
@@ -66,6 +60,15 @@ local Config = {
 	FollowMurderer = false,
 	FollowDist = 18,
 
+	AutoFarmEnabled = false,
+	AutoFarmEgg = false,
+	AutoFarmBeachBall = false,
+	AutoFarmMode = "Teleport",
+	AutoFarmTeleportDelay = 0,
+	AutoFarmMoveSpeed = 50,
+	AutoFarmWalkSpeed = 32,
+	AutoFarmInterval = 0.5,
+
 	HighlightIESP = false,
 	NameESP = true,
 	BoxESP = true,
@@ -75,15 +78,6 @@ local Config = {
 	ESPDistanceMax = 650,
 	CoinESP = true,
 	FreeXRay = false,
-
-	CoinFarm = false,
-	FarmSpeed = 55,
-	FarmMethod = "Glide",
-	SafeCoinFarm = true,
-	SafeFarmRadius = 22,
-	BagFullStop = true,
-	QuickFarm = true,
-	CoinBagCap = 40,
 
 	FlingPower = 155,
 
@@ -225,14 +219,12 @@ end
 local activeConnections = {}
 local trackedCoinESP = {}
 local savedXRayTransparencies = {}
-local deadPlayersList = {}
 local isFlinging = false
 local isKillAllRunning = false
 local isTeleportingServer = false
 local selectedFlingPlayerName = nil
 local lastWallHopTick = 0
 local lastGunDropAlerted = nil
-local lastMurdererWarnTick = 0
 local scriptActive = true
 
 -- ESP STATE VARIABLES
@@ -240,339 +232,6 @@ local Murder, Sheriff, Hero = nil, nil, nil
 local roles = {}
 local KnownMurderer = nil
 local ESPDrawings = {}
-
--- Forward UI & Action references
-local isSyncingUI = false
-local SyncUIWithConfig = function() end
-local RefreshFlingPlayerList = function() end
-local RefreshTeleportPlayerBanners = function() end
-local UpdateTeleportPlayerBannerStats = function() end
-local ctrls = {}
-
-local SendNotification = function(title, text, duration)
-	pcall(function()
-		game:GetService("StarterGui"):SetCore("SendNotification", {
-			Title = title or "Kerr Hub V 2.0",
-			Text = text or "",
-			Duration = duration or 3
-		})
-	end)
-end
-
--- COIN FARM SYSTEM
-local CoinFarmSystem = {
-	Enabled = false,
-	Mode = "Smooth", -- "Teleport", "Smooth", or "Walk"
-	MoveSpeed = 55, -- Used for "Smooth" mode (studs/sec)
-	WalkSpeed = 32, -- Used for "Walk" mode
-	TeleportDelay = 0.08, -- Short pause after snapping to a coin
-	CheckInterval = 0.15, -- Loop delay when farming
-	AvoidMurdererDistance = 22, -- Pause/step away if Murderer is closer than this (0 to disable)
-	MaxBagCoins = 40, -- Standard MM2 coin bag cap before stopping until next round
-	CollectedThisRound = 0,
-	Thread = nil,
-	VisitedCoins = setmetatable({}, { __mode = "k" }),
-	MapContainers = {
-		"Factory",
-		"Hospital3",
-		"MilBase",
-		"House2",
-		"Workplace",
-		"Mansion2",
-		"BioLab",
-		"Hotel",
-		"Bank2",
-		"PoliceStation",
-		"ResearchFacility",
-		"Lobby"
-	}
-}
-
-local function getCharacterParts()
-	local char = LocalPlayer.Character
-	if not char then
-		return nil, nil, nil
-	end
-	local hrp = char:FindFirstChild("HumanoidRootPart")
-	local humanoid = char:FindFirstChildOfClass("Humanoid")
-	if not hrp or not humanoid or humanoid.Health <= 0 then
-		return nil, nil, nil
-	end
-	return char, hrp, humanoid
-end
-
-local function getCoinBasePart(coinInstance)
-	if not coinInstance then
-		return nil
-	end
-	if coinInstance:IsA("BasePart") then
-		return coinInstance
-	end
-	if coinInstance:IsA("Model") then
-		return coinInstance.PrimaryPart
-			or coinInstance:FindFirstChild("CoinVisual")
-			or coinInstance:FindFirstChildWhichIsA("BasePart", true)
-	end
-	return coinInstance:FindFirstChild("CoinVisual") or coinInstance:FindFirstChildWhichIsA("BasePart", true)
-end
-
-local function isCoinAvailable(coinInstance)
-	if not coinInstance or not coinInstance.Parent then
-		return false
-	end
-	if CoinFarmSystem.VisitedCoins[coinInstance] then
-		return false
-	end
-
-	local visual = coinInstance:FindFirstChild("CoinVisual") or (coinInstance.Name == "CoinVisual" and coinInstance)
-	if visual then
-		if visual:GetAttribute("Collected") == true then
-			return false
-		end
-		if visual:IsA("BasePart") and visual.Transparency >= 0.95 then
-			return false
-		end
-	end
-
-	local part = getCoinBasePart(coinInstance)
-	if not part or not part:IsA("BasePart") or part.Transparency >= 0.95 then
-		return false
-	end
-
-	return true
-end
-
-local function getMurdererRoot()
-	local murdererName = Murder or rawget(_G, "Murder") or nil
-	if not murdererName then
-		return nil
-	end
-	local mPlayer = Players:FindFirstChild(murdererName)
-	local mChar = mPlayer and mPlayer.Character
-	return mChar and mChar:FindFirstChild("HumanoidRootPart") or nil
-end
-
-local function findNearestCoin(fromPos)
-	local bestCoin = nil
-	local bestPart = nil
-	local bestDist = math.huge
-
-	for _, mapName in ipairs(CoinFarmSystem.MapContainers) do
-		local mapFolder = Workspace:FindFirstChild(mapName)
-		if mapFolder then
-			local coinContainer = (mapName == "Lobby") and mapFolder or mapFolder:FindFirstChild("CoinContainer")
-			if coinContainer then
-				for _, coin in ipairs(coinContainer:GetChildren()) do
-					if isCoinAvailable(coin) then
-						local part = getCoinBasePart(coin)
-						if part then
-							local dist = (part.Position - fromPos).Magnitude
-							if dist < bestDist then
-								bestDist = dist
-								bestCoin = coin
-								bestPart = part
-							end
-						end
-					end
-				end
-			end
-		end
-	end
-
-	if not bestPart then
-		for _, desc in ipairs(Workspace:GetDescendants()) do
-			if desc.Name == "CoinContainer" then
-				for _, coin in ipairs(desc:GetChildren()) do
-					if isCoinAvailable(coin) then
-						local part = getCoinBasePart(coin)
-						if part then
-							local dist = (part.Position - fromPos).Magnitude
-							if dist < bestDist then
-								bestDist = dist
-								bestCoin = coin
-								bestPart = part
-							end
-						end
-					end
-				end
-			end
-		end
-	end
-
-	return bestCoin, bestPart
-end
-
-local function touchCoin(hrp, coin, part)
-	if not hrp or not part then
-		return
-	end
-	if typeof(firetouchinterest) == "function" then
-		pcall(function()
-			firetouchinterest(hrp, part, 0)
-			firetouchinterest(hrp, part, 1)
-		end)
-	end
-	if coin then
-		CoinFarmSystem.VisitedCoins[coin] = true
-	end
-	CoinFarmSystem.CollectedThisRound += 1
-end
-
-local function moveToCoin(coin, part)
-	local _, hrp, humanoid = getCharacterParts()
-	if not hrp or not humanoid or not part then
-		return false
-	end
-
-	local targetPos = part.Position + Vector3.new(0, 2.5, 0)
-
-	if CoinFarmSystem.Mode == "Teleport" then
-		hrp.CFrame = CFrame.new(targetPos)
-		if CoinFarmSystem.TeleportDelay > 0 then
-			task.wait(CoinFarmSystem.TeleportDelay)
-		end
-		return true
-
-	elseif CoinFarmSystem.Mode == "Walk" then
-		humanoid.WalkSpeed = CoinFarmSystem.WalkSpeed
-		humanoid:MoveTo(targetPos)
-		local deadline = os.clock() + 4
-		while CoinFarmSystem.Enabled and Config.CoinFarm and part.Parent and os.clock() < deadline do
-			local _, currentHRP = getCharacterParts()
-			if not currentHRP then
-				return false
-			end
-			if (currentHRP.Position - part.Position).Magnitude <= 4.5 then
-				return true
-			end
-			humanoid:MoveTo(targetPos)
-			task.wait(0.08)
-		end
-		return true
-
-	else -- "Smooth"
-		local startPos = hrp.Position
-		local totalDist = (targetPos - startPos).Magnitude
-		local speed = math.max(CoinFarmSystem.MoveSpeed, 10)
-		local duration = math.clamp(totalDist / speed, 0.03, 2.5)
-		local startTime = os.clock()
-
-		while CoinFarmSystem.Enabled and Config.CoinFarm and part.Parent do
-			local _, currentHRP, currentHum = getCharacterParts()
-			if not currentHRP or not currentHum then
-				return false
-			end
-
-			local elapsed = os.clock() - startTime
-			local alpha = math.clamp(elapsed / duration, 0, 1)
-			local nextPos = startPos:Lerp(targetPos, alpha)
-
-			currentHRP.AssemblyLinearVelocity = Vector3.zero
-			currentHRP.CFrame = CFrame.new(nextPos, part.Position)
-
-			if alpha >= 1 or (currentHRP.Position - part.Position).Magnitude <= 4 then
-				return true
-			end
-			RunService.Heartbeat:Wait()
-		end
-		return false
-	end
-end
-
-function CoinFarmSystem:ResetRoundCounter()
-	self.CollectedThisRound = 0
-	table.clear(self.VisitedCoins)
-end
-
-function CoinFarmSystem:SyncFromConfig()
-	local m = tostring(Config.FarmMethod or "Smooth")
-	if m == "Walk" then
-		self.Mode = "Walk"
-	elseif m == "Teleport" then
-		self.Mode = "Teleport"
-	else
-		self.Mode = "Smooth"
-	end
-
-	local spd = tonumber(Config.FarmSpeed) or 55
-	if Config.QuickFarm then
-		spd = math.max(spd * 1.25, 65)
-	end
-	self.MoveSpeed = spd
-	self.WalkSpeed = math.clamp(spd, 20, 85)
-	self.AvoidMurdererDistance = Config.SafeCoinFarm and (tonumber(Config.SafeFarmRadius) or 22) or 0
-	self.MaxBagCoins = Config.BagFullStop and (tonumber(Config.CoinBagCap) or 40) or 0
-	self.CheckInterval = Config.QuickFarm and 0.06 or 0.15
-	self.TeleportDelay = Config.QuickFarm and 0.03 or 0.08
-end
-
-function CoinFarmSystem:SetEnabled(state)
-	self.Enabled = state and true or false
-	if not self.Enabled then
-		if self.Thread then
-			task.cancel(self.Thread)
-			self.Thread = nil
-		end
-		return
-	end
-
-	if self.Thread then
-		task.cancel(self.Thread)
-		self.Thread = nil
-	end
-
-	self:SyncFromConfig()
-
-	self.Thread = task.spawn(function()
-		while self.Enabled and Config.CoinFarm and scriptActive do
-			self:SyncFromConfig()
-
-			if self.MaxBagCoins > 0 and self.CollectedThisRound >= self.MaxBagCoins then
-				Config.CoinFarm = false
-				self.Enabled = false
-				if ctrls.CoinFarm then
-					ctrls.CoinFarm.Set(false, true)
-				end
-				SendNotification("Coin Farm", "Coin bag reached " .. tostring(self.MaxBagCoins) .. " coins! Auto-stopped.", 3)
-				break
-			end
-
-			local _, hrp = getCharacterParts()
-			if hrp then
-				local mRoot = getMurdererRoot()
-				if mRoot and self.AvoidMurdererDistance > 0 then
-					local mDist = (hrp.Position - mRoot.Position).Magnitude
-					if mDist < self.AvoidMurdererDistance then
-						local awayDir = (hrp.Position - mRoot.Position)
-						if awayDir.Magnitude > 0 then
-							hrp.CFrame = CFrame.new(hrp.Position + awayDir.Unit * 15)
-						end
-						task.wait(0.35)
-						continue
-					end
-				end
-
-				local coin, part = findNearestCoin(hrp.Position)
-				if coin and part then
-					local reached = moveToCoin(coin, part)
-					if reached and self.Enabled and Config.CoinFarm then
-						local _, updatedHRP = getCharacterParts()
-						if updatedHRP then
-							touchCoin(updatedHRP, coin, part)
-						end
-					end
-				else
-					table.clear(self.VisitedCoins)
-					self.CollectedThisRound = 0
-					task.wait(1.5)
-				end
-			end
-
-			task.wait(self.CheckInterval)
-		end
-		self.Thread = nil
-	end)
-end
 
 -- MOBILE + PC FLY ENGINE
 local flyVelObj = nil
@@ -682,39 +341,6 @@ local function fireTouch(part1, part2)
 	end
 end
 
-local function getCurrentPingMs()
-	local pingVal = nil
-	pcall(function()
-		local perf = Stats and Stats:FindFirstChild("PerformanceStats")
-		if perf then
-			local pingItem = perf:FindFirstChild("Ping")
-			if pingItem and type(pingItem.GetValue) == "function" then
-				pingVal = pingItem:GetValue()
-			end
-		end
-	end)
-	if type(pingVal) ~= "number" or pingVal <= 0 or pingVal > 5000 then
-		pcall(function()
-			local netItem = Stats and Stats:FindFirstChild("Network") and Stats.Network:FindFirstChild("ServerStatsItem") and Stats.Network.ServerStatsItem:FindFirstChild("Data Ping")
-			if netItem and type(netItem.GetValue) == "function" then
-				pingVal = netItem:GetValue()
-			end
-		end)
-	end
-	if type(pingVal) ~= "number" or pingVal <= 0 or pingVal > 5000 then
-		pcall(function()
-			local rawPing = LocalPlayer and LocalPlayer:GetNetworkPing()
-			if type(rawPing) == "number" and rawPing > 0 then
-				pingVal = rawPing * 1000
-			end
-		end)
-	end
-	if type(pingVal) == "number" and pingVal >= 0 and pingVal <= 5000 then
-		return math.clamp(math.floor(pingVal + 0.5), 1, 999)
-	end
-	return nil
-end
-
 local function clearCoinESP()
 	for k, bb in pairs(trackedCoinESP) do
 		if bb then
@@ -770,6 +396,280 @@ local function isPlayerAlive(p)
 		return not data.Killed and not data.Dead
 	end
 	return true
+end
+
+-- ==========================================
+-- AUTOFARM ENGINE
+-- ==========================================
+local AutoFarm = {
+	Enabled = false,
+	EggEnabled = false,
+	BeachBallEnabled = false,
+	Mode = "Teleport",
+	TeleportDelay = 0,
+	MoveSpeed = 50,
+	WalkSpeed = 32,
+	Connection = nil,
+	EggConnection = nil,
+	BeachBallConnection = nil,
+	CoinCheckInterval = 0.5,
+	CoinContainers = {
+		"Factory",
+		"Hospital3",
+		"MilBase",
+		"House2",
+		"Workplace",
+		"Mansion2",
+		"BioLab",
+		"Hotel",
+		"Bank2",
+		"PoliceStation",
+		"ResearchFacility",
+		"Lobby"
+	}
+}
+
+local function stopAllAutoFarmLoops()
+	AutoFarm.Enabled = false
+	AutoFarm.EggEnabled = false
+	AutoFarm.BeachBallEnabled = false
+	Config.AutoFarmEnabled = false
+	Config.AutoFarmEgg = false
+	Config.AutoFarmBeachBall = false
+
+	if AutoFarm.Connection then
+		pcall(task.cancel, AutoFarm.Connection)
+		AutoFarm.Connection = nil
+	end
+	if AutoFarm.EggConnection then
+		pcall(task.cancel, AutoFarm.EggConnection)
+		AutoFarm.EggConnection = nil
+	end
+	if AutoFarm.BeachBallConnection then
+		pcall(task.cancel, AutoFarm.BeachBallConnection)
+		AutoFarm.BeachBallConnection = nil
+	end
+end
+
+local function isAnyAutoFarmActive()
+	return scriptActive and (AutoFarm.Enabled or AutoFarm.EggEnabled or AutoFarm.BeachBallEnabled)
+end
+
+local function findNearestCoin()
+	local closestCoin = nil
+	local shortestDistance = math.huge
+	local humanoidRootPart = getRootPart(LocalPlayer and LocalPlayer.Character)
+	if not humanoidRootPart then
+		return nil
+	end
+
+	for _, containerName in ipairs(AutoFarm.CoinContainers) do
+		local container = Workspace:FindFirstChild(containerName)
+		if container then
+			local coinContainer = ((containerName == "Lobby") and container) or container:FindFirstChild("CoinContainer")
+			if coinContainer then
+				for _, coin in ipairs(coinContainer:GetChildren()) do
+					local cv = coin:FindFirstChild("CoinVisual")
+					if cv and not cv:GetAttribute("Collected") and coin:IsA("BasePart") then
+						local distance = (humanoidRootPart.Position - coin.Position).Magnitude
+						if distance < shortestDistance then
+							shortestDistance = distance
+							closestCoin = coin
+						end
+					end
+				end
+			end
+		end
+	end
+	return closestCoin
+end
+
+local function findNearestEgg()
+	local closestEgg = nil
+	local shortestDistance = math.huge
+	local humanoidRootPart = getRootPart(LocalPlayer and LocalPlayer.Character)
+	if not humanoidRootPart then
+		return nil
+	end
+
+	for _, item in ipairs(Workspace:GetDescendants()) do
+		if item:IsA("BasePart") and (string.find(string.lower(item.Name), "egg") or string.find(string.lower(item.Name), "rareegg")) then
+			local distance = (humanoidRootPart.Position - item.Position).Magnitude
+			if distance < shortestDistance then
+				shortestDistance = distance
+				closestEgg = item
+			end
+		end
+	end
+	return closestEgg
+end
+
+local function findNearestBeachBall()
+	local closestBall = nil
+	local shortestDistance = math.huge
+	local humanoidRootPart = getRootPart(LocalPlayer and LocalPlayer.Character)
+	if not humanoidRootPart then
+		return nil
+	end
+
+	for _, item in ipairs(Workspace:GetDescendants()) do
+		if item:IsA("BasePart") and (string.find(string.lower(item.Name), "beachball") or string.find(string.lower(item.Name), "beach_ball") or string.find(string.lower(item.Name), "ball")) then
+			local distance = (humanoidRootPart.Position - item.Position).Magnitude
+			if distance < shortestDistance then
+				shortestDistance = distance
+				closestBall = item
+			end
+		end
+	end
+	return closestBall
+end
+
+local function teleportToItem(item)
+	if not item or not item.Parent then
+		return
+	end
+	local humanoidRootPart = getRootPart(LocalPlayer and LocalPlayer.Character)
+	if not humanoidRootPart then
+		return
+	end
+	humanoidRootPart.CFrame = CFrame.new(item.Position + Vector3.new(0, 3, 0))
+	local delaySec = tonumber(Config.AutoFarmTeleportDelay) or AutoFarm.TeleportDelay or 0
+	if delaySec > 0 then
+		task.wait(delaySec)
+	end
+end
+
+local function smoothMoveToItem(item)
+	if not item or not item.Parent then
+		return
+	end
+	local humanoidRootPart = getRootPart(LocalPlayer and LocalPlayer.Character)
+	if not humanoidRootPart then
+		return
+	end
+
+	local startTime = tick()
+	local startPos = humanoidRootPart.Position
+	local endPos = item.Position + Vector3.new(0, 3, 0)
+	local distance = (startPos - endPos).Magnitude
+	local speed = math.max(tonumber(Config.AutoFarmMoveSpeed) or AutoFarm.MoveSpeed or 50, 1)
+	local duration = distance / speed
+
+	while (tick() - startTime) < duration and isAnyAutoFarmActive() do
+		if not item or not item.Parent then
+			break
+		end
+		local hrp = getRootPart(LocalPlayer and LocalPlayer.Character)
+		if not hrp then
+			break
+		end
+		local progress = math.min((tick() - startTime) / duration, 1)
+		hrp.CFrame = CFrame.new(startPos:Lerp(endPos, progress))
+		task.wait()
+	end
+end
+
+local function walkToItem(item)
+	if not item or not item.Parent then
+		return
+	end
+	local char = LocalPlayer and LocalPlayer.Character
+	local humanoid = getHumanoid(char)
+	if not humanoid then
+		return
+	end
+
+	humanoid.WalkSpeed = tonumber(Config.AutoFarmWalkSpeed) or AutoFarm.WalkSpeed or 32
+	humanoid:MoveTo(item.Position + Vector3.new(0, 0, 3))
+	local startTime = tick()
+	while isAnyAutoFarmActive() and (humanoid.MoveDirection.Magnitude > 0) and (tick() - startTime) < 10 do
+		if not item or not item.Parent then
+			break
+		end
+		task.wait(0.2)
+	end
+end
+
+local function moveByMode(item)
+	if not item or not item.Parent then
+		return
+	end
+	local mode = Config.AutoFarmMode or AutoFarm.Mode
+	if mode == "Teleport" then
+		teleportToItem(item)
+	elseif mode == "Smooth" then
+		smoothMoveToItem(item)
+	else
+		walkToItem(item)
+	end
+end
+
+local function collectItem(item)
+	if not item or not item.Parent then
+		return
+	end
+	local humanoidRootPart = getRootPart(LocalPlayer and LocalPlayer.Character)
+	if not humanoidRootPart then
+		return
+	end
+
+	if typeof(firetouchinterest) == "function" then
+		pcall(function()
+			firetouchinterest(humanoidRootPart, item, 0)
+			firetouchinterest(humanoidRootPart, item, 1)
+		end)
+	end
+end
+
+local function farmLoop()
+	while scriptActive and AutoFarm.Enabled do
+		local char = LocalPlayer and LocalPlayer.Character
+		local hum = getHumanoid(char)
+		if char and hum and hum.Health > 0 and not isFlinging then
+			local coin = findNearestCoin()
+			if coin then
+				moveByMode(coin)
+				collectItem(coin)
+			else
+				task.wait(2)
+			end
+		end
+		task.wait(tonumber(Config.AutoFarmInterval) or AutoFarm.CoinCheckInterval or 0.5)
+	end
+end
+
+local function eggFarmLoop()
+	while scriptActive and AutoFarm.EggEnabled do
+		local char = LocalPlayer and LocalPlayer.Character
+		local hum = getHumanoid(char)
+		if char and hum and hum.Health > 0 and not isFlinging then
+			local egg = findNearestEgg()
+			if egg then
+				moveByMode(egg)
+				collectItem(egg)
+			else
+				task.wait(2)
+			end
+		end
+		task.wait(tonumber(Config.AutoFarmInterval) or AutoFarm.CoinCheckInterval or 0.5)
+	end
+end
+
+local function beachBallFarmLoop()
+	while scriptActive and AutoFarm.BeachBallEnabled do
+		local char = LocalPlayer and LocalPlayer.Character
+		local hum = getHumanoid(char)
+		if char and hum and hum.Health > 0 and not isFlinging then
+			local ball = findNearestBeachBall()
+			if ball then
+				moveByMode(ball)
+				collectItem(ball)
+			else
+				task.wait(2)
+			end
+		end
+		task.wait(tonumber(Config.AutoFarmInterval) or AutoFarm.CoinCheckInterval or 0.5)
+	end
 end
 
 -- WALL HOP ENGINE
@@ -1286,66 +1186,6 @@ local function getLobbyModel()
 	return Workspace:FindFirstChild("SummerLobby") or Workspace:FindFirstChild("Lobby")
 end
 
-local function isCoinValidAndFresh(part)
-	if not part or not part.Parent or not part:IsA("BasePart") then
-		return false
-	end
-	if part:GetAttribute("Collected") or part:GetAttribute("Delete") then
-		return false
-	end
-	if part.Transparency >= 0.92 then
-		return false
-	end
-	return true
-end
-
-local function getAllActiveCoins()
-	local coins = {}
-	local seen = {}
-
-	for _, tag in ipairs({"CoinVisual", "Coin"}) do
-		for _, v in ipairs(CollectionService:GetTagged(tag)) do
-			if v and v.Parent and not v:GetAttribute("Collected") and not v:GetAttribute("Delete") then
-				local part = v:IsA("BasePart") and v or v:FindFirstChildWhichIsA("BasePart")
-				if part and not seen[part] and isCoinValidAndFresh(part) then
-					seen[part] = true
-					table.insert(coins, part)
-				end
-			end
-		end
-	end
-
-	local map = getActiveMap()
-	if map then
-		local container = map:FindFirstChild("CoinAreas") or map:FindFirstChild("CoinContainer") or map:FindFirstChild("Coins")
-		if container then
-			for _, c in ipairs(container:GetChildren()) do
-				for _, d in ipairs(c:GetDescendants()) do
-					if (d:GetAttribute("CoinID") or string.find(string.lower(d.Name), "coin")) and d:IsA("BasePart") and not seen[d] and isCoinValidAndFresh(d) then
-						seen[d] = true
-						table.insert(coins, d)
-					end
-				end
-				if (c:GetAttribute("CoinID") or string.find(string.lower(c.Name), "coin")) and c:IsA("BasePart") and not seen[c] and isCoinValidAndFresh(c) then
-					seen[c] = true
-					table.insert(coins, c)
-				end
-			end
-		end
-	end
-
-	if #coins == 0 then
-		for _, v in ipairs(Workspace:GetDescendants()) do
-			if v:IsA("BasePart") and not seen[v] and v.Name == "Coin_Server" and isCoinValidAndFresh(v) then
-				seen[v] = true
-				table.insert(coins, v)
-			end
-		end
-	end
-
-	return coins
-end
-
 local function getGunDrop()
 	local gd = Workspace:FindFirstChild("GunDrop")
 	if gd then return gd end
@@ -1402,18 +1242,22 @@ local function interactWithGunDrop(gunPart, gunObj)
 	end
 end
 
-local function getRoundInfo()
-	local stateText = "Waiting..."
-	local timerText = "0:00"
-	local rtp = Workspace:FindFirstChild("RoundTimerPart")
-	if rtp and rtp:FindFirstChild("SurfaceGui") then
-		local sg = rtp.SurfaceGui
-		local cr = sg:FindFirstChild("CurrentRound")
-		local tm = sg:FindFirstChild("Timer")
-		if cr and cr.Text ~= "" then stateText = cr.Text end
-		if tm and tm.Text ~= "" then timerText = tm.Text end
-	end
-	return stateText, timerText
+-- Forward UI & Action references
+local isSyncingUI = false
+local SyncUIWithConfig = function() end
+local RefreshFlingPlayerList = function() end
+local RefreshTeleportPlayerBanners = function() end
+local UpdateTeleportPlayerBannerStats = function() end
+local ctrls = {}
+
+local SendNotification = function(title, text, duration)
+	pcall(function()
+		game:GetService("StarterGui"):SetCore("SendNotification", {
+			Title = title or "Kerr Hub V 2.0",
+			Text = text or "",
+			Duration = duration or 3
+		})
+	end)
 end
 
 -- CUSTOM MM2 ESP SYSTEM
@@ -1555,7 +1399,6 @@ local function UpdateRolesESP()
 		Murder = foundMurder
 		Sheriff = foundSheriff
 		Hero = foundHero
-		_G.Murder = Murder
 
 		if Config.ESPAlerts and Murder and KnownMurderer ~= Murder then
 			KnownMurderer = Murder
@@ -1980,20 +1823,6 @@ local function getClosestKnifeTarget(maxRange)
 	return bestTarget
 end
 
-function Actions.CopyDeathList()
-	if #deadPlayersList == 0 then
-		SendNotification("Death List", "No recorded deaths yet this round.", 2)
-		return
-	end
-	local text = "MM2 Dead Players: " .. table.concat(deadPlayersList, ", ")
-	if setclipboard then
-		pcall(setclipboard, text)
-		SendNotification("Death List", "Death list copied to clipboard!", 2)
-	else
-		SendNotification("Death List", "Clipboard API not supported.", 2)
-	end
-end
-
 function Actions.CopyDiscordInvite()
 	if setclipboard then
 		pcall(setclipboard, DISCORD_INVITE)
@@ -2005,10 +1834,15 @@ function Actions.CopyDiscordInvite()
 end
 
 function Actions.ResetDefaults()
+	stopAllAutoFarmLoops()
 	for k, v in pairs(DefaultConfig) do
 		Config[k] = v
 	end
-	CoinFarmSystem:SetEnabled(false)
+	AutoFarm.Mode = Config.AutoFarmMode
+	AutoFarm.TeleportDelay = Config.AutoFarmTeleportDelay
+	AutoFarm.MoveSpeed = Config.AutoFarmMoveSpeed
+	AutoFarm.WalkSpeed = Config.AutoFarmWalkSpeed
+	AutoFarm.CoinCheckInterval = Config.AutoFarmInterval
 	setFreeXRayEnabled(false)
 	stopFlyPhysics()
 	UpdateGunDropESP()
@@ -2752,14 +2586,13 @@ local function Main()
 		):Play()
 	end
 
-	-- SOFT CLICK SOUND POOL
+	-- SOUND ENGINE (KEPT ACTIVE)
 	local soundFolder = make("Folder", {
 		Name = "KerrHubSoftSounds"
 	}, SoundService)
 
 	local clickSoundPool = {}
 	local clickSoundIdx = 1
-	local lastClickSoundTick = 0
 
 	for i = 1, 4 do
 		local s = Instance.new("Sound")
@@ -2772,23 +2605,19 @@ local function Main()
 		table.insert(clickSoundPool, s)
 	end
 
-	local function playSoftClick(pitchBoost)
-		if not Config.SoftClickSound then return end
-		local now = tick()
-		if now - lastClickSoundTick < 0.035 then return end
-		lastClickSoundTick = now
-
+	local function playEngineSound(pitchBoost, vol)
 		local s = clickSoundPool[clickSoundIdx]
 		clickSoundIdx = (clickSoundIdx % #clickSoundPool) + 1
 		if s and s.Parent then
 			pcall(function()
-				s.Volume = 0.14
-				s.PlaybackSpeed = (pitchBoost or 1.26) + ((math.random(-4, 4)) * 0.015)
+				s.Volume = vol or 0.16
+				s.PlaybackSpeed = pitchBoost or 1.26
 				s.TimePosition = 0
 				s:Play()
 			end)
 		end
 	end
+	_G.KerrHubPlaySound = playEngineSound
 
 	-- BLACK THEME GLASS NOTIFICATION SYSTEM
 	local notifyGui = make("ScreenGui", {
@@ -2831,7 +2660,7 @@ local function Main()
 		local lowerMsg = string.lower(msgStr)
 		local accentCol = C.ACCENT
 		local badgeText = "KH"
-		if string.find(lowerTitle, "alert", 1, true) or string.find(lowerTitle, "death", 1, true) or string.find(lowerTitle, "murder", 1, true) or string.find(lowerTitle, "danger", 1, true) or string.find(lowerMsg, "not found", 1, true) or string.find(lowerMsg, "invalid", 1, true) or string.find(lowerMsg, "failed", 1, true) or string.find(lowerMsg, "blocked", 1, true) then
+		if string.find(lowerTitle, "alert", 1, true) or string.find(lowerTitle, "murder", 1, true) or string.find(lowerTitle, "danger", 1, true) or string.find(lowerMsg, "not found", 1, true) or string.find(lowerMsg, "invalid", 1, true) or string.find(lowerMsg, "failed", 1, true) or string.find(lowerMsg, "blocked", 1, true) then
 			accentCol = C.bad
 			badgeText = "!"
 		elseif string.find(lowerTitle, "sheriff", 1, true) or string.find(lowerTitle, "fling", 1, true) or string.find(lowerTitle, "gun", 1, true) or string.find(lowerMsg, "saved", 1, true) or string.find(lowerMsg, "copied", 1, true) or string.find(lowerMsg, "loaded", 1, true) then
@@ -3018,165 +2847,6 @@ local function Main()
 		DisplayOrder = 999,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	}, parent)
-
-	-- UNIQUE SMALL TELEMETRY PILL ("KH" | FPS | PING)
-	local pillGreen = Color3.fromRGB(100, 240, 180)
-	local pillMuted = Color3.fromRGB(168, 152, 180)
-	local pillTextShadow = Color3.fromRGB(10, 8, 14)
-
-	local telemetryPill = make("Frame", {
-		Name = "KerrHubTelemetryPill",
-		Size = UDim2.fromOffset(214, 28),
-		Position = UDim2.new(0.5, 0, 0, 10),
-		AnchorPoint = Vector2.new(0.5, 0),
-		BackgroundColor3 = Color3.fromRGB(14, 11, 18),
-		BackgroundTransparency = 0.22,
-		BorderSizePixel = 0,
-		ZIndex = 45,
-		Visible = Config.ShowTelemetryPill
-	}, gui)
-	corner(telemetryPill, 14)
-
-	local pillGoalBorder = make("UIStroke", {
-		Color = C.ACCENT,
-		Transparency = 0.25,
-		Thickness = 1.25
-	}, telemetryPill)
-
-	make("UIGradient", {
-		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(38, 22, 48)),
-			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(14, 11, 20)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(26, 18, 38))
-		}),
-		Rotation = 90
-	}, telemetryPill)
-
-	local pillBadge = make("Frame", {
-		Name = "PillBadge",
-		Size = UDim2.fromOffset(30, 18),
-		Position = UDim2.fromOffset(5, 5),
-		BackgroundColor3 = C.ACCENT,
-		BackgroundTransparency = 0.1,
-		BorderSizePixel = 0,
-		ZIndex = 46
-	}, telemetryPill)
-	corner(pillBadge, 9)
-
-	make("TextLabel", {
-		Name = "PillBrandShadow",
-		Size = UDim2.fromScale(1, 1),
-		Position = UDim2.fromOffset(0, 1),
-		BackgroundTransparency = 1,
-		Text = "KH",
-		Font = Enum.Font.GothamBlack,
-		TextSize = 10,
-		TextColor3 = pillTextShadow,
-		TextTransparency = 0.35,
-		ZIndex = 46
-	}, pillBadge)
-
-	make("TextLabel", {
-		Name = "PillBrandLabel",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		Text = "KH",
-		Font = Enum.Font.GothamBlack,
-		TextSize = 10,
-		TextColor3 = Color3.fromRGB(18, 14, 22),
-		ZIndex = 47
-	}, pillBadge)
-
-	local pillFpsVal = make("TextLabel", {
-		Name = "PillFpsVal",
-		Size = UDim2.fromOffset(30, 28),
-		Position = UDim2.fromOffset(40, 0),
-		BackgroundTransparency = 1,
-		Text = "60",
-		Font = Enum.Font.GothamBold,
-		TextSize = 11,
-		TextColor3 = pillGreen,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		ZIndex = 46
-	}, telemetryPill)
-
-	make("TextLabel", {
-		Name = "PillFpsUnit",
-		Size = UDim2.fromOffset(26, 28),
-		Position = UDim2.fromOffset(72, 0),
-		BackgroundTransparency = 1,
-		Text = "FPS",
-		Font = Enum.Font.GothamBold,
-		TextSize = 9,
-		TextColor3 = pillMuted,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		ZIndex = 46
-	}, telemetryPill)
-
-	make("Frame", {
-		Name = "PillDivider1",
-		Size = UDim2.fromOffset(1, 14),
-		Position = UDim2.fromOffset(102, 7),
-		BackgroundColor3 = Color3.fromRGB(72, 56, 84),
-		BackgroundTransparency = 0.25,
-		BorderSizePixel = 0,
-		ZIndex = 46
-	}, telemetryPill)
-
-	local pillPingVal = make("TextLabel", {
-		Name = "PillPingVal",
-		Size = UDim2.fromOffset(42, 28),
-		Position = UDim2.fromOffset(107, 0),
-		BackgroundTransparency = 1,
-		Text = "--",
-		Font = Enum.Font.GothamBold,
-		TextSize = 11,
-		TextColor3 = pillGreen,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		ZIndex = 46
-	}, telemetryPill)
-
-	make("TextLabel", {
-		Name = "PillPingUnit",
-		Size = UDim2.fromOffset(56, 28),
-		Position = UDim2.fromOffset(151, 0),
-		BackgroundTransparency = 1,
-		Text = "PING",
-		Font = Enum.Font.GothamBold,
-		TextSize = 9,
-		TextColor3 = pillMuted,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		ZIndex = 46
-	}, telemetryPill)
-
-	local pillDragging = false
-	local pillDragStart, pillStartPos
-
-	telemetryPill.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			pillDragging = true
-			pillDragStart = input.Position
-			pillStartPos = telemetryPill.Position
-		end
-	end)
-
-	UIS.InputChanged:Connect(function(input)
-		if pillDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-			local delta = input.Position - pillDragStart
-			telemetryPill.Position = UDim2.new(
-				pillStartPos.X.Scale,
-				pillStartPos.X.Offset + delta.X,
-				pillStartPos.Y.Scale,
-				pillStartPos.Y.Offset + delta.Y
-			)
-		end
-	end)
-
-	UIS.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			pillDragging = false
-		end
-	end)
 
 	local WIN_W, WIN_H = 820, 560
 	local window = make("Frame", {
@@ -3433,9 +3103,6 @@ local function Main()
 		}, header)
 		corner(b, 7)
 		outline(b)
-		b.MouseButton1Click:Connect(function()
-			playSoftClick(1.18)
-		end)
 		return b
 	end
 
@@ -3527,8 +3194,8 @@ local function Main()
 	local pages, tabs = {}, {}
 	local tabIcons = {
 		Combat = "C",
+		AutoFarm = "F",
 		Visuals = "V",
-		Farm = "F",
 		Teleports = "T",
 		Trolling = "K",
 		Misc = "M",
@@ -3644,7 +3311,6 @@ local function Main()
 		pages[name]:SetAttribute("TabName", name)
 
 		b.MouseButton1Click:Connect(function()
-			playSoftClick(1.15)
 			showPage(name)
 		end)
 
@@ -3806,14 +3472,9 @@ local function Main()
 			Stroke = switchStroke
 		}
 
-		function obj.Set(v, silent, fromClick)
+		function obj.Set(v, silent)
 			local active = v and true or false
-			local changed = (obj.state ~= active)
 			obj.state = active
-
-			if fromClick or (changed and not silent and not isSyncingUI) then
-				playSoftClick(active and 1.38 or 1.12)
-			end
 
 			if active then
 				tween(rowStroke, 0.16, {Color = C.ACCENT, Transparency = 0.25})
@@ -3867,11 +3528,11 @@ local function Main()
 			end
 		end
 
-		obj.SetState = function(v, silent) obj.Set(v, silent, false) end
+		obj.SetState = function(v, silent) obj.Set(v, silent) end
 		obj.GetState = function() return obj.state end
 
 		function obj.Toggle()
-			obj.Set(not obj.state, false, true)
+			obj.Set(not obj.state, false)
 		end
 
 		switchBtn.MouseButton1Click:Connect(obj.Toggle)
@@ -3879,7 +3540,7 @@ local function Main()
 		table.insert(allToggles, obj)
 		registerSearchable(row, getPageName(col), {title, desc})
 
-		obj.Set(defaultState and true or false, true, false)
+		obj.Set(defaultState and true or false, true)
 		return obj
 	end
 
@@ -3964,7 +3625,6 @@ local function Main()
 		hit.InputBegan:Connect(function(input)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 				draggingSlider = true
-				playSoftClick(1.22)
 				fromX(input.Position.X)
 			end
 		end)
@@ -4081,7 +3741,6 @@ local function Main()
 		end
 
 		dropBtn.MouseButton1Click:Connect(function()
-			playSoftClick(1.25)
 			optIndex = optIndex + 1
 			if optIndex > #currentOptions then optIndex = 1 end
 			setSelected(currentOptions[optIndex], false)
@@ -4114,7 +3773,6 @@ local function Main()
 		corner(b, 9)
 		make("UIStroke", {Color = C.stroke, Transparency = 0.45, Thickness = 1}, b)
 		b.MouseButton1Click:Connect(function()
-			playSoftClick(1.2)
 			if callback then callback() end
 		end)
 		registerSearchable(b, getPageName(col), {text})
@@ -4151,8 +3809,96 @@ local function Main()
 	ctrls.FollowMurderer = toggleRow(combatRight, 12, "Follow Murder", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
 	ctrls.FollowDist = sliderRow(combatRight, 13, "Follow Distance", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
 
-	-- 2. VISUALS TAB (HIGHLIGHTI ESP + BOX ESP)
-	local visualsTab = newTab("Visuals", 2)
+	-- 2. AUTOFARM TAB
+	local farmTab = newTab("AutoFarm", 2)
+	local farmLeft = column(farmTab, 0, 0.5, "EVENT & COIN FARMING")
+	local farmRight = column(farmTab, 0.5, 0.5, "MOVEMENT & TIMING")
+
+	ctrls.AutoFarmEnabled = toggleRow(farmLeft, 1, "Enable AutoFarm (Coins)", "Farms coins across map & lobby containers", nil, function(state)
+		Config.AutoFarmEnabled = state
+		AutoFarm.Enabled = state
+		if state then
+			if AutoFarm.Connection then
+				pcall(task.cancel, AutoFarm.Connection)
+				AutoFarm.Connection = nil
+			end
+			AutoFarm.Connection = task.spawn(farmLoop)
+			SendNotification("AutoFarm", "Started!", 2)
+		else
+			if AutoFarm.Connection then
+				pcall(task.cancel, AutoFarm.Connection)
+				AutoFarm.Connection = nil
+			end
+			SendNotification("AutoFarm", "Stopped!", 2)
+		end
+	end, Config.AutoFarmEnabled)
+
+	ctrls.AutoFarmEgg = toggleRow(farmLeft, 2, "Enable Rare Egg AutoFarm", "Farms nearby egg / rareegg parts", nil, function(state)
+		Config.AutoFarmEgg = state
+		AutoFarm.EggEnabled = state
+		if state then
+			if AutoFarm.EggConnection then
+				pcall(task.cancel, AutoFarm.EggConnection)
+				AutoFarm.EggConnection = nil
+			end
+			AutoFarm.EggConnection = task.spawn(eggFarmLoop)
+			SendNotification("Egg AutoFarm", "Started collecting eggs!", 2)
+		else
+			if AutoFarm.EggConnection then
+				pcall(task.cancel, AutoFarm.EggConnection)
+				AutoFarm.EggConnection = nil
+			end
+			SendNotification("Egg AutoFarm", "Stopped!", 2)
+		end
+	end, Config.AutoFarmEgg)
+
+	ctrls.AutoFarmBeachBall = toggleRow(farmLeft, 3, "Enable Beach Ball AutoFarm", "Loads external beach ball farm & farms balls", nil, function(state)
+		Config.AutoFarmBeachBall = state
+		AutoFarm.BeachBallEnabled = state
+		if state then
+			if AutoFarm.BeachBallConnection then
+				pcall(task.cancel, AutoFarm.BeachBallConnection)
+				AutoFarm.BeachBallConnection = nil
+			end
+			task.spawn(function()
+				pcall(function()
+					loadstring(game:HttpGet("https://raw.githubusercontent.com/NoovaScripts/roblox/refs/heads/main/beachballfarm"))()
+				end)
+			end)
+			AutoFarm.BeachBallConnection = task.spawn(beachBallFarmLoop)
+			SendNotification("AutoFarm", "Beach Ball farm started!", 2)
+		else
+			if AutoFarm.BeachBallConnection then
+				pcall(task.cancel, AutoFarm.BeachBallConnection)
+				AutoFarm.BeachBallConnection = nil
+			end
+			SendNotification("AutoFarm", "Beach Ball farm stopped!", 2)
+		end
+	end, Config.AutoFarmBeachBall)
+
+	ctrls.AutoFarmMode = dropdownRow(farmRight, 1, "Movement Mode", {"Teleport", "Smooth", "Walk"}, Config.AutoFarmMode, function(mode)
+		Config.AutoFarmMode = mode
+		AutoFarm.Mode = mode
+	end)
+	ctrls.AutoFarmTeleportDelay = sliderRow(farmRight, 2, "Teleport Delay", 0, 1, Config.AutoFarmTeleportDelay, " s", function(value)
+		Config.AutoFarmTeleportDelay = value
+		AutoFarm.TeleportDelay = value
+	end, true)
+	ctrls.AutoFarmMoveSpeed = sliderRow(farmRight, 3, "Smooth Move Speed", 20, 200, Config.AutoFarmMoveSpeed, "", function(value)
+		Config.AutoFarmMoveSpeed = value
+		AutoFarm.MoveSpeed = value
+	end)
+	ctrls.AutoFarmWalkSpeed = sliderRow(farmRight, 4, "Walk Speed", 16, 100, Config.AutoFarmWalkSpeed, "", function(value)
+		Config.AutoFarmWalkSpeed = value
+		AutoFarm.WalkSpeed = value
+	end)
+	ctrls.AutoFarmInterval = sliderRow(farmRight, 5, "Check Interval", 0.1, 2, Config.AutoFarmInterval, " s", function(value)
+		Config.AutoFarmInterval = value
+		AutoFarm.CoinCheckInterval = value
+	end, true)
+
+	-- 3. VISUALS TAB (HIGHLIGHTI ESP + BOX ESP)
+	local visualsTab = newTab("Visuals", 3)
 	local visualsLeft = column(visualsTab, 0, 0.5, "HIGHLIGHTI & BOX ESP")
 	local visualsRight = column(visualsTab, 0.5, 0.5, "WORLD & ALERTS")
 
@@ -4190,45 +3936,6 @@ local function Main()
 	end, Config.FreeXRay)
 	ctrls.ESPDistanceMax = sliderRow(visualsRight, 4, "Coin ESP Distance", 50, 1000, Config.ESPDistanceMax, " studs", function(v)
 		Config.ESPDistanceMax = v
-	end)
-
-	-- 3. FARM TAB
-	local farmTab = newTab("Farm", 3)
-	local farmLeft = column(farmTab, 0, 0.5, "COIN FARM")
-	local farmRight = column(farmTab, 0.5, 0.5, "SAFETY & BAG")
-
-	ctrls.CoinFarm = toggleRow(farmLeft, 1, "Coin Farm", "Sweeps and collects active coins on map", nil, function(v)
-		Config.CoinFarm = v
-		CoinFarmSystem:SetEnabled(v)
-	end, Config.CoinFarm)
-	ctrls.FarmMethod = dropdownRow(farmLeft, 2, "Farm Mode", {"Glide", "Walk", "Teleport"}, Config.FarmMethod, function(v)
-		Config.FarmMethod = v
-		CoinFarmSystem:SyncFromConfig()
-	end)
-	ctrls.FarmSpeed = sliderRow(farmLeft, 3, "Farm Speed", 16, 85, Config.FarmSpeed, " studs/s", function(v)
-		Config.FarmSpeed = v
-		CoinFarmSystem:SyncFromConfig()
-	end)
-	ctrls.QuickFarm = toggleRow(farmLeft, 4, "Fast Farm", "Fast coin sweep & multi-part pickup", nil, function(v)
-		Config.QuickFarm = v
-		CoinFarmSystem:SyncFromConfig()
-	end, Config.QuickFarm)
-
-	ctrls.SafeCoinFarm = toggleRow(farmRight, 1, "Safe Farm", "Avoids coins too close to Murderer", nil, function(v)
-		Config.SafeCoinFarm = v
-		CoinFarmSystem:SyncFromConfig()
-	end, Config.SafeCoinFarm)
-	ctrls.SafeFarmRadius = sliderRow(farmRight, 2, "Safe Distance", 0, 80, Config.SafeFarmRadius, " studs", function(v)
-		Config.SafeFarmRadius = v
-		CoinFarmSystem:SyncFromConfig()
-	end)
-	ctrls.BagFullStop = toggleRow(farmRight, 3, "Bag Stop", "Stops farming when bag reaches cap", nil, function(v)
-		Config.BagFullStop = v
-		CoinFarmSystem:SyncFromConfig()
-	end, Config.BagFullStop)
-	ctrls.CoinBagCap = sliderRow(farmRight, 4, "Bag Limit", 0, 100, Config.CoinBagCap, " coins", function(v)
-		Config.CoinBagCap = v
-		CoinFarmSystem:SyncFromConfig()
 	end)
 
 	-- 4. TELEPORTS TAB
@@ -4449,7 +4156,6 @@ local function Main()
 			outline(tpBtn)
 
 			tpBtn.MouseButton1Click:Connect(function()
-				playSoftClick(1.22)
 				Actions.TeleportToPlayer(p)
 			end)
 
@@ -4559,21 +4265,10 @@ local function Main()
 	local settingsLeft = column(settingsTab, 0, 0.5, "ALERTS, HUB & COLOURS")
 	local settingsRight = column(settingsTab, 0.5, 0.5, "GENERAL & APPEARANCE")
 
-	ctrls.ShowTelemetryPill = toggleRow(settingsLeft, 1, "FPS & Ping Pill", "Shows FPS & Ping pill on screen", nil, function(v)
-		Config.ShowTelemetryPill = v
-		telemetryPill.Visible = v
-	end, Config.ShowTelemetryPill)
-	ctrls.SoftClickSound = toggleRow(settingsLeft, 2, "Click Sound", "Plays sound on clicks", nil, function(v)
-		Config.SoftClickSound = v
-	end, Config.SoftClickSound)
-	ctrls.RoundTimer = toggleRow(settingsLeft, 3, "Round Timer", "Tracks active match timer", nil, function(v) Config.RoundTimer = v end, Config.RoundTimer)
-	ctrls.DeathNotifs = toggleRow(settingsLeft, 4, "Death Alerts", "Alerts when players die", nil, function(v) Config.DeathNotifs = v end, Config.DeathNotifs)
-	ctrls.RoleReveals = toggleRow(settingsLeft, 5, "Role Alerts", "Shows Murderer & Sheriff at round start", nil, function(v) Config.RoleReveals = v end, Config.RoleReveals)
-	ctrls.GunDropAlert = toggleRow(settingsLeft, 6, "Gun Drop Alert", "Notifies when Sheriff drops gun", nil, function(v) Config.GunDropAlert = v end, Config.GunDropAlert)
-	ctrls.MurdererProximityAlert = toggleRow(settingsLeft, 7, "Danger Alert", "Warns when Murderer is close", nil, function(v) Config.MurdererProximityAlert = v end, Config.MurdererProximityAlert)
-	buttonRow(settingsLeft, 8, "COPY DEATH LIST", C.row, Actions.CopyDeathList)
-	buttonRow(settingsLeft, 9, "COPY DISCORD", C.row, Actions.CopyDiscordInvite)
-	buttonRow(settingsLeft, 10, "RESET DEFAULTS", C.row, Actions.ResetDefaults)
+	ctrls.RoleReveals = toggleRow(settingsLeft, 1, "Role Alerts", "Shows Murderer & Sheriff at round start", nil, function(v) Config.RoleReveals = v end, Config.RoleReveals)
+	ctrls.GunDropAlert = toggleRow(settingsLeft, 2, "Gun Drop Alert", "Notifies when Sheriff drops gun", nil, function(v) Config.GunDropAlert = v end, Config.GunDropAlert)
+	buttonRow(settingsLeft, 3, "COPY DISCORD", C.row, Actions.CopyDiscordInvite)
+	buttonRow(settingsLeft, 4, "RESET DEFAULTS", C.row, Actions.ResetDefaults)
 
 	local function toHex(color)
 		return string.format("#%02X%02X%02X",
@@ -4599,22 +4294,20 @@ local function Main()
 		C[key] = newColor
 
 		for _, obj in ipairs(gui:GetDescendants()) do
-			if obj ~= telemetryPill and not obj:IsDescendantOf(telemetryPill) then
-				pcall(function()
-					if obj:IsA("GuiObject") and obj.BackgroundColor3 == oldColor then
-						obj.BackgroundColor3 = newColor
-					end
-					if (obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox")) and obj.TextColor3 == oldColor then
-						obj.TextColor3 = newColor
-					end
-					if obj:IsA("UIStroke") and obj.Color == oldColor then
-						obj.Color = newColor
-					end
-					if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
-						if obj.ImageColor3 == oldColor then obj.ImageColor3 = newColor end
-					end
-				end)
-			end
+			pcall(function()
+				if obj:IsA("GuiObject") and obj.BackgroundColor3 == oldColor then
+					obj.BackgroundColor3 = newColor
+				end
+				if (obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox")) and obj.TextColor3 == oldColor then
+					obj.TextColor3 = newColor
+				end
+				if obj:IsA("UIStroke") and obj.Color == oldColor then
+					obj.Color = newColor
+				end
+				if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+					if obj.ImageColor3 == oldColor then obj.ImageColor3 = newColor end
+				end
+			end)
 		end
 
 		for _, tObj in ipairs(allToggles) do
@@ -4640,18 +4333,6 @@ local function Main()
 				ColorSequenceKeypoint.new(0.5, C.ACCENT),
 				ColorSequenceKeypoint.new(1, C.text)
 			})
-		end
-		if pillBadge and pillBadge.Parent then
-			pillBadge.BackgroundColor3 = C.ACCENT
-		end
-		if pillGoalBorder and pillGoalBorder.Parent then
-			pillGoalBorder.Color = C.ACCENT
-		end
-		if pillFpsVal and pillFpsVal.Parent then
-			pillFpsVal.TextColor3 = pillGreen
-		end
-		if pillPingVal and pillPingVal.Parent then
-			pillPingVal.TextColor3 = pillGreen
 		end
 		if toggleBtn and toggleBtn.Parent then
 			toggleBtn.TextColor3 = C.ACCENT
@@ -4980,9 +4661,6 @@ local function Main()
 				end
 			end
 		end
-		telemetryPill.Visible = Config.ShowTelemetryPill and true or false
-		CoinFarmSystem:SyncFromConfig()
-		CoinFarmSystem:SetEnabled(Config.CoinFarm)
 		isSyncingUI = false
 	end
 
@@ -5099,7 +4777,6 @@ local function Main()
 
 	toggleBtn.MouseButton1Click:Connect(function()
 		if not toggleMoved then
-			playSoftClick(1.22)
 			setOpen(not isOpen)
 		end
 		toggleMoved = false
@@ -5117,18 +4794,16 @@ local function Main()
 
 	table.insert(activeConnections, UIS.InputBegan:Connect(function(input, processed)
 		if input.KeyCode == Enum.KeyCode.RightShift then
-			playSoftClick(1.2)
 			setOpen(not isOpen)
 			return
 		end
 		if processed then return end
 		if input.KeyCode == Enum.KeyCode.End then
+			stopAllAutoFarmLoops()
 			Config.Aimbot = false
 			Config.KillAll1s = false
 			Config.KillAura = false
 			Config.AutoShoot = false
-			Config.CoinFarm = false
-			CoinFarmSystem:SetEnabled(false)
 			Config.AutoSilentKnife = false
 			Config.WallHop = false
 			Config.FlyEnabled = false
@@ -5260,12 +4935,6 @@ local function Main()
 		end
 	end
 
-	local fpsAccum = 0
-	local fpsFrames = 0
-	local currentFps = 60
-	local lastPingSampleTick = 0
-	local currentPingMs = nil
-
 	task.spawn(function()
 		UpdateRolesESP()
 		UpdateGunDropESP()
@@ -5289,14 +4958,10 @@ local function Main()
 
 	table.insert(activeConnections, LocalPlayer.CharacterAdded:Connect(function()
 		stopFlyPhysics()
-		CoinFarmSystem:ResetRoundCounter()
-		if Config.CoinFarm then
-			CoinFarmSystem:SetEnabled(true)
-		end
 	end))
 
 	table.insert(activeConnections, RunService.Stepped:Connect(function()
-		if (Config.AntiFling or Config.CoinFarm) and not isFlinging then
+		if Config.AntiFling and not isFlinging then
 			for _, p in ipairs(Players:GetPlayers()) do
 				if p ~= LocalPlayer and p.Character then
 					for _, part in ipairs(p.Character:GetChildren()) do
@@ -5315,44 +4980,6 @@ local function Main()
 		local hum = getHumanoid(char)
 		local now = tick()
 
-		-- Update FPS & Ping in Telemetry Pill
-		fpsAccum = fpsAccum + (dt or 0)
-		fpsFrames = fpsFrames + 1
-		if fpsAccum >= 0.35 then
-			currentFps = math.clamp(math.floor((fpsFrames / fpsAccum) + 0.5), 1, 999)
-			fpsAccum = 0
-			fpsFrames = 0
-		end
-
-		if now - lastPingSampleTick >= 0.75 then
-			lastPingSampleTick = now
-			currentPingMs = getCurrentPingMs()
-		end
-
-		local rState, rTimer = getRoundInfo()
-
-		if telemetryPill and telemetryPill.Parent then
-			telemetryPill.Visible = Config.ShowTelemetryPill and true or false
-			if Config.ShowTelemetryPill then
-				pillFpsVal.Text = tostring(currentFps)
-				pillFpsVal.TextColor3 = currentFps >= 50 and pillGreen or Color3.fromRGB(251, 191, 36)
-
-				if currentPingMs then
-					pillPingVal.Text = tostring(currentPingMs) .. "ms"
-					if currentPingMs <= 90 then
-						pillPingVal.TextColor3 = pillGreen
-					elseif currentPingMs <= 180 then
-						pillPingVal.TextColor3 = Color3.fromRGB(251, 191, 36)
-					else
-						pillPingVal.TextColor3 = Color3.fromRGB(248, 113, 113)
-					end
-				else
-					pillPingVal.Text = "--"
-					pillPingVal.TextColor3 = pillMuted
-				end
-			end
-		end
-
 		local dropObj = getGunDrop()
 		local gunDropPart = getGunDropPart(dropObj)
 		if gunDropPart then
@@ -5365,13 +4992,10 @@ local function Main()
 			lastGunDropAlerted = nil
 		end
 
-		local isRoundActive = (string.find(string.lower(rState), "round", 1, true) ~= nil and string.find(string.lower(rState), "intermission", 1, true) == nil)
-			or (getActiveMap() ~= nil and rTimer ~= "0:00")
+		local isRoundActive = (getActiveMap() ~= nil)
 
 		if isRoundActive and not roundStartedFlag then
 			roundStartedFlag = true
-			deadPlayersList = {}
-			CoinFarmSystem:ResetRoundCounter()
 			announceRoundStartRoles()
 		elseif not isRoundActive then
 			roundStartedFlag = false
@@ -5426,9 +5050,7 @@ local function Main()
 		if hum and not isFlinging then
 			if Config.SpeedEnabled then
 				if hum.WalkSpeed ~= Config.SpeedValue then hum.WalkSpeed = Config.SpeedValue end
-			elseif Config.CoinFarm and CoinFarmSystem.Mode == "Walk" then
-				if hum.WalkSpeed ~= CoinFarmSystem.WalkSpeed then hum.WalkSpeed = CoinFarmSystem.WalkSpeed end
-			else
+			elseif not isAnyAutoFarmActive() then
 				if hum.WalkSpeed ~= 16 then hum.WalkSpeed = 16 end
 			end
 
@@ -5463,19 +5085,20 @@ local function Main()
 
 		local murderer = getRolePlayers()
 
-		if Config.MurdererProximityAlert and root and murderer and murderer.Character and isPlayerAlive(murderer) then
-			local mRoot = getRootPart(murderer.Character)
-			if mRoot then
-				local mDist = (root.Position - mRoot.Position).Magnitude
-				if mDist <= 24 and (now - lastMurdererWarnTick) >= 4.0 then
-					lastMurdererWarnTick = now
-					SendNotification("Danger Alert", "Murderer (" .. murderer.Name .. ") is " .. tostring(math.floor(mDist)) .. "m near you!", 2.5)
+		if Config.CoinESP and root then
+			local coins = {}
+			local seen = {}
+			for _, tag in ipairs({"CoinVisual", "Coin"}) do
+				for _, v in ipairs(CollectionService:GetTagged(tag)) do
+					if v and v.Parent and not v:GetAttribute("Collected") and not v:GetAttribute("Delete") then
+						local part = v:IsA("BasePart") and v or v:FindFirstChildWhichIsA("BasePart")
+						if part and not seen[part] and part.Transparency < 0.92 then
+							seen[part] = true
+							table.insert(coins, part)
+						end
+					end
 				end
 			end
-		end
-
-		if Config.CoinESP and root then
-			local coins = getAllActiveCoins()
 			for i = 1, math.min(#coins, 25) do
 				local c = coins[i]
 				local dist = math.floor((root.Position - c.Position).Magnitude)
@@ -5589,15 +5212,6 @@ local function Main()
 				UpdateESPVisuals()
 				UpdateTeleportPlayerBannerStats()
 			end)
-			local h = getHumanoid(p.Character)
-			if h then
-				h.Died:Connect(function()
-					if Config.DeathNotifs and p ~= LocalPlayer then
-						table.insert(deadPlayersList, p.Name)
-						SendNotification("Player Died", p.Name .. " [" .. getPlayerRole(p) .. "] eliminated.", 3)
-					end
-				end)
-			end
 		end))
 	end
 
@@ -5626,7 +5240,7 @@ local function Main()
 	local function cleanup()
 		scriptActive = false
 		silentAimHookActive = false
-		CoinFarmSystem:SetEnabled(false)
+		stopAllAutoFarmLoops()
 		Config.Aimbot = false
 		Config.FlyEnabled = false
 		stopFlyPhysics()
