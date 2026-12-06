@@ -1,7 +1,7 @@
 --[[
 	WARNING: Heads up! This script has not been verified by ScriptBlox. Use at your own risk!
 ]]
--- KERR HUB V 2.0 · CS2 + SKELETON ESP · MM2
+-- KERR HUB V 2.0 · MM2
 -- By biyxznd
 -- Discord: https://discord.gg/QxRKp9wNeE
 
@@ -14,6 +14,7 @@ end
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
@@ -65,14 +66,13 @@ local Config = {
 	FollowMurderer = false,
 	FollowDist = 18,
 
-	RoleESP = true,
-	ESPSkeleton = true,
-	ESPCornerBox = true,
-	ESPHeaderTag = true,
-	ESPTracers = false,
-	ESPChams = true,
+	PlayerESP = true,
+	NameESP = true,
+	BoxESP = true,
+	TracerESP = false,
+	GunDropESP = true,
+	ESPAlerts = true,
 	ESPDistanceMax = 650,
-	GunESP = true,
 	CoinESP = true,
 	FreeXRay = false,
 
@@ -128,6 +128,9 @@ local function LoadSavedConfig()
 						Config[k] = v
 					end
 				end
+			end
+			if Config.PlayerESP == nil and (data.HighlightMurderer ~= nil or data.HighlightSheriff ~= nil or data.HighlightInnocent ~= nil) then
+				Config.PlayerESP = (data.HighlightMurderer or data.HighlightSheriff or data.HighlightInnocent) and true or false
 			end
 			return true
 		end
@@ -214,10 +217,7 @@ if not espFolder then
 end
 
 local activeConnections = {}
-local trackedESPElements = {}
-local trackedTracers = {}
-local trackedCS2Boxes = {}
-local trackedSkeletons = {}
+local trackedCoinESP = {}
 local savedXRayTransparencies = {}
 local deadPlayersList = {}
 local recentlyCollectedCoins = {}
@@ -228,7 +228,13 @@ local selectedFlingPlayerName = nil
 local lastWallHopTick = 0
 local lastGunDropAlerted = nil
 local lastMurdererWarnTick = 0
-local scriptStartTick = tick()
+local scriptActive = true
+
+-- ESP STATE VARIABLES
+local Murder, Sheriff, Hero = nil, nil, nil
+local roles = {}
+local KnownMurderer = nil
+local ESPDrawings = {}
 
 -- MOBILE + PC FLY ENGINE
 local flyVelObj = nil
@@ -371,84 +377,12 @@ local function getCurrentPingMs()
 	return nil
 end
 
-local function removeCS2BoxForId(userId)
-	local entry = trackedCS2Boxes[userId]
-	if entry then
-		for _, line in ipairs(entry.lines or {}) do
-			safeRemoveDrawing(line)
+local function clearCoinESP()
+	for k, bb in pairs(trackedCoinESP) do
+		if bb then
+			pcall(function() bb:Destroy() end)
 		end
-		if entry.headerGui then pcall(function() entry.headerGui:Destroy() end) end
-		trackedCS2Boxes[userId] = nil
-	end
-end
-
-local function clearCS2Boxes()
-	local ids = {}
-	for id in pairs(trackedCS2Boxes) do
-		table.insert(ids, id)
-	end
-	for _, id in ipairs(ids) do
-		removeCS2BoxForId(id)
-	end
-end
-
-local function removeSkeletonForId(userId)
-	local skel = trackedSkeletons[userId]
-	if skel then
-		for _, pair in ipairs(skel.bones or {}) do
-			safeRemoveDrawing(pair.outline)
-			safeRemoveDrawing(pair.line)
-		end
-		trackedSkeletons[userId] = nil
-	end
-end
-
-local function clearSkeletons()
-	local ids = {}
-	for id in pairs(trackedSkeletons) do
-		table.insert(ids, id)
-	end
-	for _, id in ipairs(ids) do
-		removeSkeletonForId(id)
-	end
-end
-
-local function clearESPCategory(prefix)
-	local toRemove = {}
-	for id in pairs(trackedESPElements) do
-		if string.sub(id, 1, string.len(prefix)) == prefix then
-			table.insert(toRemove, id)
-		end
-	end
-	for _, id in ipairs(toRemove) do
-		if trackedESPElements[id] then
-			pcall(function() trackedESPElements[id]:Destroy() end)
-			trackedESPElements[id] = nil
-		end
-	end
-
-	local tracersToRemove = {}
-	for id in pairs(trackedTracers) do
-		if string.sub(id, 1, string.len(prefix)) == prefix then
-			table.insert(tracersToRemove, id)
-		end
-	end
-	for _, id in ipairs(tracersToRemove) do
-		safeRemoveDrawing(trackedTracers[id])
-		trackedTracers[id] = nil
-	end
-
-	if espFolder then
-		for _, c in ipairs(espFolder:GetChildren()) do
-			if string.sub(c.Name, 1, string.len(prefix)) == prefix then
-				pcall(function() c:Destroy() end)
-			end
-		end
-	end
-
-	if prefix == "" or prefix == "mm2_" then
-		clearCS2Boxes()
-		clearSkeletons()
+		trackedCoinESP[k] = nil
 	end
 end
 
@@ -490,7 +424,14 @@ end
 local function isPlayerAlive(p)
 	if not p or not p.Character then return false end
 	local hum = getHumanoid(p.Character)
-	return hum ~= nil and hum.Health > 0
+	if not hum or hum.Health <= 0 then
+		return false
+	end
+	local data = roles[p.Name]
+	if data then
+		return not data.Killed and not data.Dead
+	end
+	return true
 end
 
 -- WALL HOP ENGINE
@@ -761,6 +702,16 @@ end
 
 local function getPlayerRole(p)
 	if not p then return "Innocent" end
+
+	if Murder and p.Name == Murder then
+		return "Murderer"
+	end
+	if Sheriff and p.Name == Sheriff then
+		return "Sheriff"
+	end
+	if Hero and p.Name == Hero then
+		return "Sheriff"
+	end
 
 	local attrRole = classifyRoleText(p:GetAttribute("Role"))
 		or classifyRoleText(p:GetAttribute("PlayerRole"))
@@ -1185,6 +1136,292 @@ local SendNotification = function(title, text, duration)
 	end)
 end
 
+-- CUSTOM MM2 ESP SYSTEM
+local function CreateDrawings(player)
+	if ESPDrawings[player] then return end
+
+	local box = safeDrawingNew("Square")
+	if box then
+		box.Visible = false
+		box.Color = Color3.new(1, 1, 1)
+		box.Thickness = 1
+		box.Filled = false
+	end
+
+	local nameTag = safeDrawingNew("Text")
+	if nameTag then
+		nameTag.Visible = false
+		nameTag.Color = Color3.new(1, 1, 1)
+		nameTag.Size = 16
+		nameTag.Center = true
+		nameTag.Outline = true
+	end
+
+	local tracer = safeDrawingNew("Line")
+	if tracer then
+		tracer.Visible = false
+		tracer.Color = Color3.new(1, 1, 1)
+		tracer.Thickness = 1
+	end
+
+	ESPDrawings[player] = {
+		Box = box,
+		Name = nameTag,
+		Tracer = tracer
+	}
+end
+
+local function DestroyDrawings(player)
+	local drawings = ESPDrawings[player]
+	if not drawings then return end
+	safeRemoveDrawing(drawings.Box)
+	safeRemoveDrawing(drawings.Name)
+	safeRemoveDrawing(drawings.Tracer)
+	ESPDrawings[player] = nil
+end
+
+local function HideDrawings(player)
+	local drawings = ESPDrawings[player]
+	if not drawings then return end
+	if drawings.Box then drawings.Box.Visible = false end
+	if drawings.Name then drawings.Name.Visible = false end
+	if drawings.Tracer then drawings.Tracer.Visible = false end
+end
+
+local function GetOrCreateHighlight(player)
+	if player == LocalPlayer or not player.Character then
+		return nil
+	end
+	local existing = player.Character:FindFirstChild("MM2_ESP_Highlight")
+	if existing then
+		return existing
+	end
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "MM2_ESP_Highlight"
+	highlight.Adornee = player.Character
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.Enabled = false
+	highlight.Parent = player.Character
+	return highlight
+end
+
+local function SetGunDropHighlight(gunDrop, enabled)
+	if not gunDrop then return end
+	local existing = gunDrop:FindFirstChild("GunDropHighlight")
+	if enabled then
+		if not existing then
+			local highlight = Instance.new("Highlight")
+			highlight.Name = "GunDropHighlight"
+			highlight.FillColor = Color3.fromRGB(255, 215, 0)
+			highlight.OutlineColor = Color3.fromRGB(255, 165, 0)
+			highlight.Adornee = gunDrop
+			highlight.Parent = gunDrop
+		end
+	elseif existing then
+		existing:Destroy()
+	end
+end
+
+local function UpdateGunDropESP()
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj.Name == "GunDrop" then
+			SetGunDropHighlight(obj, Config.GunDropESP)
+		end
+	end
+end
+
+local function RemoveAllESP()
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player.Character then
+			local h = player.Character:FindFirstChild("MM2_ESP_Highlight")
+			if h then h:Destroy() end
+		end
+		HideDrawings(player)
+	end
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj.Name == "GunDrop" then
+			SetGunDropHighlight(obj, false)
+		end
+	end
+	clearCoinESP()
+end
+
+local function UpdateRolesESP()
+	local remote = ReplicatedStorage:FindFirstChild("GetPlayerData", true)
+	if not remote or not remote:IsA("RemoteFunction") then
+		return
+	end
+
+	local ok, result = pcall(function()
+		return remote:InvokeServer()
+	end)
+
+	if ok and type(result) == "table" then
+		roles = result
+		local foundMurder, foundSheriff, foundHero = nil, nil, nil
+
+		for name, data in pairs(roles) do
+			if type(data) == "table" then
+				if data.Role == "Murderer" then
+					foundMurder = name
+				elseif data.Role == "Sheriff" then
+					foundSheriff = name
+				elseif data.Role == "Hero" then
+					foundHero = name
+				end
+			end
+		end
+
+		Murder = foundMurder
+		Sheriff = foundSheriff
+		Hero = foundHero
+
+		if Config.ESPAlerts and Murder and KnownMurderer ~= Murder then
+			KnownMurderer = Murder
+			SendNotification("Murderer Detected", Murder .. " is the Murderer!", 6)
+		elseif not Murder then
+			KnownMurderer = nil
+		end
+	end
+end
+
+local function GetESPColorAndState(player)
+	local anyVisual = Config.PlayerESP or Config.NameESP or Config.BoxESP or Config.TracerESP
+	if not anyVisual then
+		return false, nil
+	end
+
+	local alive = isPlayerAlive(player)
+	if not alive then
+		return false, nil
+	end
+
+	local sheriffPlayer = Sheriff and Players:FindFirstChild(Sheriff) or nil
+	local sheriffAlive = sheriffPlayer and isPlayerAlive(sheriffPlayer) or false
+
+	if player.Name == Murder then
+		return true, Color3.fromRGB(255, 0, 0)
+	elseif player.Name == Sheriff then
+		return true, Color3.fromRGB(0, 100, 255)
+	elseif player.Name == Hero and not sheriffAlive then
+		return true, Color3.fromRGB(255, 250, 0)
+	elseif Config.PlayerESP then
+		return true, Color3.fromRGB(0, 255, 0)
+	end
+
+	return false, nil
+end
+
+local function UpdateESPVisuals()
+	local cam = Workspace.CurrentCamera
+	if not cam then return end
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer and player.Character then
+			local shouldShow, color = GetESPColorAndState(player)
+			local wantsCham = shouldShow and Config.PlayerESP
+
+			local highlight = player.Character:FindFirstChild("MM2_ESP_Highlight")
+			if wantsCham then
+				highlight = highlight or GetOrCreateHighlight(player)
+				if highlight then
+					highlight.FillColor = color
+					highlight.OutlineColor = color
+					highlight.Enabled = true
+				end
+			elseif highlight then
+				highlight.Enabled = false
+			end
+
+			if not ESPDrawings[player] then
+				CreateDrawings(player)
+			end
+
+			local drawings = ESPDrawings[player]
+			if drawings then
+				local root = player.Character:FindFirstChild("HumanoidRootPart")
+				local head = player.Character:FindFirstChild("Head")
+				if shouldShow and root and head and (Config.BoxESP or Config.NameESP or Config.TracerESP) then
+					local rootPos, onScreen = cam:WorldToViewportPoint(root.Position)
+					local headPos = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0))
+					local legPos = cam:WorldToViewportPoint(root.Position - Vector3.new(0, 3, 0))
+
+					if onScreen and rootPos.Z > 0 then
+						if Config.BoxESP and drawings.Box then
+							local height = math.max(8, math.abs(headPos.Y - legPos.Y))
+							local width = math.max(6, height * 0.6)
+							drawings.Box.Size = Vector2.new(width, height)
+							drawings.Box.Position = Vector2.new(rootPos.X - width / 2, math.min(headPos.Y, legPos.Y))
+							drawings.Box.Color = color
+							drawings.Box.Visible = true
+						elseif drawings.Box then
+							drawings.Box.Visible = false
+						end
+
+						if Config.NameESP and drawings.Name then
+							drawings.Name.Text = player.Name
+							drawings.Name.Position = Vector2.new(headPos.X, headPos.Y - 20)
+							drawings.Name.Color = color
+							drawings.Name.Visible = true
+						elseif drawings.Name then
+							drawings.Name.Visible = false
+						end
+
+						if Config.TracerESP and drawings.Tracer then
+							drawings.Tracer.From = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y)
+							drawings.Tracer.To = Vector2.new(rootPos.X, rootPos.Y)
+							drawings.Tracer.Color = color
+							drawings.Tracer.Visible = true
+						elseif drawings.Tracer then
+							drawings.Tracer.Visible = false
+						end
+					else
+						HideDrawings(player)
+					end
+				else
+					HideDrawings(player)
+				end
+			end
+		end
+	end
+end
+
+local function updateCoinBillboard(id, adornee, text, color)
+	if not espFolder then return nil end
+	local bb = trackedCoinESP[id]
+	if not bb or not bb.Parent then
+		bb = Instance.new("BillboardGui")
+		bb.Name = id
+		bb.Size = UDim2.new(0, 140, 0, 22)
+		bb.StudsOffset = Vector3.new(0, 1.2, 0)
+		bb.AlwaysOnTop = true
+		bb.MaxDistance = Config.ESPDistanceMax
+		bb.Adornee = adornee
+		bb.Parent = espFolder
+
+		local tag = Instance.new("TextLabel")
+		tag.Name = "Tag"
+		tag.Size = UDim2.new(1, 0, 1, 0)
+		tag.BackgroundTransparency = 1
+		tag.Font = Enum.Font.GothamBold
+		tag.TextSize = 11
+		tag.TextColor3 = color
+		tag.TextStrokeTransparency = 0.2
+		tag.TextStrokeColor3 = Color3.fromRGB(10, 8, 12)
+		tag.Parent = bb
+
+		trackedCoinESP[id] = bb
+	end
+	bb.Adornee = adornee
+	bb.MaxDistance = Config.ESPDistanceMax
+	local tag = bb:FindFirstChild("Tag")
+	if tag then
+		tag.Text = text
+		tag.TextColor3 = color
+	end
+	return bb
+end
+
 local roundRolesAnnouncedThisRound = false
 local roundAlertTaskRunning = false
 
@@ -1195,6 +1432,7 @@ local function announceRoundStartRoles()
 	task.spawn(function()
 		local murderer, sheriff
 		for _ = 1, 10 do
+			UpdateRolesESP()
 			murderer, sheriff = getRolePlayers()
 			if murderer or sheriff then
 				break
@@ -1493,6 +1731,8 @@ function Actions.ResetDefaults()
 	end
 	setFreeXRayEnabled(false)
 	stopFlyPhysics()
+	UpdateGunDropESP()
+	UpdateESPVisuals()
 	SyncUIWithConfig()
 	AutoSaveConfig()
 	SendNotification("Reset Defaults", "Settings reset to defaults!", 2)
@@ -2807,7 +3047,7 @@ local function Main()
 	}, logo)
 	corner(logoImage, 12)
 
-	-- CLEAR, SHARP "Kerr hub" PANEL TITLE (LOW-GLARE GLOW SO LETTERS STAY READABLE)
+	-- CLEAR, SHARP "Kerr hub" PANEL TITLE
 	local panelTitleOuterGlow = make("TextLabel", {
 		Name = "PanelTitleOuterGlow",
 		Size = UDim2.fromOffset(290, 30),
@@ -3631,53 +3871,46 @@ local function Main()
 	ctrls.FollowMurderer = toggleRow(combatRight, 12, "Follow Murder", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
 	ctrls.FollowDist = sliderRow(combatRight, 13, "Follow Distance", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
 
-	-- 2. VISUALS TAB
+	-- 2. VISUALS TAB (UNIFIED PLAYER ESP + BOX ESP)
 	local visualsTab = newTab("Visuals", 2)
-	local visualsLeft = column(visualsTab, 0, 0.5, "PLAYER & SKELETON ESP")
-	local visualsRight = column(visualsTab, 0.5, 0.5, "WORLD & X-RAY")
+	local visualsLeft = column(visualsTab, 0, 0.5, "PLAYER & BOX ESP")
+	local visualsRight = column(visualsTab, 0.5, 0.5, "WORLD & ALERTS")
 
-	ctrls.RoleESP = toggleRow(visualsLeft, 1, "Role ESP", "Shows Murderer & Sheriff roles on players", nil, function(v)
-		Config.RoleESP = v
-		if not v then clearESPCategory("mm2_") end
-	end, Config.RoleESP)
-	ctrls.ESPSkeleton = toggleRow(visualsLeft, 2, "Skeleton ESP", "Draws R6 & R15 bone skeleton lines", nil, function(v)
-		Config.ESPSkeleton = v
-		if not v then clearSkeletons() end
-	end, Config.ESPSkeleton)
-	ctrls.ESPCornerBox = toggleRow(visualsLeft, 3, "Box ESP", "Draws corner box brackets", nil, function(v)
-		Config.ESPCornerBox = v
-		if not v then clearCS2Boxes() end
-	end, Config.ESPCornerBox)
-	ctrls.ESPHeaderTag = toggleRow(visualsLeft, 4, "Name ESP", "Top role/name tag & bottom distance", nil, function(v)
-		Config.ESPHeaderTag = v
-		if not v then clearESPCategory("mm2_") end
-	end, Config.ESPHeaderTag)
-	ctrls.ESPChams = toggleRow(visualsLeft, 5, "Highlight ESP", "Renders 3D highlight on players", nil, function(v)
-		Config.ESPChams = v
-		if not v then clearESPCategory("cham_") end
-	end, Config.ESPChams)
-	ctrls.ESPTracers = toggleRow(visualsLeft, 6, "Tracer ESP", "Draws tracer lines to players", nil, function(v)
-		Config.ESPTracers = v
-		if not v then
-			for _, line in pairs(trackedTracers) do
-				if line then line.Visible = false end
-			end
-		end
-	end, Config.ESPTracers)
-	ctrls.ESPDistanceMax = sliderRow(visualsLeft, 7, "ESP Distance", 50, 1000, Config.ESPDistanceMax, " studs", function(v) Config.ESPDistanceMax = v end)
+	ctrls.PlayerESP = toggleRow(visualsLeft, 1, "Player ESP", "Highlights Murder, Sheriff, Hero & Innocent by role", nil, function(v)
+		Config.PlayerESP = v
+		UpdateESPVisuals()
+	end, Config.PlayerESP)
+	ctrls.BoxESP = toggleRow(visualsLeft, 2, "Box ESP", "Draws 2D bounding boxes around players", nil, function(v)
+		Config.BoxESP = v
+		UpdateESPVisuals()
+	end, Config.BoxESP)
+	ctrls.NameESP = toggleRow(visualsLeft, 3, "Name ESP", "Draws player names above heads", nil, function(v)
+		Config.NameESP = v
+		UpdateESPVisuals()
+	end, Config.NameESP)
+	ctrls.TracerESP = toggleRow(visualsLeft, 4, "Tracer ESP", "Draws screen bottom tracers to targets", nil, function(v)
+		Config.TracerESP = v
+		UpdateESPVisuals()
+	end, Config.TracerESP)
+	ctrls.ESPAlerts = toggleRow(visualsLeft, 5, "Murderer Alerts", "Notifies when Murderer is detected", nil, function(v)
+		Config.ESPAlerts = v
+	end, Config.ESPAlerts)
 
-	ctrls.GunESP = toggleRow(visualsRight, 1, "Gun ESP", "Highlights dropped gun on map", nil, function(v)
-		Config.GunESP = v
-		if not v then clearESPCategory("gun_") end
-	end, Config.GunESP)
+	ctrls.GunDropESP = toggleRow(visualsRight, 1, "GunDrop Highlight", "Highlights dropped gun in gold", nil, function(v)
+		Config.GunDropESP = v
+		UpdateGunDropESP()
+	end, Config.GunDropESP)
 	ctrls.CoinESP = toggleRow(visualsRight, 2, "Coin ESP", "Highlights active coins on map", nil, function(v)
 		Config.CoinESP = v
-		if not v then clearESPCategory("coin_") end
+		if not v then clearCoinESP() end
 	end, Config.CoinESP)
 	ctrls.FreeXRay = toggleRow(visualsRight, 3, "Free X-Ray", "Makes map walls semi-transparent", nil, function(v)
 		Config.FreeXRay = v
 		setFreeXRayEnabled(v)
 	end, Config.FreeXRay)
+	ctrls.ESPDistanceMax = sliderRow(visualsRight, 4, "Coin ESP Distance", 50, 1000, Config.ESPDistanceMax, " studs", function(v)
+		Config.ESPDistanceMax = v
+	end)
 
 	-- 3. FARM TAB
 	local farmTab = newTab("Farm", 3)
@@ -3709,6 +3942,7 @@ local function Main()
 	buttonRow(teleLeft, 3, "TP MAP", C.row, Actions.TeleportToActiveMap)
 	buttonRow(teleLeft, 4, "TP LOBBY", C.row, Actions.TeleportToLobby)
 	buttonRow(teleLeft, 5, "REFRESH PLAYERS", C.row, function()
+		UpdateRolesESP()
 		RefreshTeleportPlayerBanners()
 		UpdateTeleportPlayerBannerStats()
 		SendNotification("Teleports", "Refreshed player list.", 1.8)
@@ -4625,408 +4859,25 @@ local function Main()
 	print("DISCORD: " .. DISCORD_INVITE)
 	print("RIGHT SHIFT = MENU")
 
-	-- CS2 ESP + SKELETON ESP + INSTANT JOIN ESP + RUNTIME LOOPS
-	local function getOrCreateESP(id, adornee, text, color, offset)
-		if not espFolder then return nil end
-		local bb = trackedESPElements[id]
-		if not bb or not bb.Parent then
-			bb = Instance.new("BillboardGui")
-			bb.Name = id
-			bb.Size = UDim2.new(0, 190, 0, 26)
-			bb.StudsOffset = offset or Vector3.new(0, 3.3, 0)
-			bb.AlwaysOnTop = true
-			bb.MaxDistance = Config.ESPDistanceMax
-			bb.Adornee = adornee
-			bb.Parent = espFolder
-
-			local tag = Instance.new("TextLabel")
-			tag.Name = "Tag"
-			tag.Size = UDim2.new(1, 0, 1, 0)
-			tag.BackgroundTransparency = 1
-			tag.Font = Enum.Font.GothamBold
-			tag.TextSize = 12
-			tag.TextColor3 = color
-			tag.TextStrokeTransparency = 0.2
-			tag.TextStrokeColor3 = Color3.fromRGB(10, 8, 12)
-			tag.Parent = bb
-
-			trackedESPElements[id] = bb
-		end
-		bb.Adornee = adornee
-		bb.StudsOffset = offset or Vector3.new(0, 3.3, 0)
-		bb.MaxDistance = Config.ESPDistanceMax
-		local tag = bb:FindFirstChild("Tag")
-		if tag then
-			tag.Text = text
-			tag.TextColor3 = color
-		end
-		return bb
-	end
-
-	local function getOrCreateCham(id, targetChar, color)
-		if not espFolder then return nil end
-		local hl = trackedESPElements["cham_" .. id]
-		if not hl or not hl.Parent then
-			hl = Instance.new("Highlight")
-			hl.Name = "cham_" .. id
-			hl.FillColor = color
-			hl.OutlineColor = Colors.TextPrimary
-			hl.FillTransparency = 0.48
-			hl.OutlineTransparency = 0.1
-			hl.Adornee = targetChar
-			hl.Parent = espFolder
-			trackedESPElements["cham_" .. id] = hl
-		end
-		hl.Adornee = targetChar
-		hl.FillColor = color
-		return hl
-	end
-
-	local function getCharacterScreenBox(char)
-		if not char or not Camera then return nil end
-		local root = getRootPart(char)
-		if not root then return nil end
-		local head = char:FindFirstChild("Head")
-		local topWorld = head and (head.Position + Vector3.new(0, head.Size.Y * 0.5 + 0.5, 0)) or (root.Position + Vector3.new(0, 2.8, 0))
-		local bottomWorld = root.Position - Vector3.new(0, 3.15, 0)
-
-		local topScreen, topVis = Camera:WorldToViewportPoint(topWorld)
-		local botScreen, botVis = Camera:WorldToViewportPoint(bottomWorld)
-		if topScreen.Z <= 0 and botScreen.Z <= 0 then
-			return nil
-		end
-		if not topVis and not botVis then
-			return nil
-		end
-
-		local height = math.abs(botScreen.Y - topScreen.Y)
-		if height < 10 or height > 2200 then
-			return nil
-		end
-
-		local width = math.clamp(height * 0.54, 10, 950)
-		local centerX = (topScreen.X + botScreen.X) * 0.5
-		local topY = math.min(topScreen.Y, botScreen.Y)
-
-		return {
-			x = centerX - (width * 0.5),
-			y = topY,
-			w = width,
-			h = height
-		}
-	end
-
-	local function updateCS2CornerBox(userId, char, color, inRange)
-		local entry = trackedCS2Boxes[userId]
-		if not entry then
-			local lines = {}
-			for _ = 1, 8 do
-				local ln = safeDrawingNew("Line")
-				if ln then
-					ln.Thickness = 1.8
-					ln.Transparency = 0.96
-					ln.Visible = false
-					table.insert(lines, ln)
-				end
-			end
-			entry = {lines = lines, smooth = nil}
-			trackedCS2Boxes[userId] = entry
-		end
-
-		local function hideBox()
-			for _, ln in ipairs(entry.lines) do
-				if ln then ln.Visible = false end
-			end
-			entry.smooth = nil
-		end
-
-		if not inRange or not char or #entry.lines < 8 then
-			hideBox()
-			return
-		end
-
-		local rect = getCharacterScreenBox(char)
-		if not rect then
-			hideBox()
-			return
-		end
-
-		if not entry.smooth then
-			entry.smooth = {x = rect.x, y = rect.y, w = rect.w, h = rect.h}
-		else
-			local alpha = 0.65
-			entry.smooth.x = entry.smooth.x + (rect.x - entry.smooth.x) * alpha
-			entry.smooth.y = entry.smooth.y + (rect.y - entry.smooth.y) * alpha
-			entry.smooth.w = entry.smooth.w + (rect.w - entry.smooth.w) * alpha
-			entry.smooth.h = entry.smooth.h + (rect.h - entry.smooth.h) * alpha
-		end
-
-		local x = math.floor(entry.smooth.x)
-		local y = math.floor(entry.smooth.y)
-		local w = math.floor(entry.smooth.w)
-		local h = math.floor(entry.smooth.h)
-		local cw = math.clamp(math.floor(w * 0.26), 4, 24)
-		local ch = math.clamp(math.floor(h * 0.22), 4, 24)
-
-		local tl = Vector2.new(x, y)
-		local tr = Vector2.new(x + w, y)
-		local bl = Vector2.new(x, y + h)
-		local br = Vector2.new(x + w, y + h)
-
-		local segs = {
-			{tl, Vector2.new(x + cw, y)},
-			{tl, Vector2.new(x, y + ch)},
-			{tr, Vector2.new(x + w - cw, y)},
-			{tr, Vector2.new(x + w, y + ch)},
-			{bl, Vector2.new(x + cw, y + h)},
-			{bl, Vector2.new(x, y + h - ch)},
-			{br, Vector2.new(x + w - cw, y + h)},
-			{br, Vector2.new(x + w, y + h - ch)}
-		}
-
-		for i = 1, 8 do
-			local ln = entry.lines[i]
-			if ln then
-				ln.From = segs[i][1]
-				ln.To = segs[i][2]
-				ln.Color = color
-				ln.Visible = true
-			end
+	-- INITIALIZE ESP DRAWINGS & LISTENERS
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer then
+			CreateDrawings(player)
 		end
 	end
 
-	local SKELETON_LINKS = {
-		{"Head", "UpperTorso"},
-		{"UpperTorso", "LowerTorso"},
-		{"UpperTorso", "LeftUpperArm"},
-		{"LeftUpperArm", "LeftLowerArm"},
-		{"LeftLowerArm", "LeftHand"},
-		{"UpperTorso", "RightUpperArm"},
-		{"RightUpperArm", "RightLowerArm"},
-		{"RightLowerArm", "RightHand"},
-		{"LowerTorso", "LeftUpperLeg"},
-		{"LeftUpperLeg", "LeftLowerLeg"},
-		{"LeftLowerLeg", "LeftFoot"},
-		{"LowerTorso", "RightUpperLeg"},
-		{"RightUpperLeg", "RightLowerLeg"},
-		{"RightLowerLeg", "RightFoot"},
-		{"Head", "Torso"},
-		{"Torso", "Left Arm"},
-		{"Torso", "Right Arm"},
-		{"Torso", "Left Leg"},
-		{"Torso", "Right Leg"}
-	}
-
-	local function updateSkeletonESP(userId, char, color, inRange)
-		local skel = trackedSkeletons[userId]
-		if not skel then
-			local bones = {}
-			for _ = 1, #SKELETON_LINKS do
-				local outLn = safeDrawingNew("Line")
-				local inLn = safeDrawingNew("Line")
-				if outLn then
-					outLn.Thickness = 2.6
-					outLn.Transparency = 0.55
-					outLn.Color = Color3.fromRGB(8, 6, 10)
-					outLn.Visible = false
-				end
-				if inLn then
-					inLn.Thickness = 1.4
-					inLn.Transparency = 0.95
-					inLn.Visible = false
-				end
-				table.insert(bones, {outline = outLn, line = inLn})
-			end
-			skel = {bones = bones}
-			trackedSkeletons[userId] = skel
+	table.insert(activeConnections, Players.PlayerAdded:Connect(function(player)
+		if player ~= LocalPlayer then
+			CreateDrawings(player)
 		end
+	end))
 
-		local function hideSkel()
-			for _, b in ipairs(skel.bones) do
-				if b.outline then b.outline.Visible = false end
-				if b.line then b.line.Visible = false end
-			end
+	table.insert(activeConnections, Workspace.DescendantAdded:Connect(function(child)
+		if child.Name == "GunDrop" and Config.GunDropESP then
+			task.wait(0.25)
+			SetGunDropHighlight(child, true)
 		end
-
-		if not inRange or not char or not Camera then
-			hideSkel()
-			return
-		end
-
-		for i, link in ipairs(SKELETON_LINKS) do
-			local b = skel.bones[i]
-			local pA = char:FindFirstChild(link[1])
-			local pB = char:FindFirstChild(link[2])
-
-			if b and pA and pB and pA:IsA("BasePart") and pB:IsA("BasePart") then
-				local sA, visA = Camera:WorldToViewportPoint(pA.Position)
-				local sB, visB = Camera:WorldToViewportPoint(pB.Position)
-				if sA.Z > 0 and sB.Z > 0 and (visA or visB) then
-					local v2A = Vector2.new(sA.X, sA.Y)
-					local v2B = Vector2.new(sB.X, sB.Y)
-					if b.outline then
-						b.outline.From = v2A
-						b.outline.To = v2B
-						b.outline.Visible = true
-					end
-					if b.line then
-						b.line.From = v2A
-						b.line.To = v2B
-						b.line.Color = color
-						b.line.Visible = true
-					end
-				else
-					if b.outline then b.outline.Visible = false end
-					if b.line then b.line.Visible = false end
-				end
-			elseif b then
-				if b.outline then b.outline.Visible = false end
-				if b.line then b.line.Visible = false end
-			end
-		end
-	end
-
-	local function updateTracer(id, targetPos, color)
-		if not Camera then return end
-		local line = trackedTracers[id]
-		if not line then
-			line = safeDrawingNew("Line")
-			if line then
-				line.Thickness = 1.5
-				line.Transparency = 0.8
-				line.Color = color
-				trackedTracers[id] = line
-			end
-		end
-		if not line then return end
-
-		if Config.ESPTracers then
-			local targetFeet = targetPos - Vector3.new(0, 2.5, 0)
-			local screenPos, onScreen = Camera:WorldToViewportPoint(targetFeet)
-			if onScreen then
-				local localChar = LocalPlayer.Character
-				local localRoot = getRootPart(localChar)
-				local fromPos = nil
-
-				if localRoot then
-					local feetWorldPos = localRoot.Position - Vector3.new(0, 2.8, 0)
-					local myScreenPos, myOnScreen = Camera:WorldToViewportPoint(feetWorldPos)
-					if myOnScreen then
-						fromPos = Vector2.new(myScreenPos.X, myScreenPos.Y)
-					end
-				end
-
-				if not fromPos then
-					fromPos = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
-				end
-
-				line.From = fromPos
-				line.To = Vector2.new(screenPos.X, screenPos.Y)
-				line.Color = color
-				line.Visible = true
-			else
-				line.Visible = false
-			end
-		else
-			line.Visible = false
-		end
-	end
-
-	local function removeTracer(id)
-		if trackedTracers[id] then
-			safeRemoveDrawing(trackedTracers[id])
-			trackedTracers[id] = nil
-		end
-	end
-
-	local function renderPlayerESPFrame(isRoundActive)
-		if not Config.RoleESP then
-			clearCS2Boxes()
-			clearSkeletons()
-			return
-		end
-
-		local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
-		local originPos = myRoot and myRoot.Position or (Camera and Camera.CFrame.Position) or Vector3.zero
-
-		for _, p in ipairs(Players:GetPlayers()) do
-			if p ~= LocalPlayer and p.Character and isPlayerAlive(p) then
-				local pRoot = getRootPart(p.Character)
-				if pRoot then
-					local dist = math.floor((originPos - pRoot.Position).Magnitude)
-					local role = getPlayerRole(p)
-					local col = Colors.AccentGreen
-					if role == "Murderer" then
-						col = Colors.AccentRed
-					elseif role == "Sheriff" then
-						col = Colors.AccentBlue
-					end
-
-					local inRange = dist <= Config.ESPDistanceMax
-					if inRange then
-						if Config.ESPHeaderTag then
-							local tagLabel = (not isRoundActive and role == "Innocent")
-								and ("[SCANNING] " .. p.Name)
-								or ("[" .. string.upper(role) .. "] " .. p.Name)
-							getOrCreateESP("mm2_" .. p.UserId, pRoot, tagLabel, col, Vector3.new(0, 3.3, 0))
-							getOrCreateESP("mm2_dist_" .. p.UserId, pRoot, dist .. "m", C.text, Vector3.new(0, -3.3, 0))
-						else
-							if trackedESPElements["mm2_" .. p.UserId] then
-								trackedESPElements["mm2_" .. p.UserId]:Destroy()
-								trackedESPElements["mm2_" .. p.UserId] = nil
-							end
-							if trackedESPElements["mm2_dist_" .. p.UserId] then
-								trackedESPElements["mm2_dist_" .. p.UserId]:Destroy()
-								trackedESPElements["mm2_dist_" .. p.UserId] = nil
-							end
-						end
-
-						if Config.ESPChams then
-							getOrCreateCham(p.UserId, p.Character, col)
-						end
-						updateTracer("mm2_" .. p.UserId, pRoot.Position, col)
-					else
-						if trackedESPElements["mm2_" .. p.UserId] then
-							trackedESPElements["mm2_" .. p.UserId]:Destroy()
-							trackedESPElements["mm2_" .. p.UserId] = nil
-						end
-						if trackedESPElements["mm2_dist_" .. p.UserId] then
-							trackedESPElements["mm2_dist_" .. p.UserId]:Destroy()
-							trackedESPElements["mm2_dist_" .. p.UserId] = nil
-						end
-						if trackedESPElements["cham_" .. p.UserId] then
-							trackedESPElements["cham_" .. p.UserId]:Destroy()
-							trackedESPElements["cham_" .. p.UserId] = nil
-						end
-						removeTracer("mm2_" .. p.UserId)
-					end
-
-					if Config.ESPCornerBox then
-						updateCS2CornerBox(p.UserId, p.Character, col, inRange)
-					else
-						removeCS2BoxForId(p.UserId)
-					end
-
-					if Config.ESPSkeleton then
-						updateSkeletonESP(p.UserId, p.Character, col, inRange)
-					else
-						removeSkeletonForId(p.UserId)
-					end
-				end
-			else
-				for _, suffix in ipairs({"mm2_", "mm2_dist_", "cham_"}) do
-					local key = suffix .. p.UserId
-					if trackedESPElements[key] then
-						trackedESPElements[key]:Destroy()
-						trackedESPElements[key] = nil
-					end
-				end
-				removeTracer("mm2_" .. p.UserId)
-				removeCS2BoxForId(p.UserId)
-				removeSkeletonForId(p.UserId)
-			end
-		end
-	end
+	end))
 
 	local lastFarmTick = 0
 	local lastShootTick = 0
@@ -5115,13 +4966,25 @@ local function Main()
 	local currentPingMs = nil
 
 	task.spawn(function()
-		local initM, initS = getRolePlayers()
-		renderPlayerESPFrame(getActiveMap() ~= nil)
+		UpdateRolesESP()
+		UpdateGunDropESP()
+		UpdateESPVisuals()
 		UpdateTeleportPlayerBannerStats()
-		if initM or initS then
-			SendNotification("Instant Role ESP", "Murderer: " .. (initM and initM.Name or "Unknown") .. " | Sheriff: " .. (initS and initS.Name or "Unknown"), 4)
-		end
 	end)
+
+	local roleAccumulator = 0
+	table.insert(activeConnections, RunService.RenderStepped:Connect(function(dt)
+		if not scriptActive then
+			RemoveAllESP()
+			return
+		end
+		roleAccumulator = roleAccumulator + (dt or 0)
+		if roleAccumulator >= 0.5 then
+			roleAccumulator = 0
+			task.spawn(UpdateRolesESP)
+		end
+		UpdateESPVisuals()
+	end))
 
 	table.insert(activeConnections, LocalPlayer.CharacterAdded:Connect(function()
 		stopFlyPhysics()
@@ -5309,51 +5172,24 @@ local function Main()
 			end
 		end
 
-		renderPlayerESPFrame(isRoundActive)
-
-		if Config.GunESP and root then
-			if gunDropPart then
-				local dist = math.floor((root.Position - gunDropPart.Position).Magnitude)
-				if dist <= Config.ESPDistanceMax then
-					getOrCreateESP("gun_drop", gunDropPart, "[GUN ESP] " .. dist .. "m", Colors.AccentYellow, Vector3.new(0, 1.5, 0))
-					getOrCreateCham("gun_drop", dropObj, Colors.AccentYellow)
-					updateTracer("gun_drop", gunDropPart.Position, Colors.AccentYellow)
-				end
-			else
-				if trackedESPElements["gun_drop"] then
-					trackedESPElements["gun_drop"]:Destroy()
-					trackedESPElements["gun_drop"] = nil
-				end
-				if trackedESPElements["cham_gun_drop"] then
-					trackedESPElements["cham_gun_drop"]:Destroy()
-					trackedESPElements["cham_gun_drop"] = nil
-				end
-				removeTracer("gun_drop")
-			end
-		elseif not Config.GunESP then
-			clearESPCategory("gun_")
-		end
-
 		if Config.CoinESP and root then
 			local coins = getAllActiveCoins()
 			for i = 1, math.min(#coins, 25) do
 				local c = coins[i]
 				local dist = math.floor((root.Position - c.Position).Magnitude)
 				if dist <= Config.ESPDistanceMax then
-					getOrCreateESP("coin_" .. i, c, "[COIN] " .. dist .. "m", Colors.AccentYellow, Vector3.new(0, 1.2, 0))
+					updateCoinBillboard("coin_" .. i, c, "[COIN] " .. dist .. "m", Colors.AccentYellow)
 				end
 			end
-			for k, bb in pairs(trackedESPElements) do
-				if string.sub(k, 1, 5) == "coin_" then
-					local idx = tonumber(string.sub(k, 6))
-					if not idx or idx > math.min(#coins, 25) then
-						bb:Destroy()
-						trackedESPElements[k] = nil
-					end
+			for k, bb in pairs(trackedCoinESP) do
+				local idx = tonumber(string.sub(k, 6))
+				if not idx or idx > math.min(#coins, 25) then
+					bb:Destroy()
+					trackedCoinESP[k] = nil
 				end
 			end
 		elseif not Config.CoinESP then
-			clearESPCategory("coin_")
+			clearCoinESP()
 		end
 
 		if Config.GrabGunAuto and root and gunDropPart then
@@ -5506,7 +5342,7 @@ local function Main()
 	local function hookPlayerDeath(p)
 		table.insert(activeConnections, p.CharacterAdded:Connect(function()
 			task.defer(function()
-				renderPlayerESPFrame(getActiveMap() ~= nil)
+				UpdateESPVisuals()
 				UpdateTeleportPlayerBannerStats()
 			end)
 			local h = getHumanoid(p.Character)
@@ -5527,16 +5363,11 @@ local function Main()
 	table.insert(activeConnections, Players.PlayerAdded:Connect(hookPlayerDeath))
 
 	table.insert(activeConnections, Players.PlayerRemoving:Connect(function(p)
-		for _, suffix in ipairs({"mm2_", "mm2_dist_", "cham_"}) do
-			local key = suffix .. p.UserId
-			if trackedESPElements[key] then
-				trackedESPElements[key]:Destroy()
-				trackedESPElements[key] = nil
-			end
+		if p == LocalPlayer then
+			RemoveAllESP()
+		else
+			DestroyDrawings(p)
 		end
-		removeTracer("mm2_" .. p.UserId)
-		removeCS2BoxForId(p.UserId)
-		removeSkeletonForId(p.UserId)
 	end))
 
 	table.insert(activeConnections, LocalPlayer.Idled:Connect(function()
@@ -5549,6 +5380,7 @@ local function Main()
 	end))
 
 	local function cleanup()
+		scriptActive = false
 		silentAimHookActive = false
 		Config.Aimbot = false
 		Config.FlyEnabled = false
@@ -5562,7 +5394,10 @@ local function Main()
 			pcall(function() conn:Disconnect() end)
 		end
 		activeConnections = {}
-		clearESPCategory("")
+		RemoveAllESP()
+		for _, p in ipairs(Players:GetPlayers()) do
+			DestroyDrawings(p)
+		end
 		if fovCircle then safeRemoveDrawing(fovCircle); fovCircle = nil end
 		if auraRingPart then pcall(function() auraRingPart:Destroy() end); auraRingPart = nil end
 		if soundFolder then pcall(function() soundFolder:Destroy() end) end
