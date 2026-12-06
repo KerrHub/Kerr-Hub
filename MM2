@@ -900,6 +900,34 @@ local function fireGunAtPosition(gun, root, targetPos)
 	return false
 end
 
+-- AIMBOT ONLY TARGETS ALIVE MURDERER
+local function getMurdererAimTarget()
+	local murderer = nil
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and isPlayerAlive(p) and getPlayerRole(p) == "Murderer" then
+			murderer = p
+			break
+		end
+	end
+	if not murderer or not murderer.Character then return nil end
+
+	local mRoot = getRootPart(murderer.Character)
+	if not mRoot then return nil end
+
+	if Config.ShowFOV and Camera then
+		local screenPos, onScreen = Camera:WorldToViewportPoint(mRoot.Position)
+		if not onScreen then
+			return nil
+		end
+		local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+		if (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude > Config.FOVRadius then
+			return nil
+		end
+	end
+
+	return murderer
+end
+
 local function getClosestGunTarget(preferMurderer)
 	local murderer = nil
 	for _, p in ipairs(Players:GetPlayers()) do
@@ -1433,106 +1461,6 @@ local function getClosestKnifeTarget(maxRange)
 	end
 
 	return bestTarget
-end
-
-function Actions.ThrowKnife()
-	local char = LocalPlayer.Character
-	local root = getRootPart(char)
-	local knife = getKnifeTool(char)
-	if not char or not root or not knife then
-		SendNotification("Throw Knife", "No knife found.", 2)
-		return
-	end
-	local remote = getKnifeThrowRemote(knife)
-	if not remote then
-		SendNotification("Throw Knife", "Knife throw remote not found.", 2)
-		return
-	end
-	local target = getClosestKnifeTarget()
-	if not target or not target.Character then
-		SendNotification("Throw Knife", "No valid target found.", 2)
-		return
-	end
-	local originPart = getKnifeOriginPart(knife, root)
-	local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
-	local targetPos = computeAimPos(target.Character)
-	if targetPos and fireKnifeThrowRemote(remote, originCF, targetPos) then
-		SendNotification("Throw Knife", "Thrown toward " .. target.Name .. ".", 1.8)
-	else
-		SendNotification("Throw Knife", "Failed to throw knife.", 2)
-	end
-end
-
-function Actions.BombJump()
-	local char = LocalPlayer.Character
-	local root = getRootPart(char)
-	local hum = getHumanoid(char)
-	if not char or not root or not hum or hum.Health <= 0 then
-		SendNotification("Bomb Jump", "Character not ready.", 2)
-		return
-	end
-	local look = Camera and Camera.CFrame.LookVector or root.CFrame.LookVector
-	local flatDir = Vector3.new(look.X, 0, look.Z)
-	if flatDir.Magnitude < 0.05 then
-		flatDir = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
-	end
-	if flatDir.Magnitude > 0.05 then
-		flatDir = flatDir.Unit
-	else
-		flatDir = Vector3.new(0, 0, -1)
-	end
-	pcall(function()
-		hum:ChangeState(Enum.HumanoidStateType.Jumping)
-		root.AssemblyLinearVelocity = Vector3.new(flatDir.X * 72, 86, flatDir.Z * 72)
-	end)
-	SendNotification("Bomb Jump", "Launched with bomb jump impulse.", 1.6)
-end
-
-function Actions.ShootMurderer()
-	local char = LocalPlayer.Character
-	local root = getRootPart(char)
-	local gun = getGunTool(char)
-
-	if not gun then
-		SendNotification("Shoot Murderer", "You do not have the Gun!", 2)
-		return
-	end
-
-	local target = getClosestGunTarget(true)
-	if not target or not target.Character or not isPlayerAlive(target) then
-		SendNotification("Shoot Murderer", "Murderer or valid target not found!", 2)
-		return
-	end
-
-	local aimPos = computeAimPos(target.Character)
-	if aimPos and fireGunAtPosition(gun, root, aimPos) then
-		SendNotification("Shoot Murderer", "Shot fired at " .. target.Name .. " [" .. getPlayerRole(target) .. "]!", 2)
-	else
-		SendNotification("Shoot Murderer", "Could not fire gun remote.", 2)
-	end
-end
-
-function Actions.GrabGun()
-	local drop = getGunDrop()
-	local gunPart = getGunDropPart(drop)
-	local char = LocalPlayer.Character
-	local root = getRootPart(char)
-	if not gunPart then
-		SendNotification("Grab Gun", "No Gun is currently dropped on map!", 2)
-		return
-	end
-	if root then
-		local savedCF = root.CFrame
-		root.CFrame = gunPart.CFrame * CFrame.new(0, 1.2, 0)
-		task.wait(0.06)
-		interactWithGunDrop(gunPart, drop)
-		task.wait(0.05)
-		if root and root.Parent then
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.CFrame = savedCF
-		end
-		SendNotification("Grab Gun", "Grabbed dropped gun!", 2)
-	end
 end
 
 function Actions.CopyDeathList()
@@ -2879,7 +2807,7 @@ local function Main()
 	}, logo)
 	corner(logoImage, 12)
 
-	-- BIG, UNIQUE, SUPER-GLOWING "Kerr hub" PANEL TITLE
+	-- CLEAR, SHARP "Kerr hub" PANEL TITLE (LOW-GLARE GLOW SO LETTERS STAY READABLE)
 	local panelTitleOuterGlow = make("TextLabel", {
 		Name = "PanelTitleOuterGlow",
 		Size = UDim2.fromOffset(290, 30),
@@ -2889,9 +2817,9 @@ local function Main()
 		Font = Enum.Font.FredokaOne,
 		TextSize = 24,
 		TextColor3 = C.ACCENT,
-		TextTransparency = 0.25,
-		TextStrokeColor3 = C.ACCENT,
-		TextStrokeTransparency = 0.0,
+		TextTransparency = 0.78,
+		TextStrokeColor3 = Color3.fromRGB(22, 16, 28),
+		TextStrokeTransparency = 0.45,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 2
 	}, header)
@@ -2904,10 +2832,10 @@ local function Main()
 		Text = "Kerr hub",
 		Font = Enum.Font.FredokaOne,
 		TextSize = 24,
-		TextColor3 = Color3.fromRGB(255, 225, 255),
-		TextTransparency = 0.12,
-		TextStrokeColor3 = C.ACCENT,
-		TextStrokeTransparency = 0.05,
+		TextColor3 = C.text,
+		TextTransparency = 0.45,
+		TextStrokeColor3 = Color3.fromRGB(18, 14, 22),
+		TextStrokeTransparency = 0.35,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 3
 	}, header)
@@ -2920,41 +2848,40 @@ local function Main()
 		Text = "Kerr hub",
 		Font = Enum.Font.FredokaOne,
 		TextSize = 24,
-		TextColor3 = Color3.fromRGB(255, 255, 255),
-		TextStrokeColor3 = C.ACCENT,
-		TextStrokeTransparency = 0.15,
+		TextColor3 = Color3.fromRGB(246, 244, 250),
+		TextStrokeColor3 = Color3.fromRGB(18, 14, 22),
+		TextStrokeTransparency = 0.25,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 4
 	}, header)
 
 	local titleGlowGrad = make("UIGradient", {
 		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, C.ACCENT),
-			ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 255, 255)),
-			ColorSequenceKeypoint.new(0.65, Color3.fromRGB(255, 210, 255)),
-			ColorSequenceKeypoint.new(1, C.ACCENT)
+			ColorSequenceKeypoint.new(0, C.text),
+			ColorSequenceKeypoint.new(0.5, C.ACCENT),
+			ColorSequenceKeypoint.new(1, C.text)
 		}),
-		Offset = Vector2.new(-1.1, 0)
+		Offset = Vector2.new(-0.6, 0)
 	}, panelTitleLabel)
 
 	local titleGlowTween = TweenService:Create(
 		titleGlowGrad,
-		TweenInfo.new(1.65, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-		{Offset = Vector2.new(1.1, 0)}
+		TweenInfo.new(2.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{Offset = Vector2.new(0.6, 0)}
 	)
 	titleGlowTween:Play()
 
 	local titlePulseTween = TweenService:Create(
 		panelTitleOuterGlow,
-		TweenInfo.new(1.05, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-		{TextTransparency = 0.0, TextStrokeTransparency = 0.0}
+		TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{TextTransparency = 0.65}
 	)
 	titlePulseTween:Play()
 
 	local titleMidPulseTween = TweenService:Create(
 		panelTitleMidGlow,
-		TweenInfo.new(1.05, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-		{TextTransparency = 0.02, TextStrokeTransparency = 0.0}
+		TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{TextTransparency = 0.35}
 	)
 	titleMidPulseTween:Play()
 
@@ -3080,7 +3007,6 @@ local function Main()
 	local pages, tabs = {}, {}
 	local tabIcons = {
 		Combat = "C",
-		Buttons = "B",
 		Visuals = "V",
 		Farm = "F",
 		Teleports = "T",
@@ -3258,142 +3184,6 @@ local function Main()
 	end
 
 	local binds, allToggles = {}, {}
-
-	-- MODERN STYLED BUTTON CARD FOR BUTTONS TAB
-	local modernButtonCards = {}
-	local function modernButtonCard(col, order, title, subtitle, badgeText, accentColor, callback)
-		local cardAccent = accentColor or C.ACCENT
-		local card = make("TextButton", {
-			Name = "ModernBtnCard_" .. tostring(order),
-			Size = UDim2.new(1, 0, 0, 50),
-			BackgroundColor3 = C.row,
-			BackgroundTransparency = FEATURE_ROW_TRANSPARENCY,
-			Text = "",
-			AutoButtonColor = false,
-			BorderSizePixel = 0,
-			LayoutOrder = order
-		}, col)
-		corner(card, 11)
-
-		local cardStroke = make("UIStroke", {
-			Color = cardAccent,
-			Transparency = 0.45,
-			Thickness = 1.15
-		}, card)
-
-		local accentBar = make("Frame", {
-			Size = UDim2.fromOffset(4, 28),
-			Position = UDim2.fromOffset(10, 11),
-			BackgroundColor3 = cardAccent,
-			BorderSizePixel = 0
-		}, card)
-		corner(accentBar, 2)
-
-		make("TextLabel", {
-			Size = UDim2.new(1, -108, 0, 16),
-			Position = UDim2.fromOffset(22, 9),
-			BackgroundTransparency = 1,
-			Text = string.upper(title),
-			Font = Enum.Font.GothamBlack,
-			TextSize = 11,
-			TextColor3 = C.text,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			TextTruncate = Enum.TextTruncate.AtEnd
-		}, card)
-
-		make("TextLabel", {
-			Size = UDim2.new(1, -108, 0, 14),
-			Position = UDim2.fromOffset(22, 26),
-			BackgroundTransparency = 1,
-			Text = subtitle or "Instant trigger",
-			Font = Enum.Font.Gotham,
-			TextSize = 10,
-			TextColor3 = C.sub,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			TextTruncate = Enum.TextTruncate.AtEnd
-		}, card)
-
-		local pill = make("Frame", {
-			Size = UDim2.fromOffset(74, 24),
-			Position = UDim2.new(1, -84, 0.5, -12),
-			BackgroundColor3 = C.chip,
-			BackgroundTransparency = FEATURE_CONTROL_TRANSPARENCY,
-			BorderSizePixel = 0
-		}, card)
-		corner(pill, 7)
-
-		local pillStroke = make("UIStroke", {
-			Color = cardAccent,
-			Transparency = 0.35,
-			Thickness = 1
-		}, pill)
-
-		local pillLbl = make("TextLabel", {
-			Size = UDim2.fromScale(1, 1),
-			BackgroundTransparency = 1,
-			Text = badgeText or "RUN",
-			Font = Enum.Font.GothamBold,
-			TextSize = 9,
-			TextColor3 = cardAccent
-		}, pill)
-
-		card.MouseEnter:Connect(function()
-			tween(card, 0.14, {
-				BackgroundColor3 = C.rowHover,
-				BackgroundTransparency = 0.18
-			})
-			tween(cardStroke, 0.14, {Transparency = 0.12})
-			tween(pill, 0.14, {BackgroundColor3 = cardAccent, BackgroundTransparency = 0.12})
-			tween(pillLbl, 0.14, {TextColor3 = C.bg})
-		end)
-
-		card.MouseLeave:Connect(function()
-			tween(card, 0.14, {
-				BackgroundColor3 = C.row,
-				BackgroundTransparency = FEATURE_ROW_TRANSPARENCY
-			})
-			tween(cardStroke, 0.14, {Transparency = 0.45})
-			tween(pill, 0.14, {BackgroundColor3 = C.chip, BackgroundTransparency = FEATURE_CONTROL_TRANSPARENCY})
-			tween(pillLbl, 0.14, {TextColor3 = cardAccent})
-		end)
-
-		card.MouseButton1Down:Connect(function()
-			tween(card, 0.08, {BackgroundTransparency = 0.08})
-		end)
-
-		card.MouseButton1Up:Connect(function()
-			tween(card, 0.12, {BackgroundTransparency = 0.18})
-		end)
-
-		card.MouseButton1Click:Connect(function()
-			playSoftClick(1.24)
-			if callback then callback() end
-		end)
-
-		table.insert(modernButtonCards, {
-			card = card,
-			stroke = cardStroke,
-			bar = accentBar,
-			pill = pill,
-			pillStroke = pillStroke,
-			pillLbl = pillLbl,
-			customAccent = accentColor
-		})
-
-		registerSearchable(card, getPageName(col), {title, subtitle, badgeText})
-		return {
-			Card = card,
-			SetBadge = function(newTxt, newCol)
-				if newTxt then pillLbl.Text = tostring(newTxt) end
-				if newCol then
-					pillLbl.TextColor3 = newCol
-					pillStroke.Color = newCol
-					accentBar.BackgroundColor3 = newCol
-					cardStroke.Color = newCol
-				end
-			end
-		}
-	end
 
 	-- SINGLE ON/OFF TOGGLE ROW (TRANSPARENT GLASS)
 	local function toggleRow(col, order, title, desc, key, onChange, defaultState)
@@ -3816,7 +3606,7 @@ local function Main()
 	local combatLeft = column(combatTab, 0, 0.5, "AIMBOT & SILENT AIM")
 	local combatRight = column(combatTab, 0.5, 0.5, "KILL & KNIFE")
 
-	ctrls.Aimbot = toggleRow(combatLeft, 1, "Aimbot", "Smoothly aims camera toward target in FOV", nil, function(v) Config.Aimbot = v end, Config.Aimbot)
+	ctrls.Aimbot = toggleRow(combatLeft, 1, "Aimbot", "Smoothly aims camera toward Murderer in FOV", nil, function(v) Config.Aimbot = v end, Config.Aimbot)
 	ctrls.AutoShoot = toggleRow(combatLeft, 2, "Auto Shoot", "Auto-fires revolver with silent aim", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
 	ctrls.SilentAim = toggleRow(combatLeft, 3, "Silent Aim", "Redirects gun shots to target aim point", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
 	ctrls.ProjectileSpeed = sliderRow(combatLeft, 4, "Projectile Speed", 40, 400, Config.ProjectileSpeed, " st/s", function(v) Config.ProjectileSpeed = v end)
@@ -3841,28 +3631,8 @@ local function Main()
 	ctrls.FollowMurderer = toggleRow(combatRight, 12, "Follow Murder", "Follows behind Murderer", nil, function(v) Config.FollowMurderer = v end, Config.FollowMurderer)
 	ctrls.FollowDist = sliderRow(combatRight, 13, "Follow Distance", 8, 40, Config.FollowDist, " studs", function(v) Config.FollowDist = v end)
 
-	-- 2. BUTTONS TAB (MODERN AESTHETIC ACTION CARDS)
-	local buttonsTab = newTab("Buttons", 2)
-	local buttonsLeft = column(buttonsTab, 0, 0.5, "COMBAT & GUN BUTTONS")
-	local buttonsRight = column(buttonsTab, 0.5, 0.5, "TROLL, TP & HUB BUTTONS")
-
-	modernButtonCard(buttonsLeft, 1, "Shoot Murderer", "Fires revolver at closest target", "SHOOT", Color3.fromRGB(96, 165, 250), Actions.ShootMurderer)
-	modernButtonCard(buttonsLeft, 2, "Grab Gun", "Collects dropped gun from map", "GRAB", C.good, Actions.GrabGun)
-	modernButtonCard(buttonsLeft, 3, "Throw Knife", "Throws knife silently toward target", "THROW", C.ACCENT, Actions.ThrowKnife)
-	modernButtonCard(buttonsLeft, 4, "Kill Sheriff", "Rapidly strikes active Sheriff", "STRIKE", Color3.fromRGB(96, 165, 250), Actions.KillSheriff)
-	modernButtonCard(buttonsLeft, 5, "Kill Murder", "Rapidly strikes active Murderer", "STRIKE", C.bad, Actions.KillMurder)
-	modernButtonCard(buttonsLeft, 6, "Kill All", "Sweeps strikes across alive targets", "ALL", C.bad, Actions.KillAll)
-
-	modernButtonCard(buttonsRight, 1, "Bomb Jump", "Launches character with forward boost", "BOOST", C.ACCENT, Actions.BombJump)
-	modernButtonCard(buttonsRight, 2, "Fling Murder", "Launches Murderer out of bounds", "FLING", C.bad, Actions.FlingMurder)
-	modernButtonCard(buttonsRight, 3, "Fling Sheriff", "Launches Sheriff out of bounds", "FLING", Color3.fromRGB(96, 165, 250), Actions.FlingSheriff)
-	modernButtonCard(buttonsRight, 4, "Fling Target", "Flings selected target player", "TARGET", C.ACCENT, Actions.FlingSelected)
-	modernButtonCard(buttonsRight, 5, "TP Murderer", "Teleports directly to Murderer", "TP", C.bad, Actions.TeleportToMurderer)
-	modernButtonCard(buttonsRight, 6, "TP Sheriff", "Teleports directly to Sheriff", "TP", Color3.fromRGB(96, 165, 250), Actions.TeleportToSheriff)
-	modernButtonCard(buttonsRight, 7, "Copy Discord", "Copies Kerr Hub invite link", "COPY", C.good, Actions.CopyDiscordInvite)
-
-	-- 3. VISUALS TAB
-	local visualsTab = newTab("Visuals", 3)
+	-- 2. VISUALS TAB
+	local visualsTab = newTab("Visuals", 2)
 	local visualsLeft = column(visualsTab, 0, 0.5, "PLAYER & SKELETON ESP")
 	local visualsRight = column(visualsTab, 0.5, 0.5, "WORLD & X-RAY")
 
@@ -3909,8 +3679,8 @@ local function Main()
 		setFreeXRayEnabled(v)
 	end, Config.FreeXRay)
 
-	-- 4. FARM TAB
-	local farmTab = newTab("Farm", 4)
+	-- 3. FARM TAB
+	local farmTab = newTab("Farm", 3)
 	local farmLeft = column(farmTab, 0, 0.5, "COIN FARM")
 	local farmRight = column(farmTab, 0.5, 0.5, "SAFETY & BAG")
 
@@ -3929,8 +3699,8 @@ local function Main()
 	ctrls.BagFullStop = toggleRow(farmRight, 3, "Bag Stop", "Stops farming when bag reaches cap", nil, function(v) Config.BagFullStop = v end, Config.BagFullStop)
 	ctrls.CoinBagCap = sliderRow(farmRight, 4, "Bag Limit", 10, 100, Config.CoinBagCap, " coins", function(v) Config.CoinBagCap = v end)
 
-	-- 5. TELEPORTS TAB
-	local teleTab = newTab("Teleports", 5)
+	-- 4. TELEPORTS TAB
+	local teleTab = newTab("Teleports", 4)
 	local teleLeft = column(teleTab, 0, 0.44, "QUICK TELEPORTS")
 	local teleRight = column(teleTab, 0.44, 0.56, "PLAYERS")
 
@@ -4173,8 +3943,8 @@ local function Main()
 		task.defer(RefreshTeleportPlayerBanners)
 	end))
 
-	-- 6. TROLLING TAB
-	local trollTab = newTab("Trolling", 6)
+	-- 5. TROLLING TAB
+	local trollTab = newTab("Trolling", 5)
 	local trollLeft = column(trollTab, 0, 0.5, "FLING TARGETS")
 	local trollRight = column(trollTab, 0.5, 0.5, "FLING SETTINGS")
 
@@ -4211,8 +3981,8 @@ local function Main()
 
 	ctrls.FlingPower = sliderRow(trollRight, 1, "Fling Power", 35, 300, Config.FlingPower, "", function(v) Config.FlingPower = v end)
 
-	-- 7. MISC TAB (MOVEMENT + PROTECTION + SERVER)
-	local miscTab = newTab("Misc", 7)
+	-- 6. MISC TAB (MOVEMENT + PROTECTION + SERVER)
+	local miscTab = newTab("Misc", 6)
 	local miscLeft = column(miscTab, 0, 0.5, "MOVEMENT & WORLD")
 	local miscRight = column(miscTab, 0.5, 0.5, "PROTECTION & SERVER")
 
@@ -4251,8 +4021,8 @@ local function Main()
 	buttonRow(miscRight, 7, "LOW POP HOP", C.row, Actions.ServerHopLowPop)
 	buttonRow(miscRight, 8, "UNLOAD SCRIPT", C.bad, Actions.Unload)
 
-	-- 8. SETTINGS TAB (ALERTS + APPEARANCE + COLOURS)
-	local settingsTab = newTab("Settings", 8)
+	-- 7. SETTINGS TAB (ALERTS + APPEARANCE + COLOURS)
+	local settingsTab = newTab("Settings", 7)
 	local settingsLeft = column(settingsTab, 0, 0.5, "ALERTS, HUB & COLOURS")
 	local settingsRight = column(settingsTab, 0.5, 0.5, "GENERAL & APPEARANCE")
 
@@ -4324,20 +4094,18 @@ local function Main()
 		logoGradient.Color = ColorSequence.new(C.ACCENT, Color3.fromRGB(157, 116, 190))
 		if panelTitleOuterGlow and panelTitleOuterGlow.Parent then
 			panelTitleOuterGlow.TextColor3 = C.ACCENT
-			panelTitleOuterGlow.TextStrokeColor3 = C.ACCENT
 		end
 		if panelTitleMidGlow and panelTitleMidGlow.Parent then
-			panelTitleMidGlow.TextStrokeColor3 = C.ACCENT
+			panelTitleMidGlow.TextColor3 = C.text
 		end
 		if panelTitleLabel and panelTitleLabel.Parent then
-			panelTitleLabel.TextStrokeColor3 = C.ACCENT
+			panelTitleLabel.TextColor3 = Color3.fromRGB(246, 244, 250)
 		end
 		if titleGlowGrad and titleGlowGrad.Parent then
 			titleGlowGrad.Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, C.ACCENT),
-				ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 255, 255)),
-				ColorSequenceKeypoint.new(0.65, Color3.fromRGB(255, 210, 255)),
-				ColorSequenceKeypoint.new(1, C.ACCENT)
+				ColorSequenceKeypoint.new(0, C.text),
+				ColorSequenceKeypoint.new(0.5, C.ACCENT),
+				ColorSequenceKeypoint.new(1, C.text)
 			})
 		end
 		if pillBadge and pillBadge.Parent then
@@ -5451,9 +5219,9 @@ local function Main()
 		-- MOBILE + PC FLY UPDATE
 		updateFlyPhysics(char, root, hum)
 
-		-- AIMBOT SMOOTH CAMERA LOCK
+		-- AIMBOT SMOOTH CAMERA LOCK (MURDERER ONLY)
 		if Config.Aimbot and Camera and hum and hum.Health > 0 and not isFlinging then
-			local aimTarget = getClosestGunTarget(true)
+			local aimTarget = getMurdererAimTarget()
 			if aimTarget and aimTarget.Character then
 				local aimPos = computeAimPos(aimTarget.Character)
 				if aimPos then
