@@ -40,18 +40,13 @@ local Config = {
 	Aimbot = false,
 	AutoShoot = false,
 	SilentAim = true,
-	SilentAimHitchance = 100,
 	Wallcheck = false,
-	PredictLead = true,
-	ProjectileSpeed = 185,
+	ProjectileSpeed = 400,
 	AimTargetPart = "Head",
 	SingleShot = false,
 	FOVRadius = 180,
 	ShowFOV = false,
 	GrabGunAuto = false,
-	GunAutoEquip = true,
-	GunDropReturnSafe = true,
-	GunGrabDist = 300,
 
 	KillAll1s = false,
 	KillAura = false,
@@ -241,7 +236,6 @@ local selectedFlingPlayerName = nil
 local lastWallHopTick = 0
 local lastGunDropAlerted = nil
 local lastEscapeTick = 0
-local lastBagNotifyTick = 0
 local scriptActive = true
 
 -- ESP STATE VARIABLES
@@ -597,13 +591,11 @@ local function findNearestCoin()
 		end
 	end
 
-	-- Smart active map scan first (handles seasonal & newly added MM2 maps)
 	local activeMap = getActiveMap()
 	if activeMap then
 		scanCoinContainer(activeMap:FindFirstChild("CoinContainer"))
 	end
 
-	-- Fallback & static map container scan
 	for _, containerName in ipairs(AutoFarm.CoinContainers) do
 		local container = Workspace:FindFirstChild(containerName)
 		if container then
@@ -1019,13 +1011,6 @@ local function isTargetVisibleWallcheck(targetChar, aimPos)
 	return result.Instance:IsDescendantOf(targetChar)
 end
 
-local function passesSilentAimHitchance()
-	local hc = math.clamp(tonumber(Config.SilentAimHitchance) or 100, 0, 100)
-	if hc >= 100 then return true end
-	if hc <= 0 then return false end
-	return math.random(1, 100) <= hc
-end
-
 local function computeAimPos(targetCharOrRoot)
 	if not targetCharOrRoot then return nil end
 	local tRoot = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot or getRootPart(targetCharOrRoot)
@@ -1040,17 +1025,7 @@ local function computeAimPos(targetCharOrRoot)
 		end
 	end
 
-	local basePos = aimPart.Position
-	if Config.PredictLead then
-		local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
-		local projSpeed = math.max(tonumber(Config.ProjectileSpeed) or 185, 25)
-		local dist = myRoot and (myRoot.Position - basePos).Magnitude or 0
-		local travelTime = dist / projSpeed
-		local vel = tRoot.AssemblyLinearVelocity or Vector3.zero
-		basePos = basePos + (vel * travelTime)
-	end
-
-	return basePos
+	return aimPart.Position
 end
 
 local function fireKnifeThrowRemote(remote, originCF, targetPos)
@@ -2772,7 +2747,7 @@ if hookmetamethod and getnamecallmethod then
 
 		if silentAimHookActive and not checkcaller() and (method == "FireServer" or method == "InvokeServer") then
 			local remoteName = string.lower(tostring(self.Name))
-			if (remoteName == "knifethrown" or string.find(remoteName, "throw", 1, true)) and (Config.KnifeSilentAim or Config.AutoSilentKnife) and passesSilentAimHitchance() then
+			if (remoteName == "knifethrown" or string.find(remoteName, "throw", 1, true)) and (Config.KnifeSilentAim or Config.AutoSilentKnife) then
 				local args = {...}
 				local target = getClosestKnifeTarget()
 				if target and target.Character then
@@ -2782,7 +2757,7 @@ if hookmetamethod and getnamecallmethod then
 						return oldNamecall(self, unpack(args))
 					end
 				end
-			elseif (remoteName == "shoot" or string.find(remoteName, "shoot", 1, true) or string.find(remoteName, "fire", 1, true)) and Config.SilentAim and passesSilentAimHitchance() then
+			elseif (remoteName == "shoot" or string.find(remoteName, "shoot", 1, true) or string.find(remoteName, "fire", 1, true)) and Config.SilentAim then
 				local args = {...}
 				local target = getClosestGunTarget(true)
 				if target and target.Character then
@@ -4086,18 +4061,13 @@ local function Main()
 	ctrls.Aimbot = toggleRow(combatLeft, 1, "Aimbot", "Smoothly aims camera toward Murderer in FOV", nil, function(v) Config.Aimbot = v end, Config.Aimbot)
 	ctrls.AutoShoot = toggleRow(combatLeft, 2, "Auto Shoot", "Auto-fires revolver with silent aim", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
 	ctrls.SilentAim = toggleRow(combatLeft, 3, "Silent Aim", "Redirects gun shots to target aim point", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
-	ctrls.SilentAimHitchance = sliderRow(combatLeft, 4, "Silent Hitchance", 0, 100, Config.SilentAimHitchance, "%", function(v) Config.SilentAimHitchance = v end)
-	ctrls.Wallcheck = toggleRow(combatLeft, 5, "Wallcheck", "Only shoots/throws when target is visible", nil, function(v) Config.Wallcheck = v end, Config.Wallcheck)
-	ctrls.PredictLead = toggleRow(combatLeft, 6, "Velocity Prediction", "Leads shots using target speed & projectile speed", nil, function(v) Config.PredictLead = v end, Config.PredictLead)
-	ctrls.ProjectileSpeed = sliderRow(combatLeft, 7, "Projectile Speed", 40, 400, Config.ProjectileSpeed, " st/s", function(v) Config.ProjectileSpeed = v end)
-	ctrls.AimTargetPart = dropdownRow(combatLeft, 8, "Aim Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
-	ctrls.SingleShot = toggleRow(combatLeft, 9, "Single Shot", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
-	ctrls.GrabGunAuto = toggleRow(combatLeft, 10, "Auto Grab Gun", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
-	ctrls.GunAutoEquip = toggleRow(combatLeft, 11, "Gun Auto-Equip", "Equips gun right after grabbing it", nil, function(v) Config.GunAutoEquip = v end, Config.GunAutoEquip)
-	ctrls.GunDropReturnSafe = toggleRow(combatLeft, 12, "Gun Grab Safe Return", "Returns to safe spot after grabbing gun", nil, function(v) Config.GunDropReturnSafe = v end, Config.GunDropReturnSafe)
-	ctrls.ShowFOV = toggleRow(combatLeft, 13, "Show FOV", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
-	ctrls.FOVRadius = sliderRow(combatLeft, 14, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
-	ctrls.GunGrabDist = sliderRow(combatLeft, 15, "Grab Gun Range", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
+	ctrls.Wallcheck = toggleRow(combatLeft, 4, "Wallcheck", "Only shoots/throws when target is visible", nil, function(v) Config.Wallcheck = v end, Config.Wallcheck)
+	ctrls.ProjectileSpeed = sliderRow(combatLeft, 5, "Projectile Speed", 40, 400, Config.ProjectileSpeed, " st/s", function(v) Config.ProjectileSpeed = v end)
+	ctrls.AimTargetPart = dropdownRow(combatLeft, 6, "Aim Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
+	ctrls.SingleShot = toggleRow(combatLeft, 7, "Single Shot", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
+	ctrls.GrabGunAuto = toggleRow(combatLeft, 8, "Auto Grab Gun", "Grabs dropped gun, auto-equips & returns safe", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
+	ctrls.ShowFOV = toggleRow(combatLeft, 9, "Show FOV", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
+	ctrls.FOVRadius = sliderRow(combatLeft, 10, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
 
 	buttonRow(combatRight, 1, "KILL SHERIFF", C.row, Actions.KillSheriff)
 	buttonRow(combatRight, 2, "KILL MURDER", C.row, Actions.KillMurder)
@@ -5260,7 +5230,7 @@ local function Main()
 			ringFrame.BorderSizePixel = 0
 			ringFrame.Parent = auraRingGui
 
-			local cornerObj = Instance.new("UICorner")
+			local cornerObj = Instance.new("UICner")
 			cornerObj.CornerRadius = UDim.new(1, 0)
 			cornerObj.Parent = ringFrame
 
@@ -5560,23 +5530,19 @@ local function Main()
 			clearCoinESP()
 		end
 
-		if Config.GrabGunAuto and root and gunDropPart then
-			local dist = (root.Position - gunDropPart.Position).Magnitude
-			if dist <= Config.GunGrabDist then
-				local savedCF = root.CFrame
-				root.CFrame = gunDropPart.CFrame * CFrame.new(0, 1.2, 0)
-				interactWithGunDrop(gunDropPart, dropObj)
-				if Config.GunDropReturnSafe then
-					root.CFrame = savedCF
-				end
-				if Config.GunAutoEquip and hum then
-					task.defer(function()
-						local gTool = getGunTool(LocalPlayer.Character)
-						if gTool and gTool.Parent ~= LocalPlayer.Character then
-							pcall(function() hum:EquipTool(gTool) end)
-						end
-					end)
-				end
+		-- COMBINED AUTO GRAB GUN + AUTO-EQUIP + SAFE RETURN
+		if Config.GrabGunAuto and root and gunDropPart and not isFlinging then
+			local savedCF = lastSafePosition or root.CFrame
+			root.CFrame = gunDropPart.CFrame * CFrame.new(0, 1.2, 0)
+			interactWithGunDrop(gunDropPart, dropObj)
+			root.CFrame = savedCF
+			if hum then
+				task.defer(function()
+					local gTool = getGunTool(LocalPlayer.Character)
+					if gTool and gTool.Parent ~= LocalPlayer.Character then
+						pcall(function() hum:EquipTool(gTool) end)
+					end
+				end)
 			end
 		end
 
@@ -5586,7 +5552,7 @@ local function Main()
 				local target = getClosestGunTarget(true)
 				if target and target.Character and isPlayerAlive(target) then
 					local aimPos = computeAimPos(target.Character)
-					if aimPos and isTargetVisibleWallcheck(target.Character, aimPos) and passesSilentAimHitchance() and fireGunAtPosition(gun, root, aimPos) then
+					if aimPos and isTargetVisibleWallcheck(target.Character, aimPos) and fireGunAtPosition(gun, root, aimPos) then
 						lastShootTick = now
 						if Config.SingleShot then
 							Config.AutoShoot = false
@@ -5607,7 +5573,7 @@ local function Main()
 					local originPart = getKnifeOriginPart(knife, root)
 					local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
 					local aimPos = computeAimPos(target.Character)
-					if aimPos and isTargetVisibleWallcheck(target.Character, aimPos) and passesSilentAimHitchance() and fireKnifeThrowRemote(remote, originCF, aimPos) then
+					if aimPos and isTargetVisibleWallcheck(target.Character, aimPos) and fireKnifeThrowRemote(remote, originCF, aimPos) then
 						lastKnifeTick = now
 					end
 				end
