@@ -41,6 +41,7 @@ local Config = {
 	AutoShoot = false,
 	SilentAim = true,
 	Wallcheck = false,
+	ProjectileSpeed = 185,
 	AimTargetPart = "Head",
 	SingleShot = false,
 	FOVRadius = 180,
@@ -1053,7 +1054,7 @@ local function isTargetVisibleWallcheck(targetChar, aimPos)
 	return false
 end
 
-local function computeAimPos(targetCharOrRoot)
+local function computeAimPos(targetCharOrRoot, originPos)
 	if not targetCharOrRoot then return nil end
 	local tRoot = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot or getRootPart(targetCharOrRoot)
 	local tChar = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot.Parent or targetCharOrRoot
@@ -1067,7 +1068,24 @@ local function computeAimPos(targetCharOrRoot)
 		end
 	end
 
-	return aimPart.Position
+	local basePos = aimPart.Position
+	local projSpeed = tonumber(Config.ProjectileSpeed) or 0
+	if projSpeed > 15 and tRoot.AssemblyLinearVelocity then
+		local startPt = originPos
+		if not startPt then
+			local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
+			startPt = myRoot and myRoot.Position or (Camera and Camera.CFrame.Position)
+		end
+		if startPt then
+			local dist = (basePos - startPt).Magnitude
+			local travelTime = math.clamp(dist / projSpeed, 0, 0.65)
+			local vel = tRoot.AssemblyLinearVelocity
+			local flatVel = Vector3.new(vel.X, math.clamp(vel.Y, -25, 25), vel.Z)
+			basePos = basePos + (flatVel * travelTime)
+		end
+	end
+
+	return basePos
 end
 
 local function fireKnifeThrowRemote(remote, originCF, targetPos)
@@ -1329,30 +1347,35 @@ local function getClosestGunTarget(preferMurderer)
 	if preferMurderer and murderer and murderer.Character then
 		local mRoot = getRootPart(murderer.Character)
 		if mRoot then
-			if not Config.ShowFOV or not Camera then
-				return murderer
-			end
-			local screenPos, onScreen = Camera:WorldToViewportPoint(mRoot.Position)
-			if onScreen then
-				local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
-				if (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude <= Config.FOVRadius then
+			local mAim = computeAimPos(murderer.Character)
+			if not mAim or isTargetVisibleWallcheck(murderer.Character, mAim) then
+				if not Config.ShowFOV or not Camera then
 					return murderer
+				end
+				local screenPos, onScreen = Camera:WorldToViewportPoint(mRoot.Position)
+				if onScreen then
+					local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+					if (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude <= Config.FOVRadius then
+						return murderer
+					end
 				end
 			end
 		end
 	end
 
+	if not Camera then return murderer end
+	local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
 	local bestTarget = nil
-	if Camera then
-		local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
-		local bestScreenDist = math.huge
+	local bestScreenDist = math.huge
 
-		for _, p in ipairs(Players:GetPlayers()) do
-			if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
-				local tRoot = getRootPart(p.Character)
-				if tRoot then
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
+			local tRoot = getRootPart(p.Character)
+			if tRoot then
+				local aimPt = computeAimPos(p.Character)
+				if not aimPt or isTargetVisibleWallcheck(p.Character, aimPt) then
 					local screenPos, onScreen = Camera:WorldToViewportPoint(tRoot.Position)
-					if onScreen and screenPos.Z > 0 then
+					if onScreen then
 						local sDist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
 						if (not Config.ShowFOV or sDist <= Config.FOVRadius) and sDist < bestScreenDist then
 							bestScreenDist = sDist
@@ -1364,30 +1387,7 @@ local function getClosestGunTarget(preferMurderer)
 		end
 	end
 
-	if bestTarget then
-		return bestTarget
-	end
-
-	if murderer and murderer.Character and getRootPart(murderer.Character) then
-		return murderer
-	end
-
-	local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
-	local nearestWorldDist = math.huge
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
-			local tRoot = getRootPart(p.Character)
-			if tRoot then
-				local d = myRoot and (myRoot.Position - tRoot.Position).Magnitude or 0
-				if d < nearestWorldDist then
-					nearestWorldDist = d
-					bestTarget = p
-				end
-			end
-		end
-	end
-
-	return bestTarget
+	return bestTarget or murderer
 end
 
 local function getGunDrop()
@@ -2085,20 +2085,19 @@ local function getClosestKnifeTarget(maxRange)
 	local bestTarget = nil
 	local bestDist = math.huge
 
-	if Camera then
-		for _, p in ipairs(Players:GetPlayers()) do
-			if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
-				local tRoot = getRootPart(p.Character)
-				if tRoot then
-					local worldDist = (root.Position - tRoot.Position).Magnitude
-					if not maxRange or worldDist <= maxRange then
-						local screenPos, onScreen = Camera:WorldToViewportPoint(tRoot.Position)
-						if onScreen and screenPos.Z > 0 then
-							local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
-							if (not Config.ShowFOV or screenDist <= Config.FOVRadius) and screenDist < bestDist then
-								bestDist = screenDist
-								bestTarget = p
-							end
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
+			local tRoot = getRootPart(p.Character)
+			if tRoot then
+				local worldDist = (root.Position - tRoot.Position).Magnitude
+				if not maxRange or worldDist <= maxRange then
+					local aimPt = computeAimPos(p.Character, root.Position)
+					if not aimPt or isTargetVisibleWallcheck(p.Character, aimPt) then
+						local screenPos = Camera:WorldToViewportPoint(tRoot.Position)
+						local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+						if (not Config.ShowFOV or screenDist <= Config.FOVRadius) and screenDist < bestDist then
+							bestDist = screenDist
+							bestTarget = p
 						end
 					end
 				end
@@ -2114,8 +2113,11 @@ local function getClosestKnifeTarget(maxRange)
 				if tRoot then
 					local d = (root.Position - tRoot.Position).Magnitude
 					if (not maxRange or d <= maxRange) and d < minDist then
-						minDist = d
-						bestTarget = p
+						local aimPt = computeAimPos(p.Character, root.Position)
+						if not aimPt or isTargetVisibleWallcheck(p.Character, aimPt) then
+							minDist = d
+							bestTarget = p
+						end
 					end
 				end
 			end
@@ -2807,33 +2809,29 @@ local function rewriteAimArgs(args, aimPos)
 	if type(args) ~= "table" or #args == 0 or not aimPos then
 		return false
 	end
-	local copy = {}
-	for i = 1, #args do
-		copy[i] = args[i]
-	end
 	local targetCF = CFrame.new(aimPos)
-	for i = 1, #copy do
-		local v = copy[i]
+	for i = 1, #args do
+		local v = args[i]
 		if typeof(v) == "CFrame" and i >= 2 then
-			copy[i] = targetCF
-			return true, copy
+			args[i] = targetCF
+			return true
 		elseif typeof(v) == "Vector3" and i >= 2 then
-			copy[i] = aimPos
-			return true, copy
+			args[i] = aimPos
+			return true
 		end
 	end
-	for i = 1, #copy do
-		local v = copy[i]
+	for i = 1, #args do
+		local v = args[i]
 		if typeof(v) == "CFrame" then
-			copy[i] = targetCF
-			return true, copy
+			args[i] = targetCF
+			return true
 		elseif typeof(v) == "Vector3" then
-			copy[i] = aimPos
-			return true, copy
+			args[i] = aimPos
+			return true
 		end
 	end
-	copy[#copy + 1] = targetCF
-	return true, copy
+	args[#args + 1] = targetCF
+	return true
 end
 
 local silentAimHookActive = true
@@ -2842,32 +2840,28 @@ if hookmetamethod and getnamecallmethod then
 	oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
 		local method = getnamecallmethod()
 
-		if silentAimHookActive and not checkcaller() and typeof(self) == "Instance"
-			and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction"))
-			and (method == "FireServer" or method == "InvokeServer") then
+		if silentAimHookActive and not checkcaller() and (method == "FireServer" or method == "InvokeServer") then
 			local remoteName = string.lower(tostring(self.Name))
 			if (remoteName == "knifethrown" or string.find(remoteName, "throw", 1, true)) and (Config.KnifeSilentAim or Config.AutoSilentKnife) then
+				local args = {...}
 				local target = getClosestKnifeTarget()
 				if target and target.Character then
-					local aimPos = computeAimPos(target.Character)
-					if aimPos and isTargetVisibleWallcheck(target.Character, aimPos) then
-						local okRewrite, newArgs = rewriteAimArgs({...}, aimPos)
-						if okRewrite and newArgs then
-							if setnamecallmethod then setnamecallmethod(method) end
-							return oldNamecall(self, unpack(newArgs))
-						end
+					local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
+					local aimPos = computeAimPos(target.Character, myRoot and myRoot.Position)
+					if aimPos and isTargetVisibleWallcheck(target.Character, aimPos) and rewriteAimArgs(args, aimPos) then
+						if setnamecallmethod then setnamecallmethod(method) end
+						return oldNamecall(self, unpack(args))
 					end
 				end
 			elseif (remoteName == "shoot" or string.find(remoteName, "shoot", 1, true) or string.find(remoteName, "fire", 1, true)) and Config.SilentAim then
+				local args = {...}
 				local target = getClosestGunTarget(true)
 				if target and target.Character then
-					local aimPos = computeAimPos(target.Character)
-					if aimPos and isTargetVisibleWallcheck(target.Character, aimPos) then
-						local okRewrite, newArgs = rewriteAimArgs({...}, aimPos)
-						if okRewrite and newArgs then
-							if setnamecallmethod then setnamecallmethod(method) end
-							return oldNamecall(self, unpack(newArgs))
-						end
+					local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
+					local aimPos = computeAimPos(target.Character, myRoot and myRoot.Position)
+					if aimPos and isTargetVisibleWallcheck(target.Character, aimPos) and rewriteAimArgs(args, aimPos) then
+						if setnamecallmethod then setnamecallmethod(method) end
+						return oldNamecall(self, unpack(args))
 					end
 				end
 			end
@@ -4165,14 +4159,15 @@ local function Main()
 	ctrls.AutoShoot = toggleRow(combatLeft, 2, "Auto Shoot", "Auto-fires revolver with silent aim", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
 	ctrls.SilentAim = toggleRow(combatLeft, 3, "Silent Aim", "Redirects gun shots to target aim point", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
 	ctrls.Wallcheck = toggleRow(combatLeft, 4, "Wallcheck", "Checks line of sight without blocking shots", nil, function(v) Config.Wallcheck = v end, Config.Wallcheck)
-	ctrls.AimTargetPart = dropdownRow(combatLeft, 5, "Aim Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
-	ctrls.SingleShot = toggleRow(combatLeft, 6, "Single Shot", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
-	ctrls.GrabGunAuto = toggleRow(combatLeft, 7, "Auto Grab Gun", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
-	ctrls.GunAutoEquip = toggleRow(combatLeft, 8, "Gun Auto-Equip", "Equips gun right after grabbing it", nil, function(v) Config.GunAutoEquip = v end, Config.GunAutoEquip)
-	ctrls.GunDropReturnSafe = toggleRow(combatLeft, 9, "Gun Grab Safe Return", "Returns to safe spot after grabbing gun", nil, function(v) Config.GunDropReturnSafe = v end, Config.GunDropReturnSafe)
-	ctrls.ShowFOV = toggleRow(combatLeft, 10, "Show FOV", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
-	ctrls.FOVRadius = sliderRow(combatLeft, 11, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
-	ctrls.GunGrabDist = sliderRow(combatLeft, 12, "Grab Gun Range", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
+	ctrls.ProjectileSpeed = sliderRow(combatLeft, 5, "Projectile Speed", 40, 400, Config.ProjectileSpeed, " st/s", function(v) Config.ProjectileSpeed = v end)
+	ctrls.AimTargetPart = dropdownRow(combatLeft, 6, "Aim Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
+	ctrls.SingleShot = toggleRow(combatLeft, 7, "Single Shot", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
+	ctrls.GrabGunAuto = toggleRow(combatLeft, 8, "Auto Grab Gun", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
+	ctrls.GunAutoEquip = toggleRow(combatLeft, 9, "Gun Auto-Equip", "Equips gun right after grabbing it", nil, function(v) Config.GunAutoEquip = v end, Config.GunAutoEquip)
+	ctrls.GunDropReturnSafe = toggleRow(combatLeft, 10, "Gun Grab Safe Return", "Returns to safe spot after grabbing gun", nil, function(v) Config.GunDropReturnSafe = v end, Config.GunDropReturnSafe)
+	ctrls.ShowFOV = toggleRow(combatLeft, 11, "Show FOV", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
+	ctrls.FOVRadius = sliderRow(combatLeft, 12, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
+	ctrls.GunGrabDist = sliderRow(combatLeft, 13, "Grab Gun Range", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
 
 	buttonRow(combatRight, 1, "KILL SHERIFF", C.row, Actions.KillSheriff)
 	buttonRow(combatRight, 2, "KILL MURDER", C.row, Actions.KillMurder)
@@ -5345,7 +5340,7 @@ local function Main()
 			ringFrame.BorderSizePixel = 0
 			ringFrame.Parent = auraRingGui
 
-			local cornerObj = Instance.new("UICner")
+			local cornerObj = Instance.new("UICorner")
 			cornerObj.CornerRadius = UDim.new(1, 0)
 			cornerObj.Parent = ringFrame
 
@@ -5522,7 +5517,7 @@ local function Main()
 		if Config.Aimbot and Camera and hum and hum.Health > 0 and not isFlinging then
 			local aimTarget = getMurdererAimTarget()
 			if aimTarget and aimTarget.Character then
-				local aimPos = computeAimPos(aimTarget.Character)
+				local aimPos = computeAimPos(aimTarget.Character, root and root.Position)
 				if aimPos then
 					local camPos = Camera.CFrame.Position
 					local desiredCF = CFrame.lookAt(camPos, aimPos)
@@ -5687,7 +5682,7 @@ local function Main()
 			if gun then
 				local target = getClosestGunTarget(true)
 				if target and target.Character and isPlayerAlive(target) then
-					local aimPos = computeAimPos(target.Character)
+					local aimPos = computeAimPos(target.Character, root.Position)
 					if aimPos and fireGunAtPosition(gun, root, aimPos) then
 						lastShootTick = now
 						if Config.SingleShot then
@@ -5708,7 +5703,7 @@ local function Main()
 				if remote and target and target.Character and isPlayerAlive(target) then
 					local originPart = getKnifeOriginPart(knife, root)
 					local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
-					local aimPos = computeAimPos(target.Character)
+					local aimPos = computeAimPos(target.Character, root.Position)
 					if aimPos and fireKnifeThrowRemote(remote, originCF, aimPos) then
 						lastKnifeTick = now
 					end
@@ -5728,7 +5723,7 @@ local function Main()
 								local remote = getKnifeThrowRemote(knife)
 								local originPart = getKnifeOriginPart(knife, root)
 								local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
-								local aimPos = computeAimPos(p.Character)
+								local aimPos = computeAimPos(p.Character, root.Position)
 								if remote and aimPos and fireKnifeThrowRemote(remote, originCF, aimPos) then
 									hitAny = true
 								end
