@@ -40,7 +40,6 @@ local Config = {
 	Aimbot = false,
 	AutoShoot = false,
 	SilentAim = true,
-	Wallcheck = false,
 	ProjectileSpeed = 185,
 	AimTargetPart = "Head",
 	SingleShot = false,
@@ -88,7 +87,7 @@ local Config = {
 	FreeXRay = false,
 	RoundHUD = true,
 
-	FlingPower = 155,
+	FlingPower = 185,
 	LoopFlingTarget = false,
 
 	FakeDead = false,
@@ -240,7 +239,6 @@ local selectedFlingPlayerName = nil
 local lastWallHopTick = 0
 local lastGunDropAlerted = nil
 local lastEscapeTick = 0
-local lastBagNotifyTick = 0
 local scriptActive = true
 
 -- ESP STATE VARIABLES
@@ -1010,48 +1008,6 @@ local function getKnifeOriginPart(knife, root)
 	return root
 end
 
-local function isTargetVisibleWallcheck(targetChar, aimPos)
-	if not Config.Wallcheck then return true end
-	local myChar = LocalPlayer and LocalPlayer.Character
-	local myRoot = getRootPart(myChar)
-	if not myRoot or not targetChar or not aimPos then return true end
-
-	local myHead = myChar and myChar:FindFirstChild("Head")
-	local origin = (myHead and myHead:IsA("BasePart") and myHead.Position) or (myRoot.Position + Vector3.new(0, 1.5, 0))
-	local direction = aimPos - origin
-	if direction.Magnitude < 1 then return true end
-
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	local ignore = {myChar}
-	if espFolder then table.insert(ignore, espFolder) end
-	params.FilterDescendantsInstances = ignore
-	params.IgnoreWater = true
-
-	local ok, result = pcall(function()
-		return Workspace:Raycast(origin, direction, params)
-	end)
-	if not ok or not result or not result.Instance then
-		return true
-	end
-
-	local hitInst = result.Instance
-	if hitInst:IsDescendantOf(targetChar) then
-		return true
-	end
-
-	if hitInst:IsA("BasePart") and (not hitInst.CanCollide or hitInst.Transparency >= 0.85) then
-		return true
-	end
-
-	local targetPlayer = Players:GetPlayerFromCharacter(targetChar)
-	if targetPlayer and targetPlayer.Character and hitInst.Parent == targetPlayer.Character then
-		return true
-	end
-
-	return false
-end
-
 local function computeAimPos(targetCharOrRoot, originPos)
 	if not targetCharOrRoot then return nil end
 	local tRoot = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot or getRootPart(targetCharOrRoot)
@@ -1345,17 +1301,14 @@ local function getClosestGunTarget(preferMurderer)
 	if preferMurderer and murderer and murderer.Character then
 		local mRoot = getRootPart(murderer.Character)
 		if mRoot then
-			local mAim = computeAimPos(murderer.Character)
-			if not mAim or isTargetVisibleWallcheck(murderer.Character, mAim) then
-				if not Config.ShowFOV or not Camera then
+			if not Config.ShowFOV or not Camera then
+				return murderer
+			end
+			local screenPos, onScreen = Camera:WorldToViewportPoint(mRoot.Position)
+			if onScreen then
+				local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+				if (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude <= Config.FOVRadius then
 					return murderer
-				end
-				local screenPos, onScreen = Camera:WorldToViewportPoint(mRoot.Position)
-				if onScreen then
-					local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
-					if (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude <= Config.FOVRadius then
-						return murderer
-					end
 				end
 			end
 		end
@@ -1370,15 +1323,12 @@ local function getClosestGunTarget(preferMurderer)
 		if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
 			local tRoot = getRootPart(p.Character)
 			if tRoot then
-				local aimPt = computeAimPos(p.Character)
-				if not aimPt or isTargetVisibleWallcheck(p.Character, aimPt) then
-					local screenPos, onScreen = Camera:WorldToViewportPoint(tRoot.Position)
-					if onScreen then
-						local sDist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
-						if (not Config.ShowFOV or sDist <= Config.FOVRadius) and sDist < bestScreenDist then
-							bestScreenDist = sDist
-							bestTarget = p
-						end
+				local screenPos, onScreen = Camera:WorldToViewportPoint(tRoot.Position)
+				if onScreen then
+					local sDist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+					if (not Config.ShowFOV or sDist <= Config.FOVRadius) and sDist < bestScreenDist then
+						bestScreenDist = sDist
+						bestTarget = p
 					end
 				end
 			end
@@ -1836,6 +1786,26 @@ end
 
 local Actions = {}
 
+function Actions.GetGun()
+	local char = LocalPlayer and LocalPlayer.Character
+	local root = getRootPart(char)
+	if not char or not root then
+		SendNotification("Get Gun", "Character not ready.", 2)
+		return
+	end
+
+	local dropObj = getGunDrop()
+	local gunDropPart = getGunDropPart(dropObj)
+	if not gunDropPart then
+		SendNotification("Get Gun", "No dropped gun found on map.", 2)
+		return
+	end
+
+	interactWithGunDrop(gunDropPart, dropObj)
+	local dist = math.floor((root.Position - gunDropPart.Position).Magnitude)
+	SendNotification("Get Gun", "Attempted remote grab (" .. tostring(dist) .. "m away)!", 2)
+end
+
 function Actions.AnnounceRolesInChat()
 	UpdateRolesESP()
 	local murderer, sheriff = getRolePlayers()
@@ -2089,14 +2059,11 @@ local function getClosestKnifeTarget(maxRange)
 			if tRoot then
 				local worldDist = (root.Position - tRoot.Position).Magnitude
 				if not maxRange or worldDist <= maxRange then
-					local aimPt = computeAimPos(p.Character, root.Position)
-					if not aimPt or isTargetVisibleWallcheck(p.Character, aimPt) then
-						local screenPos = Camera:WorldToViewportPoint(tRoot.Position)
-						local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
-						if (not Config.ShowFOV or screenDist <= Config.FOVRadius) and screenDist < bestDist then
-							bestDist = screenDist
-							bestTarget = p
-						end
+					local screenPos = Camera:WorldToViewportPoint(tRoot.Position)
+					local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+					if (not Config.ShowFOV or screenDist <= Config.FOVRadius) and screenDist < bestDist then
+						bestDist = screenDist
+						bestTarget = p
 					end
 				end
 			end
@@ -2111,11 +2078,8 @@ local function getClosestKnifeTarget(maxRange)
 				if tRoot then
 					local d = (root.Position - tRoot.Position).Magnitude
 					if (not maxRange or d <= maxRange) and d < minDist then
-						local aimPt = computeAimPos(p.Character, root.Position)
-						if not aimPt or isTargetVisibleWallcheck(p.Character, aimPt) then
-							minDist = d
-							bestTarget = p
-						end
+						minDist = d
+						bestTarget = p
 					end
 				end
 			end
@@ -2249,7 +2213,7 @@ function Actions.TeleportToLobby()
 	end
 end
 
--- RELIABLE NO-SHAKE FLING ENGINE V4 (SOLID CONTACT + STUCK-LOCK GUARD + AUTO RETRY)
+-- UPGRADED MOVING-TARGET FLING ENGINE V5 (VELOCITY PREDICTION + TIGHT LOCK + RETRY)
 local function cleanupFlingMovers(root)
 	if not root then return end
 	for _, obj in ipairs(root:GetChildren()) do
@@ -2286,14 +2250,17 @@ local function ensureTargetCollidable(tChar, tRoot)
 				or tPart.Name == "Right Leg"
 				or tPart.Name == "LeftUpperLeg"
 				or tPart.Name == "RightUpperLeg" then
-				pcall(function() tPart.CanCollide = true end)
+				pcall(function()
+					tPart.CanCollide = true
+					tPart.Anchored = false
+				end)
 			end
 		end
 	end
 end
 
 local function flingCharacter(targetPlayerOrChar)
-	if isFlinging and (tick() - flingStartedAt) > 2.2 then
+	if isFlinging and (tick() - flingStartedAt) > 2.5 then
 		isFlinging = false
 	end
 	if isFlinging then return end
@@ -2394,9 +2361,9 @@ local function flingCharacter(targetPlayerOrChar)
 	end
 
 	local ranOk, runErr = pcall(function()
-		local power = math.clamp(tonumber(Config.FlingPower) or 155, 35, 300)
-		local spinSpeed = math.max(power * 2400, 280000)
-		local launchSpeed = math.max(power * 1050, 145000)
+		local power = math.clamp(tonumber(Config.FlingPower) or 185, 35, 300)
+		local spinSpeed = math.max(power * 2800, 320000)
+		local launchSpeed = math.max(power * 1250, 175000)
 
 		refreshFlingOwnership()
 		cleanupFlingMovers(root)
@@ -2412,7 +2379,7 @@ local function flingCharacter(targetPlayerOrChar)
 					child.CanCollide = isCore
 					child.Massless = false
 					if isCore then
-						child.CustomPhysicalProperties = PhysicalProperties.new(100, 0.35, 1.0, 1.0, 1.0)
+						child.CustomPhysicalProperties = PhysicalProperties.new(100, 0.45, 1.0, 1.0, 1.0)
 					end
 				end)
 			end
@@ -2420,22 +2387,23 @@ local function flingCharacter(targetPlayerOrChar)
 
 		local bAV = Instance.new("BodyAngularVelocity")
 		bAV.Name = "FlingTorque"
-		bAV.AngularVelocity = Vector3.new(spinSpeed, spinSpeed * 2.8, spinSpeed)
+		bAV.AngularVelocity = Vector3.new(spinSpeed, spinSpeed * 3.1, spinSpeed)
 		bAV.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
 		bAV.P = 1e9
 		bAV.Parent = root
 
 		local bV = Instance.new("BodyVelocity")
 		bV.Name = "FlingVelocity"
-		bV.Velocity = Vector3.new(launchSpeed, launchSpeed * 1.15, launchSpeed)
+		bV.Velocity = Vector3.new(launchSpeed, launchSpeed * 1.25, launchSpeed)
 		bV.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
 		bV.P = 1e9
 		bV.Parent = root
 
-		local function runContactPass(passDuration)
+		local function runContactPass(passDuration, leadMult)
 			local startTime = tick()
 			local tickCount = 0
 			local launched = false
+			local lastTargetPos = tRoot.Position
 
 			while (tick() - startTime) < passDuration and scriptActive do
 				tickCount = tickCount + 1
@@ -2461,41 +2429,49 @@ local function flingCharacter(targetPlayerOrChar)
 				refreshFlingOwnership()
 
 				local tVel = tRoot.AssemblyLinearVelocity or Vector3.zero
-				local leadPos = tRoot.Position + (tVel * 0.09)
-				local theta = tickCount * 2.45
-				local orbitRadius = (tickCount % 3 == 0) and 0.04 or 0.24
-				local contactPos = leadPos + Vector3.new(math.cos(theta) * orbitRadius, -0.04, math.sin(theta) * orbitRadius)
+				local frameDeltaVel = (tRoot.Position - lastTargetPos) / math.max(RunService.Heartbeat:Wait(), 0.008)
+				lastTargetPos = tRoot.Position
+				local effectiveVel = (tVel.Magnitude > frameDeltaVel.Magnitude) and tVel or frameDeltaVel
+				local leadPos = tRoot.Position + (effectiveVel * (0.12 * (leadMult or 1)))
+
+				local theta = tickCount * 2.75
+				local orbitRadius = (tickCount % 2 == 0) and 0.05 or 0.16
+				local contactPos = leadPos + Vector3.new(math.cos(theta) * orbitRadius, -0.05, math.sin(theta) * orbitRadius)
 
 				local flingVec = Vector3.new(
 					math.cos(theta) * launchSpeed,
-					launchSpeed * 1.2,
+					launchSpeed * 1.35,
 					math.sin(theta) * launchSpeed
 				)
 
-				root.CFrame = CFrame.new(contactPos, leadPos) * CFrame.Angles(theta, theta * 2.1, theta * 0.9)
+				root.CFrame = CFrame.new(contactPos, leadPos + effectiveVel * 0.05) * CFrame.Angles(theta, theta * 2.3, theta * 1.1)
 				bV.Velocity = flingVec
-				bAV.AngularVelocity = Vector3.new(spinSpeed, spinSpeed * 2.8, spinSpeed)
+				bAV.AngularVelocity = Vector3.new(spinSpeed, spinSpeed * 3.1, spinSpeed)
 				root.AssemblyLinearVelocity = flingVec
 				root.AssemblyAngularVelocity = bAV.AngularVelocity
 
-				if (root.Position - tRoot.Position).Magnitude < 6.5 then
-					fireTouch(root, tRoot)
+				fireTouch(root, tRoot)
+				local tTorso = tChar and (tChar:FindFirstChild("Torso") or tChar:FindFirstChild("UpperTorso"))
+				if tTorso and tTorso:IsA("BasePart") then
+					fireTouch(root, tTorso)
 				end
 
-				if tRoot.AssemblyLinearVelocity.Magnitude > 35 then
+				if tRoot.AssemblyLinearVelocity.Magnitude > 38 then
 					launched = true
 				end
-
-				RunService.Heartbeat:Wait()
 			end
 
 			return launched
 		end
 
-		local didLaunch = runContactPass(0.55)
+		local didLaunch = runContactPass(0.65, 1.0)
 		if not didLaunch and scriptActive then
-			task.wait(0.06)
-			runContactPass(0.45)
+			task.wait(0.03)
+			didLaunch = runContactPass(0.55, 1.35)
+		end
+		if not didLaunch and scriptActive then
+			task.wait(0.03)
+			runContactPass(0.45, 1.6)
 		end
 
 		pcall(function() bAV:Destroy() end)
@@ -2504,12 +2480,12 @@ local function flingCharacter(targetPlayerOrChar)
 
 	restoreState()
 	if not ranOk then
-		warn("[No-Shake Fling V4] Recovered safely: " .. tostring(runErr))
+		warn("[Upgraded Fling V5] Recovered safely: " .. tostring(runErr))
 	end
 end
 
 function Actions.FlingMurder()
-	if isFlinging and (tick() - flingStartedAt) > 2.2 then
+	if isFlinging and (tick() - flingStartedAt) > 2.5 then
 		isFlinging = false
 	end
 	if isFlinging then
@@ -2532,7 +2508,7 @@ function Actions.FlingMurder()
 end
 
 function Actions.FlingSheriff()
-	if isFlinging and (tick() - flingStartedAt) > 2.2 then
+	if isFlinging and (tick() - flingStartedAt) > 2.5 then
 		isFlinging = false
 	end
 	if isFlinging then
@@ -2555,7 +2531,7 @@ function Actions.FlingSheriff()
 end
 
 function Actions.FlingSelected()
-	if isFlinging and (tick() - flingStartedAt) > 2.2 then
+	if isFlinging and (tick() - flingStartedAt) > 2.5 then
 		isFlinging = false
 	end
 	if isFlinging then
@@ -2846,7 +2822,7 @@ if hookmetamethod and getnamecallmethod then
 				if target and target.Character then
 					local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
 					local aimPos = computeAimPos(target.Character, myRoot and myRoot.Position)
-					if aimPos and isTargetVisibleWallcheck(target.Character, aimPos) and rewriteAimArgs(args, aimPos) then
+					if aimPos and rewriteAimArgs(args, aimPos) then
 						if setnamecallmethod then setnamecallmethod(method) end
 						return oldNamecall(self, unpack(args))
 					end
@@ -2857,7 +2833,7 @@ if hookmetamethod and getnamecallmethod then
 				if target and target.Character then
 					local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
 					local aimPos = computeAimPos(target.Character, myRoot and myRoot.Position)
-					if aimPos and isTargetVisibleWallcheck(target.Character, aimPos) and rewriteAimArgs(args, aimPos) then
+					if aimPos and rewriteAimArgs(args, aimPos) then
 						if setnamecallmethod then setnamecallmethod(method) end
 						return oldNamecall(self, unpack(args))
 					end
@@ -4156,11 +4132,11 @@ local function Main()
 	ctrls.Aimbot = toggleRow(combatLeft, 1, "Aimbot", "Smoothly aims camera toward Murderer in FOV", nil, function(v) Config.Aimbot = v end, Config.Aimbot)
 	ctrls.AutoShoot = toggleRow(combatLeft, 2, "Auto Shoot", "Auto-fires revolver with silent aim", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
 	ctrls.SilentAim = toggleRow(combatLeft, 3, "Silent Aim", "Redirects gun shots to target aim point", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
-	ctrls.Wallcheck = toggleRow(combatLeft, 4, "Wallcheck", "Checks line of sight without blocking shots", nil, function(v) Config.Wallcheck = v end, Config.Wallcheck)
-	ctrls.ProjectileSpeed = sliderRow(combatLeft, 5, "Projectile Speed", 40, 400, Config.ProjectileSpeed, " st/s", function(v) Config.ProjectileSpeed = v end)
-	ctrls.AimTargetPart = dropdownRow(combatLeft, 6, "Aim Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
-	ctrls.SingleShot = toggleRow(combatLeft, 7, "Single Shot", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
-	ctrls.GrabGunAuto = toggleRow(combatLeft, 8, "Auto Grab Gun", "Remotely grabs dropped gun without teleporting", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
+	ctrls.ProjectileSpeed = sliderRow(combatLeft, 4, "Projectile Speed", 40, 400, Config.ProjectileSpeed, " st/s", function(v) Config.ProjectileSpeed = v end)
+	ctrls.AimTargetPart = dropdownRow(combatLeft, 5, "Aim Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
+	ctrls.SingleShot = toggleRow(combatLeft, 6, "Single Shot", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
+	ctrls.GrabGunAuto = toggleRow(combatLeft, 7, "Auto Grab Gun", "Remotely grabs dropped gun without teleporting", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
+	buttonRow(combatLeft, 8, "GET GUN", C.row, Actions.GetGun)
 	ctrls.ShowFOV = toggleRow(combatLeft, 9, "Show FOV", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
 	ctrls.FOVRadius = sliderRow(combatLeft, 10, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
 	ctrls.GunGrabDist = sliderRow(combatLeft, 11, "Grab Gun Range", 25, 1500, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
@@ -5446,7 +5422,7 @@ local function Main()
 		local hum = getHumanoid(char)
 		local now = tick()
 
-		if isFlinging and (now - flingStartedAt) > 2.2 then
+		if isFlinging and (now - flingStartedAt) > 2.5 then
 			isFlinging = false
 			flingStartedAt = 0
 		end
@@ -5501,7 +5477,7 @@ local function Main()
 		end
 
 		-- LOOP FLING TARGET
-		if Config.LoopFlingTarget and not isFlinging and (now - lastLoopFlingTick) > 1.15 and selectedFlingPlayerName and selectedFlingPlayerName ~= "None" then
+		if Config.LoopFlingTarget and not isFlinging and (now - lastLoopFlingTick) > 1.25 and selectedFlingPlayerName and selectedFlingPlayerName ~= "None" then
 			local targetPlayer = Players:FindFirstChild(selectedFlingPlayerName)
 			if targetPlayer and targetPlayer ~= LocalPlayer and targetPlayer.Character and isPlayerAlive(targetPlayer) then
 				lastLoopFlingTick = now
