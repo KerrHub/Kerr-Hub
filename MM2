@@ -47,8 +47,6 @@ local Config = {
 	FOVRadius = 180,
 	ShowFOV = false,
 	GrabGunAuto = false,
-	GunAutoEquip = true,
-	GunDropReturnSafe = true,
 	GunGrabDist = 300,
 
 	KillAll1s = false,
@@ -83,8 +81,6 @@ local Config = {
 	BoxESP = true,
 	HealthBarESP = true,
 	TracerESP = false,
-	BulletTracers = true,
-	TracerColorMode = "Accent",
 	GunDropESP = true,
 	ESPAlerts = true,
 	ESPDistanceMax = 650,
@@ -113,8 +109,6 @@ local Config = {
 	AntiFling = true,
 	Fullbright = false,
 	NoFog = false,
-	SkyEnabled = false,
-	SkyPreset = "Midnight Neon",
 	DisableParticles = false,
 	AntiAFK = true
 }
@@ -254,233 +248,6 @@ local Murder, Sheriff, Hero = nil, nil, nil
 local roles = {}
 local KnownMurderer = nil
 local ESPDrawings = {}
-
--- SKY & BULLET TRACER STATE
-local khAtmosphere = nil
-local khColorCorrection = nil
-local savedLightingState = {
-	Ambient = Lighting.Ambient,
-	OutdoorAmbient = Lighting.OutdoorAmbient,
-	ColorShift_Top = Lighting.ColorShift_Top,
-	ColorShift_Bottom = Lighting.ColorShift_Bottom,
-	Brightness = Lighting.Brightness,
-	FogEnd = Lighting.FogEnd,
-	FogColor = Lighting.FogColor
-}
-
-local SkyPresets = {
-	["Default"] = {
-		Ambient = Color3.fromRGB(128, 128, 128),
-		OutdoorAmbient = Color3.fromRGB(140, 140, 140),
-		Top = Color3.fromRGB(255, 255, 255),
-		Bottom = Color3.fromRGB(180, 180, 180),
-		Tint = Color3.fromRGB(255, 255, 255),
-		HazeColor = Color3.fromRGB(200, 200, 210),
-		Density = 0.05
-	},
-	["Midnight Neon"] = {
-		Ambient = Color3.fromRGB(56, 36, 92),
-		OutdoorAmbient = Color3.fromRGB(74, 46, 122),
-		Top = Color3.fromRGB(162, 108, 255),
-		Bottom = Color3.fromRGB(36, 22, 62),
-		Tint = Color3.fromRGB(218, 198, 255),
-		HazeColor = Color3.fromRGB(128, 86, 215),
-		Density = 0.22
-	},
-	["Sunset Synth"] = {
-		Ambient = Color3.fromRGB(110, 62, 86),
-		OutdoorAmbient = Color3.fromRGB(168, 92, 108),
-		Top = Color3.fromRGB(255, 138, 148),
-		Bottom = Color3.fromRGB(64, 34, 78),
-		Tint = Color3.fromRGB(255, 214, 206),
-		HazeColor = Color3.fromRGB(245, 135, 125),
-		Density = 0.2
-	},
-	["Arctic Daylight"] = {
-		Ambient = Color3.fromRGB(150, 178, 205),
-		OutdoorAmbient = Color3.fromRGB(175, 205, 232),
-		Top = Color3.fromRGB(185, 232, 255),
-		Bottom = Color3.fromRGB(145, 175, 205),
-		Tint = Color3.fromRGB(224, 246, 255),
-		HazeColor = Color3.fromRGB(170, 220, 248),
-		Density = 0.14
-	},
-	["Crimson Dusk"] = {
-		Ambient = Color3.fromRGB(95, 28, 38),
-		OutdoorAmbient = Color3.fromRGB(138, 38, 52),
-		Top = Color3.fromRGB(235, 68, 88),
-		Bottom = Color3.fromRGB(42, 14, 24),
-		Tint = Color3.fromRGB(255, 205, 210),
-		HazeColor = Color3.fromRGB(195, 52, 72),
-		Density = 0.22
-	}
-}
-
-local function cleanupSkyEffects()
-	if khAtmosphere then
-		pcall(function() khAtmosphere:Destroy() end)
-		khAtmosphere = nil
-	end
-	if khColorCorrection then
-		pcall(function() khColorCorrection:Destroy() end)
-		khColorCorrection = nil
-	end
-end
-
-local function updateSkyAndLighting()
-	if not scriptActive then
-		cleanupSkyEffects()
-		return
-	end
-
-	if Config.SkyEnabled then
-		local preset = SkyPresets[Config.SkyPreset] or SkyPresets["Midnight Neon"]
-
-		if not khAtmosphere or not khAtmosphere.Parent then
-			khAtmosphere = Instance.new("Atmosphere")
-			khAtmosphere.Name = "KerrHub_SkyAtmosphere"
-			khAtmosphere.Parent = Lighting
-		end
-		if not khColorCorrection or not khColorCorrection.Parent then
-			khColorCorrection = Instance.new("ColorCorrectionEffect")
-			khColorCorrection.Name = "KerrHub_SkyTint"
-			khColorCorrection.Parent = Lighting
-		end
-
-		pcall(function()
-			khAtmosphere.Density = preset.Density
-			khAtmosphere.Offset = 0.15
-			khAtmosphere.Color = preset.HazeColor
-			khAtmosphere.Decay = preset.Bottom
-			khAtmosphere.Glare = 0.12
-			khAtmosphere.Haze = 1.4
-
-			khColorCorrection.TintColor = preset.Tint
-			khColorCorrection.Saturation = 0.08
-			khColorCorrection.Contrast = 0.06
-			khColorCorrection.Enabled = true
-
-			if not Config.Fullbright then
-				Lighting.Ambient = preset.Ambient
-				Lighting.OutdoorAmbient = preset.OutdoorAmbient
-				Lighting.ColorShift_Top = preset.Top
-				Lighting.ColorShift_Bottom = preset.Bottom
-			end
-			if not Config.NoFog then
-				Lighting.FogColor = preset.HazeColor
-				Lighting.FogEnd = 900
-			end
-		end)
-	else
-		cleanupSkyEffects()
-		if not Config.Fullbright then
-			pcall(function()
-				Lighting.Ambient = savedLightingState.Ambient or Color3.fromRGB(128, 128, 128)
-				Lighting.OutdoorAmbient = savedLightingState.OutdoorAmbient or Color3.fromRGB(140, 140, 140)
-				Lighting.ColorShift_Top = savedLightingState.ColorShift_Top or Color3.fromRGB(255, 255, 255)
-				Lighting.ColorShift_Bottom = savedLightingState.ColorShift_Bottom or Color3.fromRGB(180, 180, 180)
-			end)
-		end
-		if not Config.NoFog then
-			pcall(function()
-				Lighting.FogEnd = savedLightingState.FogEnd or 1000
-				Lighting.FogColor = savedLightingState.FogColor or Color3.fromRGB(192, 192, 192)
-			end)
-		end
-	end
-end
-
-local function spawnBulletTracer(startPos, endPos, targetPlayer)
-	if not Config.BulletTracers or not scriptActive or not startPos or not endPos then
-		return
-	end
-	if (endPos - startPos).Magnitude < 0.5 then
-		return
-	end
-
-	local tracerColor = C.ACCENT
-	local mode = Config.TracerColorMode or "Accent"
-	if mode == "Cyan" then
-		tracerColor = Color3.fromRGB(80, 235, 255)
-	elseif mode == "Gold" then
-		tracerColor = Color3.fromRGB(255, 210, 70)
-	elseif mode == "Role" and targetPlayer then
-		local r = nil
-		pcall(function()
-			if getPlayerRole then
-				r = getPlayerRole(targetPlayer)
-			end
-		end)
-		if r == "Murderer" then
-			tracerColor = Color3.fromRGB(255, 65, 85)
-		elseif r == "Sheriff" then
-			tracerColor = Color3.fromRGB(80, 165, 255)
-		else
-			tracerColor = Color3.fromRGB(90, 245, 145)
-		end
-	end
-
-	task.spawn(function()
-		local host = espFolder or Workspace
-		local a0Part = Instance.new("Part")
-		a0Part.Name = "KerrHub_TracerA"
-		a0Part.Size = Vector3.new(0.05, 0.05, 0.05)
-		a0Part.Anchored = true
-		a0Part.CanCollide = false
-		a0Part.CanTouch = false
-		a0Part.CanQuery = false
-		a0Part.Transparency = 1
-		a0Part.CFrame = CFrame.new(startPos)
-		a0Part.Parent = host
-
-		local a1Part = Instance.new("Part")
-		a1Part.Name = "KerrHub_TracerB"
-		a1Part.Size = Vector3.new(0.05, 0.05, 0.05)
-		a1Part.Anchored = true
-		a1Part.CanCollide = false
-		a1Part.CanTouch = false
-		a1Part.CanQuery = false
-		a1Part.Transparency = 1
-		a1Part.CFrame = CFrame.new(endPos)
-		a1Part.Parent = host
-
-		local att0 = Instance.new("Attachment")
-		att0.Parent = a0Part
-
-		local att1 = Instance.new("Attachment")
-		att1.Parent = a1Part
-
-		local beam = Instance.new("Beam")
-		beam.Attachment0 = att0
-		beam.Attachment1 = att1
-		beam.Color = ColorSequence.new(tracerColor)
-		beam.LightEmission = 1
-		beam.LightInfluence = 0
-		beam.Width0 = 0.14
-		beam.Width1 = 0.06
-		beam.FaceCamera = true
-		beam.Transparency = NumberSequence.new(0.08)
-		beam.Parent = a0Part
-
-		local fadeTween = TweenService:Create(
-			beam,
-			TweenInfo.new(0.26, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{
-				Width0 = 0.01,
-				Width1 = 0.01,
-				Transparency = NumberSequence.new(1)
-			}
-		)
-		fadeTween:Play()
-		fadeTween.Completed:Wait()
-
-		pcall(function() beam:Destroy() end)
-		pcall(function() att0:Destroy() end)
-		pcall(function() att1:Destroy() end)
-		pcall(function() a0Part:Destroy() end)
-		pcall(function() a1Part:Destroy() end)
-	end)
-end
 
 -- MOBILE + PC FLY ENGINE (DIRECT BODY POSITION + ANCHOR/VELOCITY LOCK)
 local flyBodyPos = nil
@@ -1387,7 +1154,7 @@ local function classifyRoleText(val)
 	return nil
 end
 
-function getPlayerRole(p)
+local function getPlayerRole(p)
 	if not p then return "Innocent" end
 
 	if Murder and p.Name == Murder then
@@ -1510,33 +1277,32 @@ local function getGunOriginCFrame(gun, root)
 	return Camera and Camera.CFrame or CFrame.new()
 end
 
-local function fireGunAtPosition(gun, root, targetPos, targetPlayer)
+local function fireGunAtPosition(gun, root, targetPos)
 	if not gun or not targetPos then return false end
 	local shootRemote = getGunShootRemote(gun)
 	if not shootRemote then return false end
 	local originCF = getGunOriginCFrame(gun, root)
 	local targetCF = CFrame.new(targetPos)
-	local fired = false
 
 	if shootRemote:IsA("RemoteEvent") then
-		fired = pcall(function() shootRemote:FireServer(originCF, targetCF) end)
-		if not fired then
-			fired = pcall(function() shootRemote:FireServer(originCF, targetPos) end)
+		if pcall(function() shootRemote:FireServer(originCF, targetCF) end) then
+			return true
 		end
-		if not fired then
-			fired = pcall(function() shootRemote:FireServer(targetCF) end)
+		if pcall(function() shootRemote:FireServer(originCF, targetPos) end) then
+			return true
+		end
+		if pcall(function() shootRemote:FireServer(targetCF) end) then
+			return true
 		end
 	elseif shootRemote:IsA("RemoteFunction") then
-		fired = pcall(function() shootRemote:InvokeServer(originCF, targetCF) end)
-		if not fired then
-			fired = pcall(function() shootRemote:InvokeServer(originCF, targetPos) end)
+		if pcall(function() shootRemote:InvokeServer(originCF, targetCF) end) then
+			return true
+		end
+		if pcall(function() shootRemote:InvokeServer(originCF, targetPos) end) then
+			return true
 		end
 	end
-
-	if fired then
-		spawnBulletTracer(originCF.Position, targetPos, targetPlayer)
-	end
-	return fired
+	return false
 end
 
 -- AIMBOT ONLY TARGETS ALIVE MURDERER
@@ -2070,6 +1836,36 @@ end
 
 local Actions = {}
 
+function Actions.GrabGun()
+	local char = LocalPlayer and LocalPlayer.Character
+	local root = getRootPart(char)
+	local hum = getHumanoid(char)
+	if not char or not root or not hum or hum.Health <= 0 then
+		SendNotification("Grab Gun", "Character not ready.", 2)
+		return
+	end
+
+	local dropObj = getGunDrop()
+	local gunPart = getGunDropPart(dropObj)
+	if not gunPart or not gunPart.Parent then
+		SendNotification("Grab Gun", "No dropped gun found on map.", 2)
+		return
+	end
+
+	root.CFrame = gunPart.CFrame * CFrame.new(0, 1.2, 0)
+	interactWithGunDrop(gunPart, dropObj)
+	task.delay(0.15, function()
+		local gNow = getGunDrop()
+		local pNow = getGunDropPart(gNow)
+		local rNow = getRootPart(LocalPlayer and LocalPlayer.Character)
+		if pNow and pNow.Parent and rNow then
+			rNow.CFrame = pNow.CFrame * CFrame.new(0, 1.2, 0)
+			interactWithGunDrop(pNow, gNow)
+		end
+	end)
+	SendNotification("Grab Gun", "Grabbed dropped gun!", 2)
+end
+
 function Actions.AnnounceRolesInChat()
 	UpdateRolesESP()
 	local murderer, sheriff = getRolePlayers()
@@ -2386,7 +2182,6 @@ function Actions.ResetDefaults()
 	AutoFarm.CoinCheckInterval = Config.AutoFarmInterval
 	setFreeXRayEnabled(false)
 	stopFlyPhysics()
-	updateSkyAndLighting()
 	UpdateGunDropESP()
 	UpdateESPVisuals()
 	SyncUIWithConfig()
@@ -3093,10 +2888,6 @@ if hookmetamethod and getnamecallmethod then
 					local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
 					local aimPos = computeAimPos(target.Character, myRoot and myRoot.Position)
 					if aimPos and isTargetVisibleWallcheck(target.Character, aimPos) and rewriteAimArgs(args, aimPos) then
-						local startPos = (myRoot and myRoot.Position) or (Camera and Camera.CFrame.Position)
-						if startPos then
-							spawnBulletTracer(startPos, aimPos, target)
-						end
 						if setnamecallmethod then setnamecallmethod(method) end
 						return oldNamecall(self, unpack(args))
 					end
@@ -4399,12 +4190,11 @@ local function Main()
 	ctrls.ProjectileSpeed = sliderRow(combatLeft, 5, "Projectile Speed", 40, 400, Config.ProjectileSpeed, " st/s", function(v) Config.ProjectileSpeed = v end)
 	ctrls.AimTargetPart = dropdownRow(combatLeft, 6, "Aim Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
 	ctrls.SingleShot = toggleRow(combatLeft, 7, "Single Shot", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
-	ctrls.GrabGunAuto = toggleRow(combatLeft, 8, "Auto Grab Gun", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
-	ctrls.GunAutoEquip = toggleRow(combatLeft, 9, "Gun Auto-Equip", "Equips gun right after grabbing it", nil, function(v) Config.GunAutoEquip = v end, Config.GunAutoEquip)
-	ctrls.GunDropReturnSafe = toggleRow(combatLeft, 10, "Gun Grab Safe Return", "Returns to safe spot after grabbing gun", nil, function(v) Config.GunDropReturnSafe = v end, Config.GunDropReturnSafe)
-	ctrls.ShowFOV = toggleRow(combatLeft, 11, "Show FOV", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
-	ctrls.FOVRadius = sliderRow(combatLeft, 12, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
-	ctrls.GunGrabDist = sliderRow(combatLeft, 13, "Grab Gun Range", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
+	buttonRow(combatLeft, 8, "GRAB GUN", C.row, Actions.GrabGun)
+	ctrls.GrabGunAuto = toggleRow(combatLeft, 9, "Auto Grab Gun", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
+	ctrls.ShowFOV = toggleRow(combatLeft, 10, "Show FOV", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
+	ctrls.FOVRadius = sliderRow(combatLeft, 11, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
+	ctrls.GunGrabDist = sliderRow(combatLeft, 12, "Grab Gun Range", 25, 99999, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
 
 	buttonRow(combatRight, 1, "KILL SHERIFF", C.row, Actions.KillSheriff)
 	buttonRow(combatRight, 2, "KILL MURDER", C.row, Actions.KillMurder)
@@ -4524,10 +4314,10 @@ local function Main()
 		AutoFarm.CoinCheckInterval = value
 	end, true)
 
-	-- 3. VISUALS TAB (HIGHLIGHTI ESP + BOX ESP + BULLET TRACERS)
+	-- 3. VISUALS TAB (HIGHLIGHTI ESP + BOX ESP)
 	local visualsTab = newTab("Visuals", 3)
 	local visualsLeft = column(visualsTab, 0, 0.5, "HIGHLIGHTI & BOX ESP")
-	local visualsRight = column(visualsTab, 0.5, 0.5, "TRACERS, WORLD & ALERTS")
+	local visualsRight = column(visualsTab, 0.5, 0.5, "WORLD, HUD & ALERTS")
 
 	ctrls.HighlightIESP = toggleRow(visualsLeft, 1, "HighlightI ESP", "3D role highlight chams for Murder, Sheriff, Hero & Innocent", nil, function(v)
 		Config.HighlightIESP = v
@@ -4553,29 +4343,23 @@ local function Main()
 		Config.ESPAlerts = v
 	end, Config.ESPAlerts)
 
-	ctrls.BulletTracers = toggleRow(visualsRight, 1, "Bullet Tracers", "Draws glowing beam trails on shots", nil, function(v)
-		Config.BulletTracers = v
-	end, Config.BulletTracers)
-	ctrls.TracerColorMode = dropdownRow(visualsRight, 2, "Tracer Color", {"Accent", "Role", "Cyan", "Gold"}, Config.TracerColorMode, function(v)
-		Config.TracerColorMode = v
-	end)
-	ctrls.RoundHUD = toggleRow(visualsRight, 3, "Round Timer & Alive HUD", "Shows round timer, Innocents & Sheriff status", nil, function(v)
+	ctrls.RoundHUD = toggleRow(visualsRight, 1, "Round Timer & Alive HUD", "Shows round timer, Innocents & Sheriff status", nil, function(v)
 		Config.RoundHUD = v
 		if hudFrame then hudFrame.Visible = v end
 	end, Config.RoundHUD)
-	ctrls.GunDropESP = toggleRow(visualsRight, 4, "GunDrop Highlight", "Highlights dropped gun in gold", nil, function(v)
+	ctrls.GunDropESP = toggleRow(visualsRight, 2, "GunDrop Highlight", "Highlights dropped gun in gold", nil, function(v)
 		Config.GunDropESP = v
 		UpdateGunDropESP()
 	end, Config.GunDropESP)
-	ctrls.CoinESP = toggleRow(visualsRight, 5, "Coin ESP", "Highlights active coins on map", nil, function(v)
+	ctrls.CoinESP = toggleRow(visualsRight, 3, "Coin ESP", "Highlights active coins on map", nil, function(v)
 		Config.CoinESP = v
 		if not v then clearCoinESP() end
 	end, Config.CoinESP)
-	ctrls.FreeXRay = toggleRow(visualsRight, 6, "Free X-Ray", "Makes map walls semi-transparent", nil, function(v)
+	ctrls.FreeXRay = toggleRow(visualsRight, 4, "Free X-Ray", "Makes map walls semi-transparent", nil, function(v)
 		Config.FreeXRay = v
 		setFreeXRayEnabled(v)
 	end, Config.FreeXRay)
-	ctrls.ESPDistanceMax = sliderRow(visualsRight, 7, "Coin ESP Distance", 50, 1000, Config.ESPDistanceMax, " studs", function(v)
+	ctrls.ESPDistanceMax = sliderRow(visualsRight, 5, "Coin ESP Distance", 50, 1000, Config.ESPDistanceMax, " studs", function(v)
 		Config.ESPDistanceMax = v
 	end)
 
@@ -4896,26 +4680,15 @@ local function Main()
 	ctrls.Fullbright = toggleRow(miscLeft, 14, "Fullbright", "Eliminates darkness", nil, function(v)
 		Config.Fullbright = v
 		if not v then
-			updateSkyAndLighting()
+			Lighting.Ambient = Color3.fromRGB(128, 128, 128)
+			Lighting.Brightness = 1
 		end
 	end, Config.Fullbright)
 	ctrls.NoFog = toggleRow(miscLeft, 15, "No Fog", "Clears distance fog", nil, function(v)
 		Config.NoFog = v
-		if not v then
-			updateSkyAndLighting()
-		end
+		if not v then Lighting.FogEnd = 1000 end
 	end, Config.NoFog)
-	ctrls.SkyEnabled = toggleRow(miscLeft, 16, "Sky Colour", "Applies sky & atmosphere colour preset", nil, function(v)
-		Config.SkyEnabled = v
-		updateSkyAndLighting()
-	end, Config.SkyEnabled)
-	ctrls.SkyPreset = dropdownRow(miscLeft, 17, "Sky Preset", {"Midnight Neon", "Sunset Synth", "Arctic Daylight", "Crimson Dusk", "Default"}, Config.SkyPreset, function(v)
-		Config.SkyPreset = v
-		if Config.SkyEnabled then
-			updateSkyAndLighting()
-		end
-	end)
-	ctrls.DisableParticles = toggleRow(miscLeft, 18, "No Particles", "Tracks anti-lag particle toggle", nil, function(v) Config.DisableParticles = v end, Config.DisableParticles)
+	ctrls.DisableParticles = toggleRow(miscLeft, 16, "No Particles", "Tracks anti-lag particle toggle", nil, function(v) Config.DisableParticles = v end, Config.DisableParticles)
 
 	ctrls.AntiFling = toggleRow(miscRight, 1, "Anti-Fling", "Blocks player flings", nil, function(v) Config.AntiFling = v end, Config.AntiFling)
 	ctrls.AntiVoid = toggleRow(miscRight, 2, "Anti-Void", "Recovers from void falls", nil, function(v) Config.AntiVoid = v end, Config.AntiVoid)
@@ -5337,7 +5110,6 @@ local function Main()
 		if hudFrame then
 			hudFrame.Visible = Config.RoundHUD
 		end
-		updateSkyAndLighting()
 		isSyncingUI = false
 	end
 
@@ -5915,20 +5687,8 @@ local function Main()
 		if Config.GrabGunAuto and root and gunDropPart then
 			local dist = (root.Position - gunDropPart.Position).Magnitude
 			if dist <= Config.GunGrabDist then
-				local savedCF = root.CFrame
 				root.CFrame = gunDropPart.CFrame * CFrame.new(0, 1.2, 0)
 				interactWithGunDrop(gunDropPart, dropObj)
-				if Config.GunDropReturnSafe then
-					root.CFrame = savedCF
-				end
-				if Config.GunAutoEquip and hum then
-					task.defer(function()
-						local gTool = getGunTool(LocalPlayer.Character)
-						if gTool and gTool.Parent ~= LocalPlayer.Character then
-							pcall(function() hum:EquipTool(gTool) end)
-						end
-					end)
-				end
 			end
 		end
 
@@ -5938,7 +5698,7 @@ local function Main()
 				local target = getClosestGunTarget(true)
 				if target and target.Character and isPlayerAlive(target) then
 					local aimPos = computeAimPos(target.Character, root.Position)
-					if aimPos and fireGunAtPosition(gun, root, aimPos, target) then
+					if aimPos and fireGunAtPosition(gun, root, aimPos) then
 						lastShootTick = now
 						if Config.SingleShot then
 							Config.AutoShoot = false
@@ -6059,7 +5819,6 @@ local function Main()
 		stopFlyPhysics()
 		Config.FreeXRay = false
 		setFreeXRayEnabled(false)
-		cleanupSkyEffects()
 		pcall(function() titleGlowTween:Cancel() end)
 		pcall(function() titlePulseTween:Cancel() end)
 		pcall(function() titleMidPulseTween:Cancel() end)
@@ -6077,15 +5836,9 @@ local function Main()
 		if notifyGui then pcall(function() notifyGui:Destroy() end) end
 		if gui then pcall(function() gui:Destroy() end) end
 		if espFolder then pcall(function() espFolder:Destroy() end) end
-		pcall(function()
-			Lighting.Ambient = savedLightingState.Ambient or Color3.fromRGB(128, 128, 128)
-			Lighting.OutdoorAmbient = savedLightingState.OutdoorAmbient or Color3.fromRGB(140, 140, 140)
-			Lighting.ColorShift_Top = savedLightingState.ColorShift_Top or Color3.fromRGB(255, 255, 255)
-			Lighting.ColorShift_Bottom = savedLightingState.ColorShift_Bottom or Color3.fromRGB(180, 180, 180)
-			Lighting.Brightness = savedLightingState.Brightness or 1
-			Lighting.FogEnd = savedLightingState.FogEnd or 1000
-			Lighting.FogColor = savedLightingState.FogColor or Color3.fromRGB(192, 192, 192)
-		end)
+		Lighting.Ambient = Color3.fromRGB(128, 128, 128)
+		Lighting.Brightness = 1
+		Lighting.FogEnd = 1000
 	end
 
 	if getgenv then
