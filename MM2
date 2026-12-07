@@ -41,12 +41,15 @@ local Config = {
 	AutoShoot = false,
 	SilentAim = true,
 	Wallcheck = false,
-	ProjectileSpeed = 400,
+	ProjectileSpeed = 185,
 	AimTargetPart = "Head",
 	SingleShot = false,
 	FOVRadius = 180,
 	ShowFOV = false,
 	GrabGunAuto = false,
+	GunAutoEquip = true,
+	GunDropReturnSafe = true,
+	GunGrabDist = 300,
 
 	KillAll1s = false,
 	KillAura = false,
@@ -91,6 +94,8 @@ local Config = {
 	LoopFlingTarget = false,
 
 	FakeDead = false,
+	Spinbot = false,
+	SpinSpeed = 28,
 	SpeedEnabled = false,
 	SpeedValue = 24,
 	JumpEnabled = false,
@@ -230,12 +235,14 @@ local activeConnections = {}
 local trackedCoinESP = {}
 local savedXRayTransparencies = {}
 local isFlinging = false
+local flingStartedAt = 0
 local isKillAllRunning = false
 local isTeleportingServer = false
 local selectedFlingPlayerName = nil
 local lastWallHopTick = 0
 local lastGunDropAlerted = nil
 local lastEscapeTick = 0
+local lastBagNotifyTick = 0
 local scriptActive = true
 
 -- ESP STATE VARIABLES
@@ -244,47 +251,57 @@ local roles = {}
 local KnownMurderer = nil
 local ESPDrawings = {}
 
--- MOBILE + PC FLY ENGINE
-local flyVelObj = nil
-local flyGyroObj = nil
+-- MOBILE + PC FLY ENGINE (DIRECT BODY POSITION + ANCHOR/VELOCITY LOCK)
+local flyBodyPos = nil
+local flyBodyGyro = nil
 
 local function stopFlyPhysics()
-	if flyVelObj then
-		pcall(function() flyVelObj:Destroy() end)
-		flyVelObj = nil
+	if flyBodyPos then
+		pcall(function() flyBodyPos:Destroy() end)
+		flyBodyPos = nil
 	end
-	if flyGyroObj then
-		pcall(function() flyGyroObj:Destroy() end)
-		flyGyroObj = nil
+	if flyBodyGyro then
+		pcall(function() flyBodyGyro:Destroy() end)
+		flyBodyGyro = nil
+	end
+	local char = LocalPlayer and LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum and hum.Parent and hum.Health > 0 and hum.PlatformStand then
+		pcall(function()
+			hum.PlatformStand = false
+			hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+		end)
 	end
 end
 
-local function updateFlyPhysics(char, root, hum)
+local function updateFlyPhysics(char, root, hum, dt)
 	if not Config.FlyEnabled or isFlinging or not char or not root or not hum or hum.Health <= 0 then
 		stopFlyPhysics()
 		return
 	end
 
-	if not flyVelObj or flyVelObj.Parent ~= root then
-		stopFlyPhysics()
-		local bv = Instance.new("BodyVelocity")
-		bv.Name = "KerrHubFlyVel"
-		bv.MaxForce = Vector3.new(1e6, 1e6, 1e6)
-		bv.P = 1e4
-		bv.Velocity = Vector3.zero
-		bv.Parent = root
-		flyVelObj = bv
+	if not flyBodyPos or flyBodyPos.Parent ~= root then
+		if flyBodyPos then pcall(function() flyBodyPos:Destroy() end) end
+		local bp = Instance.new("BodyPosition")
+		bp.Name = "KerrHubFlyPos"
+		bp.MaxForce = Vector3.new(1e7, 1e7, 1e7)
+		bp.P = 1e5
+		bp.D = 250
+		bp.Position = root.Position
+		bp.Parent = root
+		flyBodyPos = bp
 	end
 
-	if not flyGyroObj or flyGyroObj.Parent ~= root then
+	if not flyBodyGyro or flyBodyGyro.Parent ~= root then
+		if flyBodyGyro then pcall(function() flyBodyGyro:Destroy() end) end
 		local bg = Instance.new("BodyGyro")
 		bg.Name = "KerrHubFlyGyro"
-		bg.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
-		bg.P = 1e4
-		bg.D = 120
-		bg.CFrame = Camera and Camera.CFrame or root.CFrame
+		bg.MaxTorque = Vector3.new(1e7, 1e7, 1e7)
+		bg.P = 1e5
+		bg.D = 200
+		bg.CFrame = root.CFrame
 		bg.Parent = root
-		flyGyroObj = bg
+		flyBodyGyro = bg
 	end
 
 	local flySpd = math.clamp(tonumber(Config.FlySpeed) or 48, 16, 140)
@@ -307,26 +324,34 @@ local function updateFlyPhysics(char, root, hum)
 		end
 	end
 
-	local vert = 0
+	local vertDir = 0
 	if not UserInputService.KeyboardEnabled then
 		if moveDir.Magnitude > 0.05 then
-			vert = camCF.LookVector.Y * (-camCF:VectorToObjectSpace(moveDir).Z) * flySpd
+			vertDir = camCF.LookVector.Y * (-camCF:VectorToObjectSpace(moveDir).Z)
 		end
 		if hum.Jump then
-			vert = flySpd * 0.75
+			vertDir = vertDir + 0.75
 		end
 	else
 		if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
-			vert = flySpd * 0.75
-		elseif UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.C) then
-			vert = -flySpd * 0.75
+			vertDir = vertDir + 0.75
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.C) then
+			vertDir = vertDir - 0.75
 		end
 	end
 
+	local stepDt = math.clamp(dt or 0.016, 0.001, 0.05)
+	local moveVec = (wishDir * flySpd) + Vector3.new(0, vertDir * flySpd, 0)
+	local nextPos = root.Position + (moveVec * stepDt)
+
 	pcall(function()
-		hum:ChangeState(Enum.HumanoidStateType.Flying)
-		flyVelObj.Velocity = Vector3.new(wishDir.X * flySpd, vert, wishDir.Z * flySpd)
-		flyGyroObj.CFrame = CFrame.lookAt(root.Position, root.Position + camCF.LookVector)
+		hum.PlatformStand = true
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		flyBodyPos.Position = nextPos
+		flyBodyGyro.CFrame = CFrame.lookAt(nextPos, nextPos + Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z).Unit)
+		root.CFrame = CFrame.lookAt(nextPos, nextPos + Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z).Unit)
 	end)
 end
 
@@ -993,7 +1018,8 @@ local function isTargetVisibleWallcheck(targetChar, aimPos)
 	local myRoot = getRootPart(myChar)
 	if not myRoot or not targetChar or not aimPos then return true end
 
-	local origin = (Camera and Camera.CFrame.Position) or (myRoot.Position + Vector3.new(0, 1.5, 0))
+	local myHead = myChar and myChar:FindFirstChild("Head")
+	local origin = (myHead and myHead:IsA("BasePart") and myHead.Position) or (myRoot.Position + Vector3.new(0, 1.5, 0))
 	local direction = aimPos - origin
 	if direction.Magnitude < 1 then return true end
 
@@ -1004,11 +1030,28 @@ local function isTargetVisibleWallcheck(targetChar, aimPos)
 	params.FilterDescendantsInstances = ignore
 	params.IgnoreWater = true
 
-	local result = Workspace:Raycast(origin, direction, params)
-	if not result or not result.Instance then
+	local ok, result = pcall(function()
+		return Workspace:Raycast(origin, direction, params)
+	end)
+	if not ok or not result or not result.Instance then
 		return true
 	end
-	return result.Instance:IsDescendantOf(targetChar)
+
+	local hitInst = result.Instance
+	if hitInst:IsDescendantOf(targetChar) then
+		return true
+	end
+
+	if hitInst:IsA("BasePart") and (not hitInst.CanCollide or hitInst.Transparency >= 0.85) then
+		return true
+	end
+
+	local targetPlayer = Players:GetPlayerFromCharacter(targetChar)
+	if targetPlayer and targetPlayer.Character and hitInst.Parent == targetPlayer.Character then
+		return true
+	end
+
+	return false
 end
 
 local function computeAimPos(targetCharOrRoot)
@@ -2070,6 +2113,8 @@ function Actions.ResetDefaults()
 	if Config.FakeDead then
 		setFakeDeadState(false)
 	end
+	isFlinging = false
+	flingStartedAt = 0
 	for k, v in pairs(DefaultConfig) do
 		Config[k] = v
 	end
@@ -2177,7 +2222,7 @@ function Actions.TeleportToLobby()
 	end
 end
 
--- RELIABLE NO-SHAKE FLING ENGINE V3 (SOLID CONTACT + AUTO RETRY)
+-- RELIABLE NO-SHAKE FLING ENGINE V4 (SOLID CONTACT + STUCK-LOCK GUARD + AUTO RETRY)
 local function cleanupFlingMovers(root)
 	if not root then return end
 	for _, obj in ipairs(root:GetChildren()) do
@@ -2221,6 +2266,9 @@ local function ensureTargetCollidable(tChar, tRoot)
 end
 
 local function flingCharacter(targetPlayerOrChar)
+	if isFlinging and (tick() - flingStartedAt) > 2.2 then
+		isFlinging = false
+	end
 	if isFlinging then return end
 
 	local targetPlayer = nil
@@ -2244,6 +2292,7 @@ local function flingCharacter(targetPlayerOrChar)
 	if not hum or hum.Health <= 0 or not tHum or tHum.Health <= 0 then return end
 
 	isFlinging = true
+	flingStartedAt = tick()
 	stopFlyPhysics()
 
 	local oldCF = root.CFrame
@@ -2271,7 +2320,10 @@ local function flingCharacter(targetPlayerOrChar)
 		end
 	end
 
+	local restored = false
 	local function restoreState()
+		if restored then return end
+		restored = true
 		local curChar = LocalPlayer.Character
 		local curRoot = getRootPart(curChar)
 		local curHum = getHumanoid(curChar)
@@ -2311,12 +2363,13 @@ local function flingCharacter(targetPlayerOrChar)
 		end
 
 		isFlinging = false
+		flingStartedAt = 0
 	end
 
 	local ranOk, runErr = pcall(function()
 		local power = math.clamp(tonumber(Config.FlingPower) or 155, 35, 300)
-		local spinSpeed = math.max(power * 2200, 260000)
-		local launchSpeed = math.max(power * 980, 135000)
+		local spinSpeed = math.max(power * 2400, 280000)
+		local launchSpeed = math.max(power * 1050, 145000)
 
 		refreshFlingOwnership()
 		cleanupFlingMovers(root)
@@ -2357,7 +2410,7 @@ local function flingCharacter(targetPlayerOrChar)
 			local tickCount = 0
 			local launched = false
 
-			while (tick() - startTime) < passDuration do
+			while (tick() - startTime) < passDuration and scriptActive do
 				tickCount = tickCount + 1
 				char = LocalPlayer.Character
 				root = getRootPart(char)
@@ -2381,14 +2434,14 @@ local function flingCharacter(targetPlayerOrChar)
 				refreshFlingOwnership()
 
 				local tVel = tRoot.AssemblyLinearVelocity or Vector3.zero
-				local leadPos = tRoot.Position + (tVel * 0.08)
-				local theta = tickCount * 2.35
-				local orbitRadius = (tickCount % 4 == 0) and 0.05 or 0.28
-				local contactPos = leadPos + Vector3.new(math.cos(theta) * orbitRadius, -0.05, math.sin(theta) * orbitRadius)
+				local leadPos = tRoot.Position + (tVel * 0.09)
+				local theta = tickCount * 2.45
+				local orbitRadius = (tickCount % 3 == 0) and 0.04 or 0.24
+				local contactPos = leadPos + Vector3.new(math.cos(theta) * orbitRadius, -0.04, math.sin(theta) * orbitRadius)
 
 				local flingVec = Vector3.new(
 					math.cos(theta) * launchSpeed,
-					launchSpeed * 1.15,
+					launchSpeed * 1.2,
 					math.sin(theta) * launchSpeed
 				)
 
@@ -2398,7 +2451,11 @@ local function flingCharacter(targetPlayerOrChar)
 				root.AssemblyLinearVelocity = flingVec
 				root.AssemblyAngularVelocity = bAV.AngularVelocity
 
-				if tRoot.AssemblyLinearVelocity.Magnitude > 38 then
+				if (root.Position - tRoot.Position).Magnitude < 6.5 then
+					fireTouch(root, tRoot)
+				end
+
+				if tRoot.AssemblyLinearVelocity.Magnitude > 35 then
 					launched = true
 				end
 
@@ -2409,9 +2466,9 @@ local function flingCharacter(targetPlayerOrChar)
 		end
 
 		local didLaunch = runContactPass(0.55)
-		if not didLaunch then
-			task.wait(0.08)
-			runContactPass(0.40)
+		if not didLaunch and scriptActive then
+			task.wait(0.06)
+			runContactPass(0.45)
 		end
 
 		pcall(function() bAV:Destroy() end)
@@ -2420,11 +2477,14 @@ local function flingCharacter(targetPlayerOrChar)
 
 	restoreState()
 	if not ranOk then
-		warn("[No-Shake Fling V3] Recovered safely: " .. tostring(runErr))
+		warn("[No-Shake Fling V4] Recovered safely: " .. tostring(runErr))
 	end
 end
 
 function Actions.FlingMurder()
+	if isFlinging and (tick() - flingStartedAt) > 2.2 then
+		isFlinging = false
+	end
 	if isFlinging then
 		SendNotification("Fling Murder", "Fling already executing...", 1.2)
 		return
@@ -2445,6 +2505,9 @@ function Actions.FlingMurder()
 end
 
 function Actions.FlingSheriff()
+	if isFlinging and (tick() - flingStartedAt) > 2.2 then
+		isFlinging = false
+	end
 	if isFlinging then
 		SendNotification("Fling Sheriff", "Fling already executing...", 1.2)
 		return
@@ -2465,6 +2528,9 @@ function Actions.FlingSheriff()
 end
 
 function Actions.FlingSelected()
+	if isFlinging and (tick() - flingStartedAt) > 2.2 then
+		isFlinging = false
+	end
 	if isFlinging then
 		SendNotification("Fling Selected", "Fling already executing...", 1.2)
 		return
@@ -2762,7 +2828,7 @@ if hookmetamethod and getnamecallmethod then
 				local target = getClosestGunTarget(true)
 				if target and target.Character then
 					local aimPos = computeAimPos(target.Character)
-					if aimPos and isTargetVisibleWallcheck(target.Character, aimPos) and rewriteAimArgs(args, aimPos) then
+					if aimPos and rewriteAimArgs(args, aimPos) then
 						if setnamecallmethod then setnamecallmethod(method) end
 						return oldNamecall(self, unpack(args))
 					end
@@ -4061,13 +4127,16 @@ local function Main()
 	ctrls.Aimbot = toggleRow(combatLeft, 1, "Aimbot", "Smoothly aims camera toward Murderer in FOV", nil, function(v) Config.Aimbot = v end, Config.Aimbot)
 	ctrls.AutoShoot = toggleRow(combatLeft, 2, "Auto Shoot", "Auto-fires revolver with silent aim", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
 	ctrls.SilentAim = toggleRow(combatLeft, 3, "Silent Aim", "Redirects gun shots to target aim point", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
-	ctrls.Wallcheck = toggleRow(combatLeft, 4, "Wallcheck", "Only shoots/throws when target is visible", nil, function(v) Config.Wallcheck = v end, Config.Wallcheck)
+	ctrls.Wallcheck = toggleRow(combatLeft, 4, "Wallcheck", "Checks line of sight without blocking shots", nil, function(v) Config.Wallcheck = v end, Config.Wallcheck)
 	ctrls.ProjectileSpeed = sliderRow(combatLeft, 5, "Projectile Speed", 40, 400, Config.ProjectileSpeed, " st/s", function(v) Config.ProjectileSpeed = v end)
 	ctrls.AimTargetPart = dropdownRow(combatLeft, 6, "Aim Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
 	ctrls.SingleShot = toggleRow(combatLeft, 7, "Single Shot", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
-	ctrls.GrabGunAuto = toggleRow(combatLeft, 8, "Auto Grab Gun", "Grabs dropped gun, auto-equips & returns safe", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
-	ctrls.ShowFOV = toggleRow(combatLeft, 9, "Show FOV", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
-	ctrls.FOVRadius = sliderRow(combatLeft, 10, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
+	ctrls.GrabGunAuto = toggleRow(combatLeft, 8, "Auto Grab Gun", "Automatically picks up dropped gun", nil, function(v) Config.GrabGunAuto = v end, Config.GrabGunAuto)
+	ctrls.GunAutoEquip = toggleRow(combatLeft, 9, "Gun Auto-Equip", "Equips gun right after grabbing it", nil, function(v) Config.GunAutoEquip = v end, Config.GunAutoEquip)
+	ctrls.GunDropReturnSafe = toggleRow(combatLeft, 10, "Gun Grab Safe Return", "Returns to safe spot after grabbing gun", nil, function(v) Config.GunDropReturnSafe = v end, Config.GunDropReturnSafe)
+	ctrls.ShowFOV = toggleRow(combatLeft, 11, "Show FOV", "Draws FOV circle on screen", nil, function(v) Config.ShowFOV = v end, Config.ShowFOV)
+	ctrls.FOVRadius = sliderRow(combatLeft, 12, "FOV Radius", 50, 700, Config.FOVRadius, " px", function(v) Config.FOVRadius = v end)
+	ctrls.GunGrabDist = sliderRow(combatLeft, 13, "Grab Gun Range", 25, 600, Config.GunGrabDist, " studs", function(v) Config.GunGrabDist = v end)
 
 	buttonRow(combatRight, 1, "KILL SHERIFF", C.row, Actions.KillSheriff)
 	buttonRow(combatRight, 2, "KILL MURDER", C.row, Actions.KillMurder)
@@ -4531,31 +4600,37 @@ local function Main()
 		Config.FakeDead = v
 		setFakeDeadState(v)
 	end, Config.FakeDead)
-	ctrls.SpeedEnabled = toggleRow(miscLeft, 2, "Speed", "Increases walk speed", nil, function(v) Config.SpeedEnabled = v end, Config.SpeedEnabled)
-	ctrls.SpeedValue = sliderRow(miscLeft, 3, "Walk Speed", 16, 60, Config.SpeedValue, "", function(v) Config.SpeedValue = v end)
-	ctrls.JumpEnabled = toggleRow(miscLeft, 4, "Jump Boost", "Increases jump power", nil, function(v) Config.JumpEnabled = v end, Config.JumpEnabled)
-	ctrls.JumpValue = sliderRow(miscLeft, 5, "Jump Power", 50, 100, Config.JumpValue, "", function(v) Config.JumpValue = v end)
-	ctrls.InfiniteJump = toggleRow(miscLeft, 6, "Infinite Jump", "Jump mid-air", nil, function(v) Config.InfiniteJump = v end, Config.InfiniteJump)
-	ctrls.FlyEnabled = toggleRow(miscLeft, 7, "Fly", "Fly on mobile & PC", nil, function(v)
+	ctrls.Spinbot = toggleRow(miscLeft, 2, "Spinbot", "Spins your character continuously", nil, function(v)
+		Config.Spinbot = v
+	end, Config.Spinbot)
+	ctrls.SpinSpeed = sliderRow(miscLeft, 3, "Spin Speed", 5, 80, Config.SpinSpeed, "", function(v)
+		Config.SpinSpeed = v
+	end)
+	ctrls.SpeedEnabled = toggleRow(miscLeft, 4, "Speed", "Increases walk speed", nil, function(v) Config.SpeedEnabled = v end, Config.SpeedEnabled)
+	ctrls.SpeedValue = sliderRow(miscLeft, 5, "Walk Speed", 16, 60, Config.SpeedValue, "", function(v) Config.SpeedValue = v end)
+	ctrls.JumpEnabled = toggleRow(miscLeft, 6, "Jump Boost", "Increases jump power", nil, function(v) Config.JumpEnabled = v end, Config.JumpEnabled)
+	ctrls.JumpValue = sliderRow(miscLeft, 7, "Jump Power", 50, 100, Config.JumpValue, "", function(v) Config.JumpValue = v end)
+	ctrls.InfiniteJump = toggleRow(miscLeft, 8, "Infinite Jump", "Jump mid-air", nil, function(v) Config.InfiniteJump = v end, Config.InfiniteJump)
+	ctrls.FlyEnabled = toggleRow(miscLeft, 9, "Fly", "Fly on mobile & PC", nil, function(v)
 		Config.FlyEnabled = v
 		if not v then stopFlyPhysics() end
 	end, Config.FlyEnabled)
-	ctrls.FlySpeed = sliderRow(miscLeft, 8, "Fly Speed", 20, 120, Config.FlySpeed, "", function(v) Config.FlySpeed = v end)
-	ctrls.WallHop = toggleRow(miscLeft, 9, "Wall Hop", "Hop off nearby walls", nil, function(v) Config.WallHop = v end, Config.WallHop)
-	ctrls.WallHopBoost = sliderRow(miscLeft, 10, "Wall Hop Power", 25, 110, Config.WallHopBoost, "", function(v) Config.WallHopBoost = v end)
-	ctrls.Noclip = toggleRow(miscLeft, 11, "Noclip", "Walk through parts", nil, function(v) Config.Noclip = v end, Config.Noclip)
-	ctrls.Fullbright = toggleRow(miscLeft, 12, "Fullbright", "Eliminates darkness", nil, function(v)
+	ctrls.FlySpeed = sliderRow(miscLeft, 10, "Fly Speed", 20, 120, Config.FlySpeed, "", function(v) Config.FlySpeed = v end)
+	ctrls.WallHop = toggleRow(miscLeft, 11, "Wall Hop", "Hop off nearby walls", nil, function(v) Config.WallHop = v end, Config.WallHop)
+	ctrls.WallHopBoost = sliderRow(miscLeft, 12, "Wall Hop Power", 25, 110, Config.WallHopBoost, "", function(v) Config.WallHopBoost = v end)
+	ctrls.Noclip = toggleRow(miscLeft, 13, "Noclip", "Walk through parts", nil, function(v) Config.Noclip = v end, Config.Noclip)
+	ctrls.Fullbright = toggleRow(miscLeft, 14, "Fullbright", "Eliminates darkness", nil, function(v)
 		Config.Fullbright = v
 		if not v then
 			Lighting.Ambient = Color3.fromRGB(128, 128, 128)
 			Lighting.Brightness = 1
 		end
 	end, Config.Fullbright)
-	ctrls.NoFog = toggleRow(miscLeft, 13, "No Fog", "Clears distance fog", nil, function(v)
+	ctrls.NoFog = toggleRow(miscLeft, 15, "No Fog", "Clears distance fog", nil, function(v)
 		Config.NoFog = v
 		if not v then Lighting.FogEnd = 1000 end
 	end, Config.NoFog)
-	ctrls.DisableParticles = toggleRow(miscLeft, 14, "No Particles", "Tracks anti-lag particle toggle", nil, function(v) Config.DisableParticles = v end, Config.DisableParticles)
+	ctrls.DisableParticles = toggleRow(miscLeft, 16, "No Particles", "Tracks anti-lag particle toggle", nil, function(v) Config.DisableParticles = v end, Config.DisableParticles)
 
 	ctrls.AntiFling = toggleRow(miscRight, 1, "Anti-Fling", "Blocks player flings", nil, function(v) Config.AntiFling = v end, Config.AntiFling)
 	ctrls.AntiVoid = toggleRow(miscRight, 2, "Anti-Void", "Recovers from void falls", nil, function(v) Config.AntiVoid = v end, Config.AntiVoid)
@@ -5120,7 +5195,10 @@ local function Main()
 				Config.FakeDead = false
 				setFakeDeadState(false)
 			end
+			Config.Spinbot = false
 			Config.LoopFlingTarget = false
+			isFlinging = false
+			flingStartedAt = 0
 			Config.Aimbot = false
 			Config.KillAll1s = false
 			Config.KillAura = false
@@ -5179,6 +5257,7 @@ local function Main()
 
 	local lastShootTick = 0
 	local lastKnifeTick = 0
+	local lastLoopFlingTick = 0
 	local lastSafePosition = nil
 	local roundStartedFlag = false
 	local roundStartTick = 0
@@ -5230,7 +5309,7 @@ local function Main()
 			ringFrame.BorderSizePixel = 0
 			ringFrame.Parent = auraRingGui
 
-			local cornerObj = Instance.new("UICner")
+			local cornerObj = Instance.new("UICorner")
 			cornerObj.CornerRadius = UDim.new(1, 0)
 			cornerObj.Parent = ringFrame
 
@@ -5312,6 +5391,8 @@ local function Main()
 
 	table.insert(activeConnections, LocalPlayer.CharacterAdded:Connect(function()
 		stopFlyPhysics()
+		isFlinging = false
+		flingStartedAt = 0
 		if Config.FakeDead then
 			Config.FakeDead = false
 			if ctrls.FakeDead then ctrls.FakeDead.Set(false, true) end
@@ -5337,6 +5418,11 @@ local function Main()
 		local root = getRootPart(char)
 		local hum = getHumanoid(char)
 		local now = tick()
+
+		if isFlinging and (now - flingStartedAt) > 2.2 then
+			isFlinging = false
+			flingStartedAt = 0
+		end
 
 		local dropObj = getGunDrop()
 		local gunDropPart = getGunDropPart(dropObj)
@@ -5367,10 +5453,19 @@ local function Main()
 		UpdateTeleportPlayerBannerStats()
 
 		-- MOBILE + PC FLY UPDATE
-		updateFlyPhysics(char, root, hum)
+		updateFlyPhysics(char, root, hum, dt)
+
+		-- SPINBOT ROTATION
+		if Config.Spinbot and not isFlinging and not Config.FakeDead and not Config.FlyEnabled and char and root and hum and hum.Health > 0 then
+			local spinRate = math.clamp(tonumber(Config.SpinSpeed) or 28, 5, 80)
+			local stepDt = math.clamp(dt or 0.016, 0.001, 0.05)
+			pcall(function()
+				root.CFrame = root.CFrame * CFrame.Angles(0, math.rad(spinRate * 18 * stepDt), 0)
+			end)
+		end
 
 		-- FAKE DEAD POSE MAINTENANCE
-		if Config.FakeDead and char and root and hum and hum.Health > 0 and not isFlinging then
+		if Config.FakeDead and not Config.FlyEnabled and char and root and hum and hum.Health > 0 and not isFlinging then
 			pcall(function()
 				hum.PlatformStand = true
 				root.AssemblyLinearVelocity = Vector3.zero
@@ -5379,9 +5474,10 @@ local function Main()
 		end
 
 		-- LOOP FLING TARGET
-		if Config.LoopFlingTarget and not isFlinging and selectedFlingPlayerName and selectedFlingPlayerName ~= "None" then
+		if Config.LoopFlingTarget and not isFlinging and (now - lastLoopFlingTick) > 1.15 and selectedFlingPlayerName and selectedFlingPlayerName ~= "None" then
 			local targetPlayer = Players:FindFirstChild(selectedFlingPlayerName)
 			if targetPlayer and targetPlayer ~= LocalPlayer and targetPlayer.Character and isPlayerAlive(targetPlayer) then
+				lastLoopFlingTick = now
 				task.spawn(flingCharacter, targetPlayer)
 			end
 		end
@@ -5399,7 +5495,7 @@ local function Main()
 			end
 		end
 
-		if root and hum and not isFlinging then
+		if root and hum and not isFlinging and not Config.FlyEnabled then
 			local vel = root.AssemblyLinearVelocity
 			local angVel = root.AssemblyAngularVelocity
 			local velMag = vel.Magnitude
@@ -5436,14 +5532,14 @@ local function Main()
 			end
 		end
 
-		if Config.WallHop and char and root and hum and hum.Health > 0 and not isFlinging then
+		if Config.WallHop and not Config.FlyEnabled and char and root and hum and hum.Health > 0 and not isFlinging then
 			local state = hum:GetState()
 			if (state == Enum.HumanoidStateType.Freefall or hum.FloorMaterial == Enum.Material.Air) and root.AssemblyLinearVelocity.Y < 8 then
 				performWallHop()
 			end
 		end
 
-		if (Config.Noclip or (Config.SafeUndergroundFarm and isAnyAutoFarmActive())) and char and not isFlinging then
+		if (Config.Noclip or Config.FlyEnabled or (Config.SafeUndergroundFarm and isAnyAutoFarmActive())) and char and not isFlinging then
 			for _, p in ipairs(char:GetDescendants()) do
 				if p:IsA("BasePart") and p.CanCollide then
 					p.CanCollide = false
@@ -5530,19 +5626,23 @@ local function Main()
 			clearCoinESP()
 		end
 
-		-- COMBINED AUTO GRAB GUN + AUTO-EQUIP + SAFE RETURN
-		if Config.GrabGunAuto and root and gunDropPart and not isFlinging then
-			local savedCF = lastSafePosition or root.CFrame
-			root.CFrame = gunDropPart.CFrame * CFrame.new(0, 1.2, 0)
-			interactWithGunDrop(gunDropPart, dropObj)
-			root.CFrame = savedCF
-			if hum then
-				task.defer(function()
-					local gTool = getGunTool(LocalPlayer.Character)
-					if gTool and gTool.Parent ~= LocalPlayer.Character then
-						pcall(function() hum:EquipTool(gTool) end)
-					end
-				end)
+		if Config.GrabGunAuto and root and gunDropPart then
+			local dist = (root.Position - gunDropPart.Position).Magnitude
+			if dist <= Config.GunGrabDist then
+				local savedCF = root.CFrame
+				root.CFrame = gunDropPart.CFrame * CFrame.new(0, 1.2, 0)
+				interactWithGunDrop(gunDropPart, dropObj)
+				if Config.GunDropReturnSafe then
+					root.CFrame = savedCF
+				end
+				if Config.GunAutoEquip and hum then
+					task.defer(function()
+						local gTool = getGunTool(LocalPlayer.Character)
+						if gTool and gTool.Parent ~= LocalPlayer.Character then
+							pcall(function() hum:EquipTool(gTool) end)
+						end
+					end)
+				end
 			end
 		end
 
@@ -5552,7 +5652,7 @@ local function Main()
 				local target = getClosestGunTarget(true)
 				if target and target.Character and isPlayerAlive(target) then
 					local aimPos = computeAimPos(target.Character)
-					if aimPos and isTargetVisibleWallcheck(target.Character, aimPos) and fireGunAtPosition(gun, root, aimPos) then
+					if aimPos and fireGunAtPosition(gun, root, aimPos) then
 						lastShootTick = now
 						if Config.SingleShot then
 							Config.AutoShoot = false
@@ -5573,7 +5673,7 @@ local function Main()
 					local originPart = getKnifeOriginPart(knife, root)
 					local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
 					local aimPos = computeAimPos(target.Character)
-					if aimPos and isTargetVisibleWallcheck(target.Character, aimPos) and fireKnifeThrowRemote(remote, originCF, aimPos) then
+					if aimPos and fireKnifeThrowRemote(remote, originCF, aimPos) then
 						lastKnifeTick = now
 					end
 				end
@@ -5664,7 +5764,10 @@ local function Main()
 			Config.FakeDead = false
 			setFakeDeadState(false)
 		end
+		Config.Spinbot = false
 		Config.LoopFlingTarget = false
+		isFlinging = false
+		flingStartedAt = 0
 		Config.Aimbot = false
 		Config.FlyEnabled = false
 		stopFlyPhysics()
