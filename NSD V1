@@ -1,4 +1,4 @@
--- Kerr hub | Natural Disaster Survival (WindUI - Complete & Hardened)
+-- Kerr hub | Natural Disaster Survival (WindUI)
 local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
 
 local Players = game:GetService("Players")
@@ -6,6 +6,8 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local VirtualUser = game:GetService("VirtualUser")
 local Workspace = game:GetService("Workspace")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
@@ -15,13 +17,16 @@ local Settings = {
     NoFallDamage = true,
     AntiFling = true,
     SolidWater = false,
-    AutoSafeZone = false,
     DisasterAlert = true,
     Fly = false,
     FlySpeed = 50,
+    Noclip = false,
     CustomMovement = false,
     WalkSpeed = 16,
-    JumpPower = 50
+    JumpPower = 50,
+    FlingAll = false,
+    FlingPower = 120,
+    SelectedTarget = nil
 }
 
 -- Safe Zone Teleport (Lobby Tower)
@@ -44,11 +49,181 @@ local function TeleportToSafeZone()
     hrp.CFrame = CFrame.new(-280, 195, 340)
 end
 
+-- Rejoin Current Server
+local function RejoinServer()
+    WindUI:Notify({
+        Title = "Kerr hub",
+        Content = "Rejoining server...",
+        Icon = "refresh-cw",
+        Duration = 3
+    })
+    task.spawn(function()
+        local ok, err = pcall(function()
+            TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+        end)
+        if not ok then
+            pcall(function()
+                TeleportService:Teleport(game.PlaceId, LocalPlayer)
+            end)
+            WindUI:Notify({
+                Title = "Kerr hub",
+                Content = tostring(err),
+                Icon = "alert-circle",
+                Duration = 4
+            })
+        end
+    end)
+end
+
+-- Server Hop (Finds another active server instance)
+local function ServerHop()
+    WindUI:Notify({
+        Title = "Kerr hub",
+        Content = "Searching for another server...",
+        Icon = "globe",
+        Duration = 3
+    })
+    task.spawn(function()
+        local cursor = ""
+        local candidateIds = {}
+
+        for _ = 1, 5 do
+            local url = string.format(
+                "https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100%s",
+                game.PlaceId,
+                cursor ~= "" and ("&cursor=" .. cursor) or ""
+            )
+
+            local ok, response = pcall(function()
+                return game:HttpGet(url)
+            end)
+
+            if not ok or not response then
+                break
+            end
+
+            local decodedOk, data = pcall(function()
+                return HttpService:JSONDecode(response)
+            end)
+
+            if not decodedOk or type(data) ~= "table" or type(data.data) ~= "table" then
+                break
+            end
+
+            for _, server in ipairs(data.data) do
+                if type(server) == "table"
+                    and type(server.id) == "string"
+                    and server.id ~= game.JobId
+                    and tonumber(server.playing)
+                    and tonumber(server.maxPlayers)
+                    and server.playing < server.maxPlayers
+                then
+                    table.insert(candidateIds, server.id)
+                end
+            end
+
+            if type(data.nextPageCursor) == "string" and data.nextPageCursor ~= "" then
+                cursor = data.nextPageCursor
+            else
+                break
+            end
+        end
+
+        if #candidateIds > 0 then
+            local targetJobId = candidateIds[math.random(1, #candidateIds)]
+            local tpOk, tpErr = pcall(function()
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, targetJobId, LocalPlayer)
+            end)
+            if not tpOk then
+                WindUI:Notify({
+                    Title = "Kerr hub",
+                    Content = tostring(tpErr),
+                    Icon = "alert-circle",
+                    Duration = 4
+                })
+            end
+        else
+            local fallbackOk, fallbackErr = pcall(function()
+                TeleportService:Teleport(game.PlaceId, LocalPlayer)
+            end)
+            if not fallbackOk then
+                WindUI:Notify({
+                    Title = "Kerr hub",
+                    Content = tostring(fallbackErr),
+                    Icon = "alert-circle",
+                    Duration = 4
+                })
+            end
+        end
+    end)
+end
+
+-- ==========================================
+-- FLING SYSTEM
+-- ==========================================
+local function GetPlayerNames()
+    local names = {}
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            table.insert(names, plr.Name)
+        end
+    end
+    return names
+end
+
+local function ApplyFlingImpulse(targetHRP, myHRP, power)
+    if not targetHRP or not myHRP then return end
+    local dir = (targetHRP.Position - myHRP.Position)
+    if dir.Magnitude < 0.01 then
+        dir = myHRP.CFrame.LookVector
+    else
+        dir = dir.Unit
+    end
+    local launchVel = (dir * power) + Vector3.new(0, power * 0.65, 0)
+    myHRP.AssemblyAngularVelocity = Vector3.new(0, power * 4, 0)
+    myHRP.AssemblyLinearVelocity = launchVel
+end
+
+local function FlingSingleTarget(targetName)
+    local targetPlr = Players:FindFirstChild(targetName)
+    local targetChar = targetPlr and targetPlr.Character
+    local targetHRP = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+    local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+
+    local myChar = LocalPlayer.Character
+    local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+
+    if not targetHRP or not targetHum or targetHum.Health <= 0 or not myHRP or not myHum then
+        WindUI:Notify({
+            Title = "Kerr hub",
+            Content = "Target unavailable",
+            Icon = "alert-circle",
+            Duration = 3
+        })
+        return
+    end
+
+    local origCF = myHRP.CFrame
+    local deadline = os.clock() + 1.25
+
+    while os.clock() < deadline and targetHRP.Parent and targetHum.Health > 0 do
+        myHRP.CFrame = targetHRP.CFrame + (targetHRP.AssemblyLinearVelocity * 0.08)
+        ApplyFlingImpulse(targetHRP, myHRP, Settings.FlingPower)
+        RunService.Heartbeat:Wait()
+    end
+
+    if myHRP and myHRP.Parent then
+        myHRP.AssemblyLinearVelocity = Vector3.zero
+        myHRP.AssemblyAngularVelocity = Vector3.zero
+        myHRP.CFrame = origCF
+    end
+end
+
 -- Create WindUI Window
 local Window = WindUI:CreateWindow({
     Title = "Kerr hub",
     Icon = "wind",
-    Author = "KerrHub",
     Folder = "KerrHub_NDS",
     Size = UDim2.fromOffset(540, 390),
     Theme = "Dark"
@@ -60,9 +235,14 @@ local MainTab = Window:Tab({
     Icon = "shield"
 })
 
-local MoveTab = Window:Tab({
-    Title = "Movement & Fly",
+local MomentTab = Window:Tab({
+    Title = "Moment",
     Icon = "wind"
+})
+
+local FlingTab = Window:Tab({
+    Title = "Fling",
+    Icon = "zap"
 })
 
 local TeleportTab = Window:Tab({
@@ -70,8 +250,13 @@ local TeleportTab = Window:Tab({
     Icon = "map-pin"
 })
 
-local ScriptsTab = Window:Tab({
-    Title = "Scripts",
+local ServerTab = Window:Tab({
+    Title = "Server",
+    Icon = "globe"
+})
+
+local ZamaTab = Window:Tab({
+    Title = "ZamaRingv8",
     Icon = "terminal"
 })
 
@@ -112,6 +297,20 @@ local function StartFly()
 end
 
 -- ==========================================
+-- NOCLIP HELPER
+-- ==========================================
+local function SetNoclip(state)
+    Settings.Noclip = state
+    if not state and LocalPlayer.Character then
+        for _, part in ipairs(LocalPlayer.Character:GetDescendants()) do
+            if part:IsA("BasePart") and (part.Name == "Torso" or part.Name == "UpperTorso" or part.Name == "LowerTorso" or part.Name == "Head" or part.Name == "HumanoidRootPart") then
+                part.CanCollide = true
+            end
+        end
+    end
+end
+
+-- ==========================================
 -- CHARACTER & DISASTER HOOKS
 -- ==========================================
 local function OnCharacterAdded(char)
@@ -131,15 +330,11 @@ local function OnCharacterAdded(char)
         if child.Name == "SurvivalTag" and child:IsA("StringValue") then
             if Settings.DisasterAlert then
                 WindUI:Notify({
-                    Title = "Kerr hub | Disaster Alert",
-                    Content = "Incoming Disaster: " .. tostring(child.Value),
+                    Title = "Kerr hub",
+                    Content = tostring(child.Value),
                     Icon = "wind",
                     Duration = 6
                 })
-            end
-            if Settings.AutoSafeZone then
-                task.wait(0.4)
-                TeleportToSafeZone()
             end
         end
     end)
@@ -151,10 +346,19 @@ end
 LocalPlayer.CharacterAdded:Connect(OnCharacterAdded)
 
 -- ==========================================
--- MAIN PHYSICS & ANTI-FLING LOOP
+-- MAIN PHYSICS, FLING, NOCLIP & ANTI-FLING LOOP
 -- ==========================================
 RunService.Stepped:Connect(function()
-    if Settings.AntiFling then
+    local shouldNoclip = Settings.Noclip or Settings.FlingAll
+    if shouldNoclip and LocalPlayer.Character then
+        for _, part in ipairs(LocalPlayer.Character:GetDescendants()) do
+            if part:IsA("BasePart") and part.CanCollide then
+                part.CanCollide = false
+            end
+        end
+    end
+
+    if Settings.AntiFling and not Settings.FlingAll then
         for _, plr in ipairs(Players:GetPlayers()) do
             if plr ~= LocalPlayer and plr.Character then
                 for _, part in ipairs(plr.Character:GetDescendants()) do
@@ -182,7 +386,19 @@ RunService.Heartbeat:Connect(function()
             end
         end
 
-        if Settings.AntiFling and not Settings.Fly then
+        if Settings.FlingAll then
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= LocalPlayer and plr.Character then
+                    local tHRP = plr.Character:FindFirstChild("HumanoidRootPart")
+                    local tHum = plr.Character:FindFirstChildOfClass("Humanoid")
+                    if tHRP and tHum and tHum.Health > 0 then
+                        hrp.CFrame = tHRP.CFrame + (tHRP.AssemblyLinearVelocity * 0.06)
+                        ApplyFlingImpulse(tHRP, hrp, Settings.FlingPower)
+                        break
+                    end
+                end
+            end
+        elseif Settings.AntiFling and not Settings.Fly then
             if hrp.AssemblyAngularVelocity.Magnitude > 50 then
                 hrp.AssemblyAngularVelocity = Vector3.zero
             end
@@ -191,7 +407,7 @@ RunService.Heartbeat:Connect(function()
             end
         end
 
-        if Settings.Fly then
+        if Settings.Fly and not Settings.FlingAll then
             if not FlyBV or not FlyBG or FlyBV.Parent ~= hrp then
                 StartFly()
             end
@@ -222,7 +438,7 @@ RunService.Heartbeat:Connect(function()
             FlyBG.CFrame = camCF
         end
 
-        if Settings.CustomMovement and not Settings.Fly then
+        if Settings.CustomMovement and not Settings.Fly and not Settings.FlingAll then
             hum.WalkSpeed = Settings.WalkSpeed
             hum.UseJumpPower = true
             hum.JumpPower = Settings.JumpPower
@@ -246,7 +462,6 @@ end)
 -- ==========================================
 MainTab:Toggle({
     Title = "Anti-Fling",
-    Desc = "Blocks player collision flings & clamps extreme debris knockback",
     Value = Settings.AntiFling,
     Callback = function(state)
         Settings.AntiFling = state
@@ -255,7 +470,6 @@ MainTab:Toggle({
 
 MainTab:Toggle({
     Title = "No Fall Damage",
-    Desc = "Removes FallDamageScript so high drops deal zero damage",
     Value = Settings.NoFallDamage,
     Callback = function(state)
         Settings.NoFallDamage = state
@@ -264,7 +478,6 @@ MainTab:Toggle({
 
 MainTab:Toggle({
     Title = "Disaster Predictor Alert",
-    Desc = "Shows incoming disaster via WindUI notification before it hits",
     Value = Settings.DisasterAlert,
     Callback = function(state)
         Settings.DisasterAlert = state
@@ -273,29 +486,15 @@ MainTab:Toggle({
 
 MainTab:Toggle({
     Title = "Walk on Water",
-    Desc = "Makes Flood and Tsunami water solid to walk across",
     Value = Settings.SolidWater,
     Callback = function(state)
         Settings.SolidWater = state
     end
 })
 
-MainTab:Toggle({
-    Title = "Auto Safe Zone (AFK Farm)",
-    Desc = "Automatically teleports to lobby tower at the start of every round",
-    Value = Settings.AutoSafeZone,
-    Callback = function(state)
-        Settings.AutoSafeZone = state
-        if state then
-            TeleportToSafeZone()
-        end
-    end
-})
-
--- Movement & Fly Controls
-MoveTab:Toggle({
-    Title = "Fly (Mobile & PC)",
-    Desc = "Point camera & move thumbstick/WASD to fly in 3D",
+-- Moment Tab Controls
+MomentTab:Toggle({
+    Title = "Fly",
     Value = Settings.Fly,
     Callback = function(state)
         Settings.Fly = state
@@ -307,7 +506,7 @@ MoveTab:Toggle({
     end
 })
 
-MoveTab:Slider({
+MomentTab:Slider({
     Title = "Fly Speed",
     Step = 5,
     Value = { Min = 20, Max = 200, Default = 50 },
@@ -316,9 +515,16 @@ MoveTab:Slider({
     end
 })
 
-MoveTab:Toggle({
-    Title = "Enable WalkSpeed & JumpPower",
-    Desc = "Overrides default character movement stats",
+MomentTab:Toggle({
+    Title = "Noclip",
+    Value = Settings.Noclip,
+    Callback = function(state)
+        SetNoclip(state)
+    end
+})
+
+MomentTab:Toggle({
+    Title = "Custom Speed & Jump",
     Value = Settings.CustomMovement,
     Callback = function(state)
         Settings.CustomMovement = state
@@ -332,7 +538,7 @@ MoveTab:Toggle({
     end
 })
 
-MoveTab:Slider({
+MomentTab:Slider({
     Title = "WalkSpeed",
     Step = 1,
     Value = { Min = 16, Max = 120, Default = 32 },
@@ -341,7 +547,7 @@ MoveTab:Slider({
     end
 })
 
-MoveTab:Slider({
+MomentTab:Slider({
     Title = "JumpPower",
     Step = 1,
     Value = { Min = 50, Max = 200, Default = 80 },
@@ -350,25 +556,91 @@ MoveTab:Slider({
     end
 })
 
+-- Fling Tab Controls
+FlingTab:Toggle({
+    Title = "Fling",
+    Value = Settings.FlingAll,
+    Callback = function(state)
+        Settings.FlingAll = state
+    end
+})
+
+FlingTab:Slider({
+    Title = "Fling Power",
+    Step = 10,
+    Value = { Min = 50, Max = 300, Default = 120 },
+    Callback = function(value)
+        Settings.FlingPower = tonumber(value) or 120
+    end
+})
+
+local TargetDropdown = FlingTab:Dropdown({
+    Title = "Target Player",
+    Values = GetPlayerNames(),
+    Value = GetPlayerNames()[1] or "",
+    Callback = function(selected)
+        Settings.SelectedTarget = selected
+    end
+})
+
+FlingTab:Button({
+    Title = "Refresh Players",
+    Icon = "refresh-cw",
+    Callback = function()
+        local list = GetPlayerNames()
+        if TargetDropdown and TargetDropdown.Refresh then
+            TargetDropdown:Refresh(list, list[1] or "")
+        end
+        Settings.SelectedTarget = list[1]
+    end
+})
+
+FlingTab:Button({
+    Title = "Fling Target",
+    Icon = "zap",
+    Callback = function()
+        if Settings.SelectedTarget and Settings.SelectedTarget ~= "" then
+            task.spawn(function()
+                FlingSingleTarget(Settings.SelectedTarget)
+            end)
+        end
+    end
+})
+
 -- Teleport Controls
 TeleportTab:Button({
     Title = "Teleport to Lobby Tower",
-    Desc = "Clears momentum and teleports safely to the lobby tower",
     Icon = "arrow-up-right",
     Callback = function()
         TeleportToSafeZone()
     end
 })
 
--- External Scripts Tab
-ScriptsTab:Button({
-    Title = "Execute NSD Script",
-    Desc = "Loads and runs KerrHub NSD from GitHub",
+-- Server Tab Controls
+ServerTab:Button({
+    Title = "Rejoin Server",
+    Icon = "refresh-cw",
+    Callback = function()
+        RejoinServer()
+    end
+})
+
+ServerTab:Button({
+    Title = "Server Hop",
+    Icon = "globe",
+    Callback = function()
+        ServerHop()
+    end
+})
+
+-- ZamaRingv8 Tab Controls
+ZamaTab:Button({
+    Title = "Execute ZamaRingv8",
     Icon = "play",
     Callback = function()
         WindUI:Notify({
             Title = "Kerr hub",
-            Content = "Loading NSD script...",
+            Content = "Loading ZamaRingv8...",
             Icon = "wind",
             Duration = 3
         })
@@ -378,8 +650,8 @@ ScriptsTab:Button({
             end)
             if not ok then
                 WindUI:Notify({
-                    Title = "Kerr hub | Error",
-                    Content = "Failed to execute NSD: " .. tostring(err),
+                    Title = "Kerr hub",
+                    Content = tostring(err),
                     Icon = "alert-circle",
                     Duration = 5
                 })
@@ -387,4 +659,3 @@ ScriptsTab:Button({
         end)
     end
 })
-
