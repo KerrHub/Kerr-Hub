@@ -11,6 +11,8 @@ if getgenv and getgenv().KerrHubUnload then
 	pcall(getgenv().KerrHubUnload)
 end
 
+local unpack = table.unpack or unpack
+
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -233,6 +235,7 @@ end
 local activeConnections = {}
 local trackedCoinESP = {}
 local savedXRayTransparencies = {}
+local playerVelCache = {}
 local isFlinging = false
 local flingStartedAt = 0
 local isKillAllRunning = false
@@ -1072,6 +1075,22 @@ local function getKnifeOriginPart(knife, root)
 	return root
 end
 
+local function getTargetAimPart(tChar, tRoot)
+	if not tRoot then return nil end
+	if Config.AimTargetPart == "Head" and tChar then
+		local head = tChar:FindFirstChild("Head")
+		if head and head:IsA("BasePart") then
+			return head
+		end
+	elseif Config.AimTargetPart == "Root" and tChar then
+		local torso = tChar:FindFirstChild("UpperTorso") or tChar:FindFirstChild("Torso") or tRoot
+		if torso and torso:IsA("BasePart") then
+			return torso
+		end
+	end
+	return tRoot
+end
+
 local function hasLineOfSight(originPos, targetPos, targetChar)
 	if not originPos or not targetPos then return false end
 	local diff = targetPos - originPos
@@ -1103,40 +1122,66 @@ local function hasLineOfSight(originPos, targetPos, targetChar)
 	return false
 end
 
+local function updatePlayerVelocityCache(dt)
+	local stepDt = math.max(dt or 0.016, 0.004)
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and p.Character then
+			local r = getRootPart(p.Character)
+			if r then
+				local prev = playerVelCache[p]
+				local asmVel = r.AssemblyLinearVelocity or Vector3.zero
+				local calcVel = Vector3.zero
+				if prev and prev.pos then
+					calcVel = (r.Position - prev.pos) / stepDt
+					if calcVel.Magnitude > 140 then
+						calcVel = Vector3.zero
+					end
+				end
+				local bestVel = (asmVel.Magnitude > calcVel.Magnitude) and asmVel or calcVel
+				playerVelCache[p] = {
+					pos = r.Position,
+					vel = bestVel
+				}
+			else
+				playerVelCache[p] = nil
+			end
+		else
+			playerVelCache[p] = nil
+		end
+	end
+end
+
 local function computeAimPos(targetCharOrRoot, originPos)
 	if not targetCharOrRoot then return nil end
 	local tRoot = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot or getRootPart(targetCharOrRoot)
 	local tChar = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot.Parent or targetCharOrRoot
 	if not tRoot then return nil end
 
-	local aimPart = tRoot
-	if Config.AimTargetPart == "Head" and tChar then
-		local head = tChar:FindFirstChild("Head")
-		if head and head:IsA("BasePart") then
-			aimPart = head
-		end
-	elseif Config.AimTargetPart == "Root" and tChar then
-		local torso = tChar:FindFirstChild("UpperTorso") or tChar:FindFirstChild("Torso") or tRoot
-		if torso and torso:IsA("BasePart") then
-			aimPart = torso
-		end
+	local aimPart = getTargetAimPart(tChar, tRoot)
+	local basePos = aimPart.Position
+	if aimPart.Name == "Head" then
+		basePos = basePos + Vector3.new(0, 0.12, 0)
 	end
 
-	local basePos = aimPart.Position
 	local projSpeed = tonumber(Config.ProjectileSpeed) or 0
-	if projSpeed > 15 and tRoot.AssemblyLinearVelocity then
+	if projSpeed > 15 then
 		local startPt = originPos
 		if not startPt then
 			local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
 			startPt = myRoot and myRoot.Position or (Camera and Camera.CFrame.Position)
 		end
 		if startPt then
-			local vel = tRoot.AssemblyLinearVelocity
-			local flatVel = Vector3.new(vel.X, math.clamp(vel.Y, -28, 28), vel.Z)
+			local vel = tRoot.AssemblyLinearVelocity or Vector3.zero
+			local tPlayer = tChar and Players:GetPlayerFromCharacter(tChar)
+			local cached = tPlayer and playerVelCache[tPlayer]
+			if cached and cached.vel and cached.vel.Magnitude > vel.Magnitude then
+				vel = cached.vel
+			end
+			local flatVel = Vector3.new(vel.X, math.clamp(vel.Y, -24, 24), vel.Z)
 			local predPos = basePos
 			for _ = 1, 2 do
 				local dist = (predPos - startPt).Magnitude
-				local travelTime = math.clamp(dist / projSpeed, 0, 0.7)
+				local travelTime = math.clamp(dist / projSpeed, 0, 0.65)
 				predPos = basePos + (flatVel * travelTime)
 			end
 			basePos = predPos
@@ -1380,9 +1425,10 @@ local function getMurdererAimTarget()
 
 	local mRoot = getRootPart(murderer.Character)
 	if not mRoot then return nil end
+	local aimPart = getTargetAimPart(murderer.Character, mRoot)
 
 	if Config.ShowFOV and Camera then
-		local screenPos, onScreen = Camera:WorldToViewportPoint(mRoot.Position)
+		local screenPos, onScreen = Camera:WorldToViewportPoint(aimPart.Position)
 		if not onScreen then
 			return nil
 		end
@@ -1410,10 +1456,11 @@ local function getClosestGunTarget(preferMurderer)
 	if preferMurderer and murderer and murderer.Character then
 		local mRoot = getRootPart(murderer.Character)
 		if mRoot then
+			local mAimPart = getTargetAimPart(murderer.Character, mRoot)
 			if not Config.ShowFOV or not Camera then
 				return murderer
 			end
-			local screenPos, onScreen = Camera:WorldToViewportPoint(mRoot.Position)
+			local screenPos, onScreen = Camera:WorldToViewportPoint(mAimPart.Position)
 			if onScreen then
 				local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
 				if (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude <= Config.FOVRadius then
@@ -1428,24 +1475,25 @@ local function getClosestGunTarget(preferMurderer)
 	local bestVisibleTarget = nil
 	local bestVisibleScore = math.huge
 	local bestFallbackTarget = nil
-	local bestFallbackDist = math.huge
+	local bestFallbackScore = math.huge
 
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
 			local tRoot = getRootPart(p.Character)
 			if tRoot then
-				local screenPos, onScreen = Camera:WorldToViewportPoint(tRoot.Position)
+				local tAimPart = getTargetAimPart(p.Character, tRoot)
+				local screenPos, onScreen = Camera:WorldToViewportPoint(tAimPart.Position)
 				local sDist = onScreen and (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude or math.huge
 				if not Config.ShowFOV or (onScreen and sDist <= Config.FOVRadius) then
 					local roleBonus = (getPlayerRole(p) == "Murderer") and -250 or 0
 					local score = sDist + roleBonus
-					if myOrigin and hasLineOfSight(myOrigin, tRoot.Position, p.Character) then
+					if myOrigin and hasLineOfSight(myOrigin, tAimPart.Position, p.Character) then
 						if score < bestVisibleScore then
 							bestVisibleScore = score
 							bestVisibleTarget = p
 						end
-					elseif score < bestFallbackDist then
-						bestFallbackDist = score
+					elseif score < bestFallbackScore then
+						bestFallbackScore = score
 						bestFallbackTarget = p
 					end
 				end
@@ -2178,14 +2226,15 @@ local function getClosestKnifeTarget(maxRange)
 		if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
 			local tRoot = getRootPart(p.Character)
 			if tRoot then
-				local worldDist = (root.Position - tRoot.Position).Magnitude
+				local tAimPart = getTargetAimPart(p.Character, tRoot)
+				local worldDist = (root.Position - tAimPart.Position).Magnitude
 				if not maxRange or worldDist <= maxRange then
-					local screenPos, onScreen = Camera and Camera:WorldToViewportPoint(tRoot.Position)
+					local screenPos, onScreen = Camera and Camera:WorldToViewportPoint(tAimPart.Position)
 					local screenDist = (onScreen and screenPos) and (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude or (worldDist * 4)
 					if not Config.ShowFOV or (onScreen and screenDist <= Config.FOVRadius) then
 						local roleBonus = (getPlayerRole(p) == "Sheriff") and -180 or 0
 						local score = screenDist + (worldDist * 0.6) + roleBonus
-						if hasLineOfSight(myOrigin, tRoot.Position, p.Character) then
+						if hasLineOfSight(myOrigin, tAimPart.Position, p.Character) then
 							if score < bestVisibleScore then
 								bestVisibleScore = score
 								bestVisibleTarget = p
@@ -2327,7 +2376,7 @@ function Actions.TeleportToLobby()
 	end
 end
 
--- UPGRADED MOVING-TARGET FLING ENGINE V5 (VELOCITY PREDICTION + TIGHT LOCK + RETRY)
+-- FIXED MOVING-TARGET FLING ENGINE (STABLE IMPULSE + CLEAN STATE RESTORE)
 local function cleanupFlingMovers(root)
 	if not root then return end
 	for _, obj in ipairs(root:GetChildren()) do
@@ -2341,29 +2390,20 @@ end
 
 local function refreshFlingOwnership()
 	if sethiddenproperty then
-		pcall(sethiddenproperty, LocalPlayer, "SimulationRadius", math.huge)
-		pcall(sethiddenproperty, LocalPlayer, "MaxSimulationRadius", math.huge)
+		pcall(sethiddenproperty, LocalPlayer, "SimulationRadius", 10000)
+		pcall(sethiddenproperty, LocalPlayer, "MaxSimulationRadius", 10000)
 	end
 	if setsimulationradius then
-		pcall(setsimulationradius, math.huge, math.huge)
+		pcall(setsimulationradius, 10000, 10000)
 	end
 end
 
-local function ensureTargetCollidable(tChar, tRoot)
+local function ensureTargetCollidable(tChar)
 	if not tChar then return end
 	for _, tPart in ipairs(tChar:GetDescendants()) do
 		if tPart:IsA("BasePart") then
-			if tPart == tRoot
-				or tPart.Name == "Torso"
-				or tPart.Name == "UpperTorso"
-				or tPart.Name == "LowerTorso"
-				or tPart.Name == "Head"
-				or tPart.Name == "Left Arm"
-				or tPart.Name == "Right Arm"
-				or tPart.Name == "Left Leg"
-				or tPart.Name == "Right Leg"
-				or tPart.Name == "LeftUpperLeg"
-				or tPart.Name == "RightUpperLeg" then
+			local n = tPart.Name
+			if n == "HumanoidRootPart" or n == "Torso" or n == "UpperTorso" or n == "LowerTorso" or n == "Head" then
 				pcall(function()
 					tPart.CanCollide = true
 					tPart.Anchored = false
@@ -2374,7 +2414,7 @@ local function ensureTargetCollidable(tChar, tRoot)
 end
 
 local function flingCharacter(targetPlayerOrChar)
-	if isFlinging and (tick() - flingStartedAt) > 2.5 then
+	if isFlinging and (tick() - flingStartedAt) > 2.2 then
 		isFlinging = false
 	end
 	if isFlinging then return end
@@ -2391,13 +2431,13 @@ local function flingCharacter(targetPlayerOrChar)
 
 	local char = LocalPlayer.Character
 	local root = getRootPart(char)
+	local hum = getHumanoid(char)
 	local tChar = (targetPlayer and targetPlayer.Character) or initialTargetChar
 	local tRoot = getRootPart(tChar)
-	if not root or not tRoot then return end
-
-	local hum = getHumanoid(char)
 	local tHum = getHumanoid(tChar)
-	if not hum or hum.Health <= 0 or not tHum or tHum.Health <= 0 then return end
+
+	if not char or not root or not hum or hum.Health <= 0 then return end
+	if not tChar or not tRoot or not tHum or tHum.Health <= 0 then return end
 
 	isFlinging = true
 	flingStartedAt = tick()
@@ -2406,14 +2446,17 @@ local function flingCharacter(targetPlayerOrChar)
 	local oldCF = root.CFrame
 	local oldWalkSpeed = hum.WalkSpeed
 	local oldJumpPower = hum.JumpPower
-	local oldCameraType = Camera and Camera.CameraType or Enum.CameraType.Custom
-	local oldCameraSubject = Camera and Camera.CameraSubject or hum
-	local oldCameraCFrame = Camera and Camera.CFrame or CFrame.new()
+	local oldPlatformStand = hum.PlatformStand
+	local oldCamType = Camera and Camera.CameraType
+	local oldCamSubject = Camera and Camera.CameraSubject
+	local oldCamCFrame = Camera and Camera.CFrame
 
 	if Camera then
 		pcall(function()
 			Camera.CameraType = Enum.CameraType.Scriptable
-			Camera.CFrame = oldCameraCFrame
+			if oldCamCFrame then
+				Camera.CFrame = oldCamCFrame
+			end
 		end)
 	end
 
@@ -2432,6 +2475,7 @@ local function flingCharacter(targetPlayerOrChar)
 	local function restoreState()
 		if restored then return end
 		restored = true
+
 		local curChar = LocalPlayer.Character
 		local curRoot = getRootPart(curChar)
 		local curHum = getHumanoid(curChar)
@@ -2457,6 +2501,7 @@ local function flingCharacter(targetPlayerOrChar)
 
 		if curHum and curHum.Parent and curHum.Health > 0 then
 			pcall(function()
+				curHum.PlatformStand = oldPlatformStand
 				curHum.WalkSpeed = oldWalkSpeed
 				curHum.JumpPower = oldJumpPower
 				curHum:ChangeState(Enum.HumanoidStateType.GettingUp)
@@ -2465,8 +2510,12 @@ local function flingCharacter(targetPlayerOrChar)
 
 		if Camera then
 			pcall(function()
-				Camera.CameraType = oldCameraType
-				Camera.CameraSubject = (curHum and curHum.Parent and curHum) or oldCameraSubject
+				if oldCamType then Camera.CameraType = oldCamType end
+				if curHum and curHum.Parent and curHum.Health > 0 then
+					Camera.CameraSubject = curHum
+				elseif oldCamSubject then
+					Camera.CameraSubject = oldCamSubject
+				end
 			end)
 		end
 
@@ -2474,26 +2523,27 @@ local function flingCharacter(targetPlayerOrChar)
 		flingStartedAt = 0
 	end
 
-	local ranOk, runErr = pcall(function()
+	local okRun, errRun = pcall(function()
 		local power = math.clamp(tonumber(Config.FlingPower) or 185, 35, 300)
-		local spinSpeed = math.max(power * 2800, 320000)
-		local launchSpeed = math.max(power * 1250, 175000)
+		local spinVal = math.clamp(power * 900, 35000, 270000)
+		local pushVal = math.clamp(power * 420, 18000, 130000)
 
 		refreshFlingOwnership()
 		cleanupFlingMovers(root)
 
 		pcall(function()
+			hum.PlatformStand = true
 			hum:ChangeState(Enum.HumanoidStateType.Physics)
 		end)
 
 		for _, child in ipairs(char:GetDescendants()) do
 			if child:IsA("BasePart") then
 				pcall(function()
-					local isCore = (child == root or child.Name == "Torso" or child.Name == "UpperTorso" or child.Name == "LowerTorso")
-					child.CanCollide = isCore
+					local isBody = (child == root or child.Name == "Torso" or child.Name == "UpperTorso" or child.Name == "LowerTorso")
+					child.CanCollide = isBody
 					child.Massless = false
-					if isCore then
-						child.CustomPhysicalProperties = PhysicalProperties.new(100, 0.45, 1.0, 1.0, 1.0)
+					if isBody then
+						child.CustomPhysicalProperties = PhysicalProperties.new(25, 0.2, 1.0, 0.5, 1.0)
 					end
 				end)
 			end
@@ -2501,105 +2551,96 @@ local function flingCharacter(targetPlayerOrChar)
 
 		local bAV = Instance.new("BodyAngularVelocity")
 		bAV.Name = "FlingTorque"
-		bAV.AngularVelocity = Vector3.new(spinSpeed, spinSpeed * 3.1, spinSpeed)
-		bAV.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-		bAV.P = 1e9
+		bAV.AngularVelocity = Vector3.new(spinVal * 0.65, spinVal, spinVal * 0.65)
+		bAV.MaxTorque = Vector3.new(1e8, 1e8, 1e8)
+		bAV.P = 1e6
 		bAV.Parent = root
 
 		local bV = Instance.new("BodyVelocity")
 		bV.Name = "FlingVelocity"
-		bV.Velocity = Vector3.new(launchSpeed, launchSpeed * 1.25, launchSpeed)
-		bV.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-		bV.P = 1e9
+		bV.Velocity = Vector3.new(0, pushVal * 0.4, 0)
+		bV.MaxForce = Vector3.new(1e8, 1e8, 1e8)
+		bV.P = 1e6
 		bV.Parent = root
 
-		local function runContactPass(passDuration, leadMult)
-			local startTime = tick()
-			local tickCount = 0
-			local launched = false
-			local lastTargetPos = tRoot.Position
+		local startClock = tick()
+		local stepIdx = 0
 
-			while (tick() - startTime) < passDuration and scriptActive do
-				tickCount = tickCount + 1
-				char = LocalPlayer.Character
-				root = getRootPart(char)
-				hum = getHumanoid(char)
-				tChar = (targetPlayer and targetPlayer.Character) or initialTargetChar
-				tRoot = getRootPart(tChar)
-				tHum = getHumanoid(tChar)
+		while (tick() - startClock) < 1.15 and scriptActive do
+			stepIdx = stepIdx + 1
+			char = LocalPlayer.Character
+			root = getRootPart(char)
+			hum = getHumanoid(char)
+			tChar = (targetPlayer and targetPlayer.Character) or initialTargetChar
+			tRoot = getRootPart(tChar)
+			tHum = getHumanoid(tChar)
 
-				if not tChar or not tChar.Parent or not tRoot or not tRoot.Parent or not tHum or tHum.Health <= 0 then
-					launched = true
-					break
-				end
-				if not char or not char.Parent or not root or not root.Parent or not hum or hum.Health <= 0 then
-					break
-				end
-
-				ensureTargetCollidable(tChar, tRoot)
-
-				if bAV.Parent ~= root then bAV.Parent = root end
-				if bV.Parent ~= root then bV.Parent = root end
-				refreshFlingOwnership()
-
-				local tVel = tRoot.AssemblyLinearVelocity or Vector3.zero
-				local frameDeltaVel = (tRoot.Position - lastTargetPos) / math.max(RunService.Heartbeat:Wait(), 0.008)
-				lastTargetPos = tRoot.Position
-				local effectiveVel = (tVel.Magnitude > frameDeltaVel.Magnitude) and tVel or frameDeltaVel
-				local leadPos = tRoot.Position + (effectiveVel * (0.12 * (leadMult or 1)))
-
-				local theta = tickCount * 2.75
-				local orbitRadius = (tickCount % 2 == 0) and 0.05 or 0.16
-				local contactPos = leadPos + Vector3.new(math.cos(theta) * orbitRadius, -0.05, math.sin(theta) * orbitRadius)
-
-				local flingVec = Vector3.new(
-					math.cos(theta) * launchSpeed,
-					launchSpeed * 1.35,
-					math.sin(theta) * launchSpeed
-				)
-
-				root.CFrame = CFrame.new(contactPos, leadPos + effectiveVel * 0.05) * CFrame.Angles(theta, theta * 2.3, theta * 1.1)
-				bV.Velocity = flingVec
-				bAV.AngularVelocity = Vector3.new(spinSpeed, spinSpeed * 3.1, spinSpeed)
-				root.AssemblyLinearVelocity = flingVec
-				root.AssemblyAngularVelocity = bAV.AngularVelocity
-
-				fireTouch(root, tRoot)
-				local tTorso = tChar and (tChar:FindFirstChild("Torso") or tChar:FindFirstChild("UpperTorso"))
-				if tTorso and tTorso:IsA("BasePart") then
-					fireTouch(root, tTorso)
-				end
-
-				if tRoot.AssemblyLinearVelocity.Magnitude > 38 then
-					launched = true
-				end
+			if not char or not char.Parent or not root or not root.Parent or not hum or hum.Health <= 0 then
+				break
+			end
+			if not tChar or not tChar.Parent or not tRoot or not tRoot.Parent or not tHum or tHum.Health <= 0 then
+				break
 			end
 
-			return launched
+			ensureTargetCollidable(tChar)
+			if bAV.Parent ~= root then bAV.Parent = root end
+			if bV.Parent ~= root then bV.Parent = root end
+
+			local cached = targetPlayer and playerVelCache[targetPlayer]
+			local tVel = tRoot.AssemblyLinearVelocity or Vector3.zero
+			if cached and cached.vel and cached.vel.Magnitude > tVel.Magnitude then
+				tVel = cached.vel
+			end
+
+			local leadPos = tRoot.Position + (tVel * 0.11)
+			local angle = stepIdx * 1.45
+			local offset = Vector3.new(math.cos(angle) * 0.35, 0, math.sin(angle) * 0.35)
+			local contactPos = leadPos + offset
+
+			root.CFrame = CFrame.lookAt(contactPos, leadPos) * CFrame.Angles(angle, angle * 1.7, 0)
+
+			local pushDir = (leadPos - root.Position)
+			if pushDir.Magnitude > 0.05 then
+				pushDir = pushDir.Unit
+			else
+				pushDir = Vector3.new(math.cos(angle), 0.35, math.sin(angle)).Unit
+			end
+
+			local launchVec = Vector3.new(
+				pushDir.X * pushVal + math.cos(angle) * (pushVal * 0.5),
+				pushVal * 0.75,
+				pushDir.Z * pushVal + math.sin(angle) * (pushVal * 0.5)
+			)
+
+			bV.Velocity = launchVec
+			bAV.AngularVelocity = Vector3.new(spinVal * 0.65, spinVal, spinVal * 0.65)
+			root.AssemblyLinearVelocity = launchVec
+			root.AssemblyAngularVelocity = bAV.AngularVelocity
+
+			fireTouch(root, tRoot)
+			local tTorso = tChar:FindFirstChild("Torso") or tChar:FindFirstChild("UpperTorso")
+			if tTorso and tTorso:IsA("BasePart") then
+				fireTouch(root, tTorso)
+			end
+
+			if tRoot.AssemblyLinearVelocity.Magnitude > 95 and (tick() - startClock) > 0.25 then
+				break
+			end
+
+			RunService.Heartbeat:Wait()
 		end
 
-		local didLaunch = runContactPass(0.65, 1.0)
-		if not didLaunch and scriptActive then
-			task.wait(0.03)
-			didLaunch = runContactPass(0.55, 1.35)
-		end
-		if not didLaunch and scriptActive then
-			task.wait(0.03)
-			runContactPass(0.45, 1.6)
-		end
-
-		pcall(function() bAV:Destroy() end)
-		pcall(function() bV:Destroy() end)
+		cleanupFlingMovers(root)
 	end)
 
 	restoreState()
-	if not ranOk then
-		warn("[Upgraded Fling V5] Recovered safely: " .. tostring(runErr))
+	if not okRun then
+		warn("[KerrHub Fling] Recovered: " .. tostring(errRun))
 	end
 end
 
 function Actions.FlingMurder()
-	if isFlinging and (tick() - flingStartedAt) > 2.5 then
+	if isFlinging and (tick() - flingStartedAt) > 2.2 then
 		isFlinging = false
 	end
 	if isFlinging then
@@ -2622,7 +2663,7 @@ function Actions.FlingMurder()
 end
 
 function Actions.FlingSheriff()
-	if isFlinging and (tick() - flingStartedAt) > 2.5 then
+	if isFlinging and (tick() - flingStartedAt) > 2.2 then
 		isFlinging = false
 	end
 	if isFlinging then
@@ -2645,7 +2686,7 @@ function Actions.FlingSheriff()
 end
 
 function Actions.FlingSelected()
-	if isFlinging and (tick() - flingStartedAt) > 2.5 then
+	if isFlinging and (tick() - flingStartedAt) > 2.2 then
 		isFlinging = false
 	end
 	if isFlinging then
@@ -2893,6 +2934,14 @@ function Actions.Unload()
 	end
 end
 
+local function computeDirVec(startPos, aimPos)
+	local delta = aimPos - startPos
+	if delta.Magnitude > 0.001 then
+		return delta.Unit
+	end
+	return Vector3.new(0, 0, -1)
+end
+
 local function rewriteAimArgs(args, aimPos, originPos)
 	if type(args) ~= "table" or #args == 0 or not aimPos then
 		return false
@@ -2911,14 +2960,18 @@ local function rewriteAimArgs(args, aimPos, originPos)
 				args[2] = targetCF
 				return true
 			elseif typeof(second) == "Vector3" then
-				args[2] = aimPos
+				if second.Magnitude <= 2.0 then
+					args[2] = computeDirVec(startPos, aimPos)
+				else
+					args[2] = aimPos
+				end
 				return true
 			end
 		elseif typeof(first) == "Vector3" then
 			local startPos = originPos or first
 			if typeof(second) == "Vector3" then
-				if second.Magnitude <= 1.5 then
-					args[2] = (aimPos - startPos).Unit
+				if second.Magnitude <= 2.0 then
+					args[2] = computeDirVec(startPos, aimPos)
 				else
 					args[2] = aimPos
 				end
@@ -2941,8 +2994,8 @@ local function rewriteAimArgs(args, aimPos, originPos)
 			updated = true
 			break
 		elseif typeof(v) == "Vector3" then
-			if i >= 2 and v.Magnitude <= 1.5 and originPos then
-				args[i] = (aimPos - originPos).Unit
+			if i >= 2 and v.Magnitude <= 2.0 and originPos then
+				args[i] = computeDirVec(originPos, aimPos)
 			else
 				args[i] = aimPos
 			end
@@ -2969,9 +3022,12 @@ if hookmetamethod and getnamecallmethod then
 			if (remoteName == "knifethrown" or string.find(remoteName, "throw", 1, true)) and (Config.KnifeSilentAim or Config.AutoSilentKnife) then
 				local args = {...}
 				local target = getClosestKnifeTarget()
-				if target and target.Character then
-					local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
-					local originPos = myRoot and (myRoot.Position + Vector3.new(0, 1.4, 0))
+				if target and target.Character and isPlayerAlive(target) then
+					local myChar = LocalPlayer and LocalPlayer.Character
+					local myRoot = getRootPart(myChar)
+					local knife = getKnifeTool(myChar)
+					local originPart = getKnifeOriginPart(knife, myRoot)
+					local originPos = (originPart and originPart:IsA("BasePart") and originPart.Position) or (myRoot and (myRoot.Position + Vector3.new(0, 1.4, 0)))
 					local aimPos = computeAimPos(target.Character, originPos)
 					if aimPos and rewriteAimArgs(args, aimPos, originPos) then
 						if setnamecallmethod then setnamecallmethod(method) end
@@ -2981,7 +3037,7 @@ if hookmetamethod and getnamecallmethod then
 			elseif (remoteName == "shoot" or string.find(remoteName, "shoot", 1, true) or string.find(remoteName, "fire", 1, true)) and Config.SilentAim then
 				local args = {...}
 				local target = getClosestGunTarget(true)
-				if target and target.Character then
+				if target and target.Character and isPlayerAlive(target) then
 					local myChar = LocalPlayer and LocalPlayer.Character
 					local myRoot = getRootPart(myChar)
 					local gun = getGunTool(myChar)
@@ -5579,12 +5635,14 @@ local function Main()
 	end))
 
 	table.insert(activeConnections, RunService.Heartbeat:Connect(function(dt)
+		updatePlayerVelocityCache(dt)
+
 		local char = LocalPlayer.Character
 		local root = getRootPart(char)
 		local hum = getHumanoid(char)
 		local now = tick()
 
-		if isFlinging and (now - flingStartedAt) > 2.5 then
+		if isFlinging and (now - flingStartedAt) > 2.2 then
 			isFlinging = false
 			flingStartedAt = 0
 		end
@@ -5642,7 +5700,7 @@ local function Main()
 		end
 
 		-- LOOP FLING TARGET
-		if Config.LoopFlingTarget and not isFlinging and (now - lastLoopFlingTick) > 1.25 and selectedFlingPlayerName and selectedFlingPlayerName ~= "None" then
+		if Config.LoopFlingTarget and not isFlinging and (now - lastLoopFlingTick) > 1.35 and selectedFlingPlayerName and selectedFlingPlayerName ~= "None" then
 			local targetPlayer = Players:FindFirstChild(selectedFlingPlayerName)
 			if targetPlayer and targetPlayer ~= LocalPlayer and targetPlayer.Character and isPlayerAlive(targetPlayer) then
 				lastLoopFlingTick = now
