@@ -348,17 +348,31 @@ local function updateFlyPhysics(char, root, hum, dt)
 		root.AssemblyLinearVelocity = Vector3.zero
 		root.AssemblyAngularVelocity = Vector3.zero
 		flyBodyPos.Position = nextPos
-		flyBodyGyro.CFrame = CFrame.lookAt(nextPos, nextPos + Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z).Unit)
-		root.CFrame = CFrame.lookAt(nextPos, nextPos + Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z).Unit)
+		local flatLook = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
+		if flatLook.Magnitude < 0.01 then
+			flatLook = root.CFrame.LookVector
+		else
+			flatLook = flatLook.Unit
+		end
+		flyBodyGyro.CFrame = CFrame.lookAt(nextPos, nextPos + flatLook)
+		root.CFrame = CFrame.lookAt(nextPos, nextPos + flatLook)
 	end)
 end
 
--- CFRAME SPEED GLITCH HELPER (BYPASSES WALKSPED CAPS WITH WALL RAYCAST GUARD)
+-- SPEED GLITCH HELPER (ONLY ACTIVE WHILE JUMPING / IN AIR)
 local function applyCFrameSpeed(char, root, hum, dt)
 	if not Config.CFrameSpeedEnabled or isFlinging or Config.FlyEnabled or Config.FakeDead then
 		return
 	end
 	if not char or not root or not hum or hum.Health <= 0 then
+		return
+	end
+
+	local state = hum:GetState()
+	local isJumpingOrAir = (hum.FloorMaterial == Enum.Material.Air)
+		or (state == Enum.HumanoidStateType.Jumping)
+		or (state == Enum.HumanoidStateType.Freefall)
+	if not isJumpingOrAir then
 		return
 	end
 
@@ -1058,6 +1072,37 @@ local function getKnifeOriginPart(knife, root)
 	return root
 end
 
+local function hasLineOfSight(originPos, targetPos, targetChar)
+	if not originPos or not targetPos then return false end
+	local diff = targetPos - originPos
+	local dist = diff.Magnitude
+	if dist < 2 then return true end
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore = {}
+	if LocalPlayer and LocalPlayer.Character then
+		table.insert(ignore, LocalPlayer.Character)
+	end
+	if targetChar then
+		table.insert(ignore, targetChar)
+	end
+	if espFolder then
+		table.insert(ignore, espFolder)
+	end
+	params.FilterDescendantsInstances = ignore
+	params.IgnoreWater = true
+
+	local hit = Workspace:Raycast(originPos, diff, params)
+	if not hit then
+		return true
+	end
+	if hit.Instance and (not hit.Instance.CanCollide or hit.Instance.Transparency >= 0.75) then
+		return true
+	end
+	return false
+end
+
 local function computeAimPos(targetCharOrRoot, originPos)
 	if not targetCharOrRoot then return nil end
 	local tRoot = targetCharOrRoot:IsA("BasePart") and targetCharOrRoot or getRootPart(targetCharOrRoot)
@@ -1070,6 +1115,11 @@ local function computeAimPos(targetCharOrRoot, originPos)
 		if head and head:IsA("BasePart") then
 			aimPart = head
 		end
+	elseif Config.AimTargetPart == "Root" and tChar then
+		local torso = tChar:FindFirstChild("UpperTorso") or tChar:FindFirstChild("Torso") or tRoot
+		if torso and torso:IsA("BasePart") then
+			aimPart = torso
+		end
 	end
 
 	local basePos = aimPart.Position
@@ -1081,11 +1131,15 @@ local function computeAimPos(targetCharOrRoot, originPos)
 			startPt = myRoot and myRoot.Position or (Camera and Camera.CFrame.Position)
 		end
 		if startPt then
-			local dist = (basePos - startPt).Magnitude
-			local travelTime = math.clamp(dist / projSpeed, 0, 0.65)
 			local vel = tRoot.AssemblyLinearVelocity
-			local flatVel = Vector3.new(vel.X, math.clamp(vel.Y, -25, 25), vel.Z)
-			basePos = basePos + (flatVel * travelTime)
+			local flatVel = Vector3.new(vel.X, math.clamp(vel.Y, -28, 28), vel.Z)
+			local predPos = basePos
+			for _ = 1, 2 do
+				local dist = (predPos - startPt).Magnitude
+				local travelTime = math.clamp(dist / projSpeed, 0, 0.7)
+				predPos = basePos + (flatVel * travelTime)
+			end
+			basePos = predPos
 		end
 	end
 
@@ -1094,21 +1148,22 @@ end
 
 local function fireKnifeThrowRemote(remote, originCF, targetPos)
 	if not remote or not originCF or not targetPos then return false end
+	local aimedOriginCF = CFrame.lookAt(originCF.Position, targetPos)
 	local targetCF = CFrame.new(targetPos)
 	local ok = false
 
 	if remote:IsA("RemoteEvent") then
-		ok = pcall(function() remote:FireServer(originCF, targetCF) end)
+		ok = pcall(function() remote:FireServer(aimedOriginCF, targetCF) end)
 		if not ok then
-			ok = pcall(function() remote:FireServer(originCF, targetPos) end)
+			ok = pcall(function() remote:FireServer(aimedOriginCF, targetPos) end)
 		end
 		if not ok then
 			ok = pcall(function() remote:FireServer(targetCF) end)
 		end
 	elseif remote:IsA("RemoteFunction") then
-		ok = pcall(function() remote:InvokeServer(originCF, targetCF) end)
+		ok = pcall(function() remote:InvokeServer(aimedOriginCF, targetCF) end)
 		if not ok then
-			ok = pcall(function() remote:InvokeServer(originCF, targetPos) end)
+			ok = pcall(function() remote:InvokeServer(aimedOriginCF, targetPos) end)
 		end
 	end
 
@@ -1287,24 +1342,25 @@ local function fireGunAtPosition(gun, root, targetPos)
 	if not gun or not targetPos then return false end
 	local shootRemote = getGunShootRemote(gun)
 	if not shootRemote then return false end
-	local originCF = getGunOriginCFrame(gun, root)
+	local rawOriginCF = getGunOriginCFrame(gun, root)
+	local aimedOriginCF = CFrame.lookAt(rawOriginCF.Position, targetPos)
 	local targetCF = CFrame.new(targetPos)
 
 	if shootRemote:IsA("RemoteEvent") then
-		if pcall(function() shootRemote:FireServer(originCF, targetCF) end) then
+		if pcall(function() shootRemote:FireServer(aimedOriginCF, targetCF) end) then
 			return true
 		end
-		if pcall(function() shootRemote:FireServer(originCF, targetPos) end) then
+		if pcall(function() shootRemote:FireServer(aimedOriginCF, targetPos) end) then
 			return true
 		end
 		if pcall(function() shootRemote:FireServer(targetCF) end) then
 			return true
 		end
 	elseif shootRemote:IsA("RemoteFunction") then
-		if pcall(function() shootRemote:InvokeServer(originCF, targetCF) end) then
+		if pcall(function() shootRemote:InvokeServer(aimedOriginCF, targetCF) end) then
 			return true
 		end
-		if pcall(function() shootRemote:InvokeServer(originCF, targetPos) end) then
+		if pcall(function() shootRemote:InvokeServer(aimedOriginCF, targetPos) end) then
 			return true
 		end
 	end
@@ -1340,6 +1396,9 @@ local function getMurdererAimTarget()
 end
 
 local function getClosestGunTarget(preferMurderer)
+	local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
+	local myOrigin = myRoot and (myRoot.Position + Vector3.new(0, 1.5, 0)) or (Camera and Camera.CFrame.Position)
+
 	local murderer = nil
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= LocalPlayer and isPlayerAlive(p) and getPlayerRole(p) == "Murderer" then
@@ -1366,26 +1425,35 @@ local function getClosestGunTarget(preferMurderer)
 
 	if not Camera then return murderer end
 	local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
-	local bestTarget = nil
-	local bestScreenDist = math.huge
+	local bestVisibleTarget = nil
+	local bestVisibleScore = math.huge
+	local bestFallbackTarget = nil
+	local bestFallbackDist = math.huge
 
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
 			local tRoot = getRootPart(p.Character)
 			if tRoot then
 				local screenPos, onScreen = Camera:WorldToViewportPoint(tRoot.Position)
-				if onScreen then
-					local sDist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
-					if (not Config.ShowFOV or sDist <= Config.FOVRadius) and sDist < bestScreenDist then
-						bestScreenDist = sDist
-						bestTarget = p
+				local sDist = onScreen and (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude or math.huge
+				if not Config.ShowFOV or (onScreen and sDist <= Config.FOVRadius) then
+					local roleBonus = (getPlayerRole(p) == "Murderer") and -250 or 0
+					local score = sDist + roleBonus
+					if myOrigin and hasLineOfSight(myOrigin, tRoot.Position, p.Character) then
+						if score < bestVisibleScore then
+							bestVisibleScore = score
+							bestVisibleTarget = p
+						end
+					elseif score < bestFallbackDist then
+						bestFallbackDist = score
+						bestFallbackTarget = p
 					end
 				end
 			end
 		end
 	end
 
-	return bestTarget or murderer
+	return bestVisibleTarget or bestFallbackTarget or murderer
 end
 
 local function getGunDrop()
@@ -2099,9 +2167,12 @@ local function getClosestKnifeTarget(maxRange)
 	local root = getRootPart(char)
 	if not root then return nil end
 
-	local mousePos = UserInputService:GetMouseLocation()
-	local bestTarget = nil
-	local bestDist = math.huge
+	local myOrigin = root.Position + Vector3.new(0, 1.5, 0)
+	local center = Camera and Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5) or UserInputService:GetMouseLocation()
+	local bestVisibleTarget = nil
+	local bestVisibleScore = math.huge
+	local bestFallbackTarget = nil
+	local bestFallbackScore = math.huge
 
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
@@ -2109,34 +2180,27 @@ local function getClosestKnifeTarget(maxRange)
 			if tRoot then
 				local worldDist = (root.Position - tRoot.Position).Magnitude
 				if not maxRange or worldDist <= maxRange then
-					local screenPos = Camera:WorldToViewportPoint(tRoot.Position)
-					local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
-					if (not Config.ShowFOV or screenDist <= Config.FOVRadius) and screenDist < bestDist then
-						bestDist = screenDist
-						bestTarget = p
+					local screenPos, onScreen = Camera and Camera:WorldToViewportPoint(tRoot.Position)
+					local screenDist = (onScreen and screenPos) and (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude or (worldDist * 4)
+					if not Config.ShowFOV or (onScreen and screenDist <= Config.FOVRadius) then
+						local roleBonus = (getPlayerRole(p) == "Sheriff") and -180 or 0
+						local score = screenDist + (worldDist * 0.6) + roleBonus
+						if hasLineOfSight(myOrigin, tRoot.Position, p.Character) then
+							if score < bestVisibleScore then
+								bestVisibleScore = score
+								bestVisibleTarget = p
+							end
+						elseif score < bestFallbackScore then
+							bestFallbackScore = score
+							bestFallbackTarget = p
+						end
 					end
 				end
 			end
 		end
 	end
 
-	if not bestTarget then
-		local minDist = math.huge
-		for _, p in ipairs(Players:GetPlayers()) do
-			if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
-				local tRoot = getRootPart(p.Character)
-				if tRoot then
-					local d = (root.Position - tRoot.Position).Magnitude
-					if (not maxRange or d <= maxRange) and d < minDist then
-						minDist = d
-						bestTarget = p
-					end
-				end
-			end
-		end
-	end
-
-	return bestTarget
+	return bestVisibleTarget or bestFallbackTarget
 end
 
 function Actions.CopyDiscordInvite()
@@ -2829,33 +2893,69 @@ function Actions.Unload()
 	end
 end
 
-local function rewriteAimArgs(args, aimPos)
+local function rewriteAimArgs(args, aimPos, originPos)
 	if type(args) ~= "table" or #args == 0 or not aimPos then
 		return false
 	end
+
 	local targetCF = CFrame.new(aimPos)
-	for i = 1, #args do
-		local v = args[i]
-		if typeof(v) == "CFrame" and i >= 2 then
-			args[i] = targetCF
-			return true
-		elseif typeof(v) == "Vector3" and i >= 2 then
-			args[i] = aimPos
-			return true
+	local updated = false
+
+	if #args >= 2 then
+		local first = args[1]
+		local second = args[2]
+		if typeof(first) == "CFrame" then
+			local startPos = originPos or first.Position
+			args[1] = CFrame.lookAt(startPos, aimPos)
+			if typeof(second) == "CFrame" then
+				args[2] = targetCF
+				return true
+			elseif typeof(second) == "Vector3" then
+				args[2] = aimPos
+				return true
+			end
+		elseif typeof(first) == "Vector3" then
+			local startPos = originPos or first
+			if typeof(second) == "Vector3" then
+				if second.Magnitude <= 1.5 then
+					args[2] = (aimPos - startPos).Unit
+				else
+					args[2] = aimPos
+				end
+				return true
+			elseif typeof(second) == "CFrame" then
+				args[2] = targetCF
+				return true
+			end
 		end
 	end
-	for i = 1, #args do
+
+	for i = #args, 1, -1 do
 		local v = args[i]
 		if typeof(v) == "CFrame" then
-			args[i] = targetCF
-			return true
+			if i == 1 then
+				args[i] = CFrame.lookAt(originPos or v.Position, aimPos)
+			else
+				args[i] = targetCF
+			end
+			updated = true
+			break
 		elseif typeof(v) == "Vector3" then
-			args[i] = aimPos
-			return true
+			if i >= 2 and v.Magnitude <= 1.5 and originPos then
+				args[i] = (aimPos - originPos).Unit
+			else
+				args[i] = aimPos
+			end
+			updated = true
+			break
 		end
 	end
-	args[#args + 1] = targetCF
-	return true
+
+	if not updated then
+		args[#args + 1] = targetCF
+		updated = true
+	end
+	return updated
 end
 
 local silentAimHookActive = true
@@ -2871,8 +2971,9 @@ if hookmetamethod and getnamecallmethod then
 				local target = getClosestKnifeTarget()
 				if target and target.Character then
 					local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
-					local aimPos = computeAimPos(target.Character, myRoot and myRoot.Position)
-					if aimPos and rewriteAimArgs(args, aimPos) then
+					local originPos = myRoot and (myRoot.Position + Vector3.new(0, 1.4, 0))
+					local aimPos = computeAimPos(target.Character, originPos)
+					if aimPos and rewriteAimArgs(args, aimPos, originPos) then
 						if setnamecallmethod then setnamecallmethod(method) end
 						return oldNamecall(self, unpack(args))
 					end
@@ -2881,9 +2982,13 @@ if hookmetamethod and getnamecallmethod then
 				local args = {...}
 				local target = getClosestGunTarget(true)
 				if target and target.Character then
-					local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
-					local aimPos = computeAimPos(target.Character, myRoot and myRoot.Position)
-					if aimPos and rewriteAimArgs(args, aimPos) then
+					local myChar = LocalPlayer and LocalPlayer.Character
+					local myRoot = getRootPart(myChar)
+					local gun = getGunTool(myChar)
+					local originCF = getGunOriginCFrame(gun, myRoot)
+					local originPos = originCF and originCF.Position or (myRoot and myRoot.Position)
+					local aimPos = computeAimPos(target.Character, originPos)
+					if aimPos and rewriteAimArgs(args, aimPos, originPos) then
 						if setnamecallmethod then setnamecallmethod(method) end
 						return oldNamecall(self, unpack(args))
 					end
@@ -4661,10 +4766,10 @@ local function Main()
 	end)
 	ctrls.SpeedEnabled = toggleRow(miscLeft, 4, "Speed", "Increases walk speed", nil, function(v) Config.SpeedEnabled = v end, Config.SpeedEnabled)
 	ctrls.SpeedValue = sliderRow(miscLeft, 5, "Walk Speed", 16, 60, Config.SpeedValue, "", function(v) Config.SpeedValue = v end)
-	ctrls.CFrameSpeedEnabled = toggleRow(miscLeft, 6, "CFrame Speed Glitch", "Moves via CFrame to bypass WalkSpeed limits", nil, function(v)
+	ctrls.CFrameSpeedEnabled = toggleRow(miscLeft, 6, "Speed Glitch", "Boosts speed only while jumping / mid-air", nil, function(v)
 		Config.CFrameSpeedEnabled = v
 	end, Config.CFrameSpeedEnabled)
-	ctrls.CFrameSpeedValue = sliderRow(miscLeft, 7, "CFrame Speed", 16, 120, Config.CFrameSpeedValue, "", function(v)
+	ctrls.CFrameSpeedValue = sliderRow(miscLeft, 7, "Speed Glitch Value", 16, 120, Config.CFrameSpeedValue, "", function(v)
 		Config.CFrameSpeedValue = v
 	end)
 	ctrls.JumpEnabled = toggleRow(miscLeft, 8, "Jump Boost", "Increases jump power", nil, function(v) Config.JumpEnabled = v end, Config.JumpEnabled)
@@ -5515,7 +5620,7 @@ local function Main()
 		-- MOBILE + PC FLY UPDATE
 		updateFlyPhysics(char, root, hum, dt)
 
-		-- CFRAME SPEED GLITCH UPDATE
+		-- SPEED GLITCH UPDATE (JUMP / AIRBORNE ONLY)
 		applyCFrameSpeed(char, root, hum, dt)
 
 		-- SPINBOT ROTATION
