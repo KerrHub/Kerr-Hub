@@ -29,7 +29,7 @@ local TextChatService = game:GetService("TextChatService")
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 local DISCORD_INVITE = "https://discord.gg/QxRKp9wNeE"
-local DEFAULT_BG_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/3f9700f20bb18a34a2d2eefd2a47b602.jpg"
+local DEFAULT_BG_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/oha.jpeg"
 local DEFAULT_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
 local DEFAULT_TOGGLE_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
 
@@ -95,6 +95,8 @@ local Config = {
 	SpinSpeed = 28,
 	SpeedEnabled = false,
 	SpeedValue = 24,
+	CFrameSpeedEnabled = false,
+	CFrameSpeedValue = 36,
 	JumpEnabled = false,
 	JumpValue = 50,
 	InfiniteJump = false,
@@ -349,6 +351,54 @@ local function updateFlyPhysics(char, root, hum, dt)
 		flyBodyGyro.CFrame = CFrame.lookAt(nextPos, nextPos + Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z).Unit)
 		root.CFrame = CFrame.lookAt(nextPos, nextPos + Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z).Unit)
 	end)
+end
+
+-- CFRAME SPEED GLITCH HELPER (BYPASSES WALKSPED CAPS WITH WALL RAYCAST GUARD)
+local function applyCFrameSpeed(char, root, hum, dt)
+	if not Config.CFrameSpeedEnabled or isFlinging or Config.FlyEnabled or Config.FakeDead then
+		return
+	end
+	if not char or not root or not hum or hum.Health <= 0 then
+		return
+	end
+
+	local moveDir = hum.MoveDirection
+	local flatDir = Vector3.new(moveDir.X, 0, moveDir.Z)
+	if flatDir.Magnitude < 0.05 then
+		return
+	end
+	flatDir = flatDir.Unit
+
+	local targetSpeed = math.clamp(tonumber(Config.CFrameSpeedValue) or 36, 16, 120)
+	local baseSpeed = math.max(hum.WalkSpeed, 16)
+	local extraSpeed = math.max(0, targetSpeed - baseSpeed)
+	if extraSpeed <= 0 then
+		return
+	end
+
+	local stepDt = math.clamp(dt or 0.016, 0.001, 0.05)
+	local stepDist = extraSpeed * stepDt
+
+	if not Config.Noclip then
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local ignore = {char}
+		if espFolder then table.insert(ignore, espFolder) end
+		params.FilterDescendantsInstances = ignore
+		params.IgnoreWater = true
+
+		local probeDist = math.max(1.8, stepDist + 1.1)
+		local hit = Workspace:Raycast(root.Position, flatDir * probeDist, params)
+		if hit and hit.Instance and hit.Instance:IsA("BasePart") and hit.Instance.CanCollide then
+			stepDist = math.max(0, hit.Distance - 1.1)
+		end
+	end
+
+	if stepDist > 0 then
+		pcall(function()
+			root.CFrame = root.CFrame + (flatDir * stepDist)
+		end)
+	end
 end
 
 local function safeDrawingNew(className)
@@ -4611,29 +4661,35 @@ local function Main()
 	end)
 	ctrls.SpeedEnabled = toggleRow(miscLeft, 4, "Speed", "Increases walk speed", nil, function(v) Config.SpeedEnabled = v end, Config.SpeedEnabled)
 	ctrls.SpeedValue = sliderRow(miscLeft, 5, "Walk Speed", 16, 60, Config.SpeedValue, "", function(v) Config.SpeedValue = v end)
-	ctrls.JumpEnabled = toggleRow(miscLeft, 6, "Jump Boost", "Increases jump power", nil, function(v) Config.JumpEnabled = v end, Config.JumpEnabled)
-	ctrls.JumpValue = sliderRow(miscLeft, 7, "Jump Power", 50, 100, Config.JumpValue, "", function(v) Config.JumpValue = v end)
-	ctrls.InfiniteJump = toggleRow(miscLeft, 8, "Infinite Jump", "Jump mid-air", nil, function(v) Config.InfiniteJump = v end, Config.InfiniteJump)
-	ctrls.FlyEnabled = toggleRow(miscLeft, 9, "Fly", "Fly on mobile & PC", nil, function(v)
+	ctrls.CFrameSpeedEnabled = toggleRow(miscLeft, 6, "CFrame Speed Glitch", "Moves via CFrame to bypass WalkSpeed limits", nil, function(v)
+		Config.CFrameSpeedEnabled = v
+	end, Config.CFrameSpeedEnabled)
+	ctrls.CFrameSpeedValue = sliderRow(miscLeft, 7, "CFrame Speed", 16, 120, Config.CFrameSpeedValue, "", function(v)
+		Config.CFrameSpeedValue = v
+	end)
+	ctrls.JumpEnabled = toggleRow(miscLeft, 8, "Jump Boost", "Increases jump power", nil, function(v) Config.JumpEnabled = v end, Config.JumpEnabled)
+	ctrls.JumpValue = sliderRow(miscLeft, 9, "Jump Power", 50, 100, Config.JumpValue, "", function(v) Config.JumpValue = v end)
+	ctrls.InfiniteJump = toggleRow(miscLeft, 10, "Infinite Jump", "Jump mid-air", nil, function(v) Config.InfiniteJump = v end, Config.InfiniteJump)
+	ctrls.FlyEnabled = toggleRow(miscLeft, 11, "Fly", "Fly on mobile & PC", nil, function(v)
 		Config.FlyEnabled = v
 		if not v then stopFlyPhysics() end
 	end, Config.FlyEnabled)
-	ctrls.FlySpeed = sliderRow(miscLeft, 10, "Fly Speed", 20, 120, Config.FlySpeed, "", function(v) Config.FlySpeed = v end)
-	ctrls.WallHop = toggleRow(miscLeft, 11, "Wall Hop", "Hop off nearby walls", nil, function(v) Config.WallHop = v end, Config.WallHop)
-	ctrls.WallHopBoost = sliderRow(miscLeft, 12, "Wall Hop Power", 25, 110, Config.WallHopBoost, "", function(v) Config.WallHopBoost = v end)
-	ctrls.Noclip = toggleRow(miscLeft, 13, "Noclip", "Walk through parts", nil, function(v) Config.Noclip = v end, Config.Noclip)
-	ctrls.Fullbright = toggleRow(miscLeft, 14, "Fullbright", "Eliminates darkness", nil, function(v)
+	ctrls.FlySpeed = sliderRow(miscLeft, 12, "Fly Speed", 20, 120, Config.FlySpeed, "", function(v) Config.FlySpeed = v end)
+	ctrls.WallHop = toggleRow(miscLeft, 13, "Wall Hop", "Hop off nearby walls", nil, function(v) Config.WallHop = v end, Config.WallHop)
+	ctrls.WallHopBoost = sliderRow(miscLeft, 14, "Wall Hop Power", 25, 110, Config.WallHopBoost, "", function(v) Config.WallHopBoost = v end)
+	ctrls.Noclip = toggleRow(miscLeft, 15, "Noclip", "Walk through parts", nil, function(v) Config.Noclip = v end, Config.Noclip)
+	ctrls.Fullbright = toggleRow(miscLeft, 16, "Fullbright", "Eliminates darkness", nil, function(v)
 		Config.Fullbright = v
 		if not v then
 			Lighting.Ambient = Color3.fromRGB(128, 128, 128)
 			Lighting.Brightness = 1
 		end
 	end, Config.Fullbright)
-	ctrls.NoFog = toggleRow(miscLeft, 15, "No Fog", "Clears distance fog", nil, function(v)
+	ctrls.NoFog = toggleRow(miscLeft, 17, "No Fog", "Clears distance fog", nil, function(v)
 		Config.NoFog = v
 		if not v then Lighting.FogEnd = 1000 end
 	end, Config.NoFog)
-	ctrls.DisableParticles = toggleRow(miscLeft, 16, "No Particles", "Tracks anti-lag particle toggle", nil, function(v) Config.DisableParticles = v end, Config.DisableParticles)
+	ctrls.DisableParticles = toggleRow(miscLeft, 18, "No Particles", "Tracks anti-lag particle toggle", nil, function(v) Config.DisableParticles = v end, Config.DisableParticles)
 
 	ctrls.AntiFling = toggleRow(miscRight, 1, "Anti-Fling", "Blocks player flings", nil, function(v) Config.AntiFling = v end, Config.AntiFling)
 	ctrls.AntiVoid = toggleRow(miscRight, 2, "Anti-Void", "Recovers from void falls", nil, function(v) Config.AntiVoid = v end, Config.AntiVoid)
@@ -5199,6 +5255,7 @@ local function Main()
 				setFakeDeadState(false)
 			end
 			Config.Spinbot = false
+			Config.CFrameSpeedEnabled = false
 			Config.LoopFlingTarget = false
 			isFlinging = false
 			flingStartedAt = 0
@@ -5457,6 +5514,9 @@ local function Main()
 
 		-- MOBILE + PC FLY UPDATE
 		updateFlyPhysics(char, root, hum, dt)
+
+		-- CFRAME SPEED GLITCH UPDATE
+		applyCFrameSpeed(char, root, hum, dt)
 
 		-- SPINBOT ROTATION
 		if Config.Spinbot and not isFlinging and not Config.FakeDead and not Config.FlyEnabled and char and root and hum and hum.Health > 0 then
@@ -5755,6 +5815,7 @@ local function Main()
 			setFakeDeadState(false)
 		end
 		Config.Spinbot = false
+		Config.CFrameSpeedEnabled = false
 		Config.LoopFlingTarget = false
 		isFlinging = false
 		flingStartedAt = 0
