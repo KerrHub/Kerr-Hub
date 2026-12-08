@@ -1184,23 +1184,22 @@ local function computeAimPos(targetCharOrRoot, originPos)
 			or (st == Enum.HumanoidStateType.Freefall)
 	end
 
-	local vy = math.clamp(vel.Y, -90, 95)
-	if isAirborne and math.abs(vy) < 2 and tHum and tHum.JumpPower > 0 then
-		vy = math.max(vy, tHum.JumpPower * 0.45)
+	local vy = math.clamp(vel.Y, -85, 85)
+	if isAirborne and math.abs(vy) < 1.5 and tHum and tHum.JumpPower > 0 then
+		vy = math.max(vy, tHum.JumpPower * 0.25)
 	end
 	local predVel = Vector3.new(math.clamp(vel.X, -85, 85), vy, math.clamp(vel.Z, -85, 85))
 
 	local projSpeed = tonumber(Config.ProjectileSpeed) or 0
-	local travelTime = 0.04
+	local travelTime = 0.03
 	if projSpeed > 15 then
 		local predPos = basePos
 		for _ = 1, 3 do
 			local dist = (predPos - startPt).Magnitude
-			travelTime = math.clamp(dist / projSpeed, 0.01, 0.65)
+			travelTime = math.clamp(dist / projSpeed, 0.01, 0.55)
 			predPos = basePos + (predVel * travelTime)
 		end
-		local gravityDrop = isAirborne and (0.5 * 196.2 * travelTime * travelTime * 0.35) or 0
-		return predPos + Vector3.new(0, gravityDrop, 0)
+		return predPos
 	end
 
 	return basePos + (predVel * travelTime)
@@ -1362,20 +1361,35 @@ local function getGunTool(char)
 	return nil, nil
 end
 
+local function isGunRemoteName(name)
+	local lname = string.lower(tostring(name or ""))
+	return lname == "shoot"
+		or string.find(lname, "shoot", 1, true) ~= nil
+		or string.find(lname, "fire", 1, true) ~= nil
+		or string.find(lname, "revolver", 1, true) ~= nil
+		or string.find(lname, "ray", 1, true) ~= nil
+		or string.find(lname, "bullet", 1, true) ~= nil
+end
+
 local function getGunShootRemote(gun)
-	if not gun then return nil end
-	local direct = gun:FindFirstChild("Shoot")
-	if direct and (direct:IsA("RemoteEvent") or direct:IsA("RemoteFunction")) then
-		return direct
-	end
-	for _, desc in ipairs(gun:GetDescendants()) do
-		if desc:IsA("RemoteEvent") or desc:IsA("RemoteFunction") then
-			local lname = string.lower(desc.Name)
-			if string.find(lname, "shoot", 1, true) or string.find(lname, "fire", 1, true) then
+	if gun then
+		local direct = gun:FindFirstChild("Shoot")
+		if direct and (direct:IsA("RemoteEvent") or direct:IsA("RemoteFunction")) then
+			return direct
+		end
+		for _, desc in ipairs(gun:GetDescendants()) do
+			if (desc:IsA("RemoteEvent") or desc:IsA("RemoteFunction")) and isGunRemoteName(desc.Name) then
 				return desc
 			end
 		end
 	end
+
+	for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+		if (desc:IsA("RemoteEvent") or desc:IsA("RemoteFunction")) and isGunRemoteName(desc.Name) then
+			return desc
+		end
+	end
+
 	return nil
 end
 
@@ -1398,33 +1412,39 @@ local function getGunOriginCFrame(gun, root)
 	return Camera and Camera.CFrame or CFrame.new()
 end
 
-local function fireGunAtPosition(gun, root, targetPos)
+local function fireGunAtPosition(gun, root, targetPos, targetPlayer)
 	if not gun or not targetPos then return false end
 	local shootRemote = getGunShootRemote(gun)
 	if not shootRemote then return false end
 	local rawOriginCF = getGunOriginCFrame(gun, root)
 	local aimedOriginCF = CFrame.lookAt(rawOriginCF.Position, targetPos)
 	local targetCF = CFrame.new(targetPos)
-
-	if shootRemote:IsA("RemoteEvent") then
-		if pcall(function() shootRemote:FireServer(aimedOriginCF, targetCF) end) then
-			return true
-		end
-		if pcall(function() shootRemote:FireServer(aimedOriginCF, targetPos) end) then
-			return true
-		end
-		if pcall(function() shootRemote:FireServer(targetCF) end) then
-			return true
-		end
-	elseif shootRemote:IsA("RemoteFunction") then
-		if pcall(function() shootRemote:InvokeServer(aimedOriginCF, targetCF) end) then
-			return true
-		end
-		if pcall(function() shootRemote:InvokeServer(aimedOriginCF, targetPos) end) then
-			return true
-		end
+	local dirVec = (targetPos - rawOriginCF.Position)
+	if dirVec.Magnitude > 0.001 then
+		dirVec = dirVec.Unit
+	else
+		dirVec = Vector3.new(0, 0, -1)
 	end
-	return false
+
+	local fired = false
+	if shootRemote:IsA("RemoteEvent") then
+		fired = pcall(function() shootRemote:FireServer(aimedOriginCF, targetCF) end)
+			or pcall(function() shootRemote:FireServer(aimedOriginCF, targetPos) end)
+			or pcall(function() shootRemote:FireServer(rawOriginCF.Position, dirVec) end)
+			or pcall(function() shootRemote:FireServer(targetCF) end)
+			or pcall(function() shootRemote:FireServer(targetPos) end)
+	elseif shootRemote:IsA("RemoteFunction") then
+		fired = pcall(function() shootRemote:InvokeServer(aimedOriginCF, targetCF) end)
+			or pcall(function() shootRemote:InvokeServer(aimedOriginCF, targetPos) end)
+			or pcall(function() shootRemote:InvokeServer(rawOriginCF.Position, dirVec) end)
+			or pcall(function() shootRemote:InvokeServer(targetPos) end)
+	end
+
+	if fired and root and gun.Parent == root.Parent then
+		pcall(function() gun:Activate() end)
+	end
+
+	return fired
 end
 
 -- AIMBOT ONLY TARGETS ALIVE MURDERER
@@ -1454,6 +1474,24 @@ local function getMurdererAimTarget()
 	end
 
 	return murderer
+end
+
+local function fireGunAtMurderer(char, root)
+	if not char or not root then return false end
+	local gun = getGunTool(char)
+	if not gun then return false end
+
+	local murderer = getMurdererAimTarget()
+	if not murderer or not murderer.Character or not isPlayerAlive(murderer) then
+		return false
+	end
+
+	local originCF = getGunOriginCFrame(gun, root)
+	local originPos = originCF and originCF.Position or root.Position
+	local aimPos = computeAimPos(murderer.Character, originPos)
+	if not aimPos then return false end
+
+	return fireGunAtPosition(gun, root, aimPos, murderer)
 end
 
 local function getClosestGunTarget(preferMurderer)
@@ -2249,7 +2287,7 @@ local function getClosestKnifeTarget(maxRange)
 					if not Config.ShowFOV or (onScreen and screenDist <= Config.FOVRadius) then
 						local roleBonus = (getPlayerRole(p) == "Sheriff") and -180 or 0
 						local score = screenDist + (worldDist * 0.6) + roleBonus
-						if hasLineOfSight(myOrigin, tAimPart.Position, p.Character) then
+						if myOrigin and hasLineOfSight(myOrigin, tAimPart.Position, p.Character) then
 							if score < bestVisibleScore then
 								bestVisibleScore = score
 								bestVisibleTarget = p
@@ -2965,6 +3003,7 @@ local function rewriteAimArgs(args, aimPos, originPos)
 	local targetCF = CFrame.new(aimPos)
 	local updated = false
 
+	-- Sync both origin and target arguments when a pair is passed
 	if #args >= 2 then
 		local first = args[1]
 		local second = args[2]
@@ -3032,7 +3071,11 @@ if hookmetamethod and getnamecallmethod then
 	oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
 		local method = getnamecallmethod()
 
-		if silentAimHookActive and not checkcaller() and (method == "FireServer" or method == "InvokeServer") then
+		if silentAimHookActive
+			and not checkcaller()
+			and (method == "FireServer" or method == "InvokeServer")
+			and typeof(self) == "Instance"
+			and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction")) then
 			local remoteName = string.lower(tostring(self.Name))
 			if (remoteName == "knifethrown" or string.find(remoteName, "throw", 1, true)) and (Config.KnifeSilentAim or Config.AutoSilentKnife) then
 				local args = {...}
@@ -3049,9 +3092,9 @@ if hookmetamethod and getnamecallmethod then
 						return oldNamecall(self, unpack(args))
 					end
 				end
-			elseif (remoteName == "shoot" or string.find(remoteName, "shoot", 1, true) or string.find(remoteName, "fire", 1, true)) and Config.SilentAim then
+			elseif isGunRemoteName(remoteName) and Config.SilentAim then
 				local args = {...}
-				local target = getClosestGunTarget(true)
+				local target = getMurdererAimTarget() or getClosestGunTarget(true)
 				if target and target.Character and isPlayerAlive(target) then
 					local myChar = LocalPlayer and LocalPlayer.Character
 					local myRoot = getRootPart(myChar)
@@ -4200,7 +4243,7 @@ local function Main()
 		end)
 
 		UIS.InputChanged:Connect(function(input)
-			if draggingSlider and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			if draggingSlider and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then
 				fromX(input.Position.X)
 			end
 		end)
@@ -4354,8 +4397,8 @@ local function Main()
 	local combatRight = column(combatTab, 0.5, 0.5, "KILL & KNIFE")
 
 	ctrls.Aimbot = toggleRow(combatLeft, 1, "Aimbot", "Smoothly aims camera toward Murderer in FOV", nil, function(v) Config.Aimbot = v end, Config.Aimbot)
-	ctrls.AutoShoot = toggleRow(combatLeft, 2, "Auto Shoot", "Auto-fires revolver with silent aim", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
-	ctrls.SilentAim = toggleRow(combatLeft, 3, "Silent Aim", "Redirects gun shots to moving/jumping Murderer", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
+	ctrls.AutoShoot = toggleRow(combatLeft, 2, "Auto Shoot", "Auto-fires gun remote at Murderer", nil, function(v) Config.AutoShoot = v end, Config.AutoShoot)
+	ctrls.SilentAim = toggleRow(combatLeft, 3, "Silent Aim", "Redirects gun remote shots to Murderer", nil, function(v) Config.SilentAim = v end, Config.SilentAim)
 	ctrls.ProjectileSpeed = sliderRow(combatLeft, 4, "Projectile Speed", 40, 400, Config.ProjectileSpeed, " st/s", function(v) Config.ProjectileSpeed = v end)
 	ctrls.AimTargetPart = dropdownRow(combatLeft, 5, "Aim Target", {"Head", "Root"}, Config.AimTargetPart, function(v) Config.AimTargetPart = v end)
 	ctrls.SingleShot = toggleRow(combatLeft, 6, "Single Shot", "Fires one verified shot then stops", nil, function(v) Config.SingleShot = v end, Config.SingleShot)
@@ -5865,19 +5908,12 @@ local function Main()
 		end
 
 		if Config.AutoShoot and char and root and (now - lastShootTick) > 0.22 then
-			local gun = getGunTool(char)
-			if gun then
-				local target = getClosestGunTarget(true)
-				if target and target.Character and isPlayerAlive(target) then
-					local aimPos = computeAimPos(target.Character, root.Position)
-					if aimPos and fireGunAtPosition(gun, root, aimPos) then
-						lastShootTick = now
-						if Config.SingleShot then
-							Config.AutoShoot = false
-							if ctrls.AutoShoot then ctrls.AutoShoot.Set(false, true) end
-							SendNotification("Auto Shoot", "Single shot fired at " .. target.Name .. "!", 2)
-						end
-					end
+			if fireGunAtMurderer(char, root) then
+				lastShootTick = now
+				if Config.SingleShot then
+					Config.AutoShoot = false
+					if ctrls.AutoShoot then ctrls.AutoShoot.Set(false, true) end
+					SendNotification("Auto Shoot", "Remote shot fired at Murderer!", 2)
 				end
 			end
 		end
