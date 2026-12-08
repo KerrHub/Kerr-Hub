@@ -1,1 +1,390 @@
+-- Kerr hub | Natural Disaster Survival (WindUI - Complete & Hardened)
+local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local VirtualUser = game:GetService("VirtualUser")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+-- State Settings
+local Settings = {
+    NoFallDamage = true,
+    AntiFling = true,
+    SolidWater = false,
+    AutoSafeZone = false,
+    DisasterAlert = true,
+    Fly = false,
+    FlySpeed = 50,
+    CustomMovement = false,
+    WalkSpeed = 16,
+    JumpPower = 50
+}
+
+-- Safe Zone Teleport (Lobby Tower)
+local function TeleportToSafeZone()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+
+    hrp.AssemblyLinearVelocity = Vector3.zero
+    hrp.AssemblyAngularVelocity = Vector3.zero
+
+    local tower = Workspace:FindFirstChild("Tower")
+    if tower then
+        local spawnPart = tower:FindFirstChildWhichIsA("SpawnLocation", true) or tower:FindFirstChildWhichIsA("BasePart", true)
+        if spawnPart then
+            hrp.CFrame = spawnPart.CFrame + Vector3.new(0, 5, 0)
+            return
+        end
+    end
+    hrp.CFrame = CFrame.new(-280, 195, 340)
+end
+
+-- Create WindUI Window
+local Window = WindUI:CreateWindow({
+    Title = "Kerr hub",
+    Icon = "wind",
+    Author = "KerrHub",
+    Folder = "KerrHub_NDS",
+    Size = UDim2.fromOffset(540, 390),
+    Theme = "Dark"
+})
+
+-- Tabs
+local MainTab = Window:Tab({
+    Title = "Survival",
+    Icon = "shield"
+})
+
+local MoveTab = Window:Tab({
+    Title = "Movement & Fly",
+    Icon = "wind"
+})
+
+local TeleportTab = Window:Tab({
+    Title = "Teleports",
+    Icon = "map-pin"
+})
+
+local ScriptsTab = Window:Tab({
+    Title = "Scripts",
+    Icon = "terminal"
+})
+
+-- ==========================================
+-- UNIVERSAL MOBILE & PC FLY SYSTEM
+-- ==========================================
+local FlyBV, FlyBG
+
+local function StopFly()
+    if FlyBV then FlyBV:Destroy(); FlyBV = nil end
+    if FlyBG then FlyBG:Destroy(); FlyBG = nil end
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum.PlatformStand = false
+    end
+end
+
+local function StartFly()
+    StopFly()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum then return end
+
+    hum.PlatformStand = true
+
+    FlyBG = Instance.new("BodyGyro")
+    FlyBG.P = 9e4
+    FlyBG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+    FlyBG.CFrame = hrp.CFrame
+    FlyBG.Parent = hrp
+
+    FlyBV = Instance.new("BodyVelocity")
+    FlyBV.Velocity = Vector3.zero
+    FlyBV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+    FlyBV.Parent = hrp
+end
+
+-- ==========================================
+-- CHARACTER & DISASTER HOOKS
+-- ==========================================
+local function OnCharacterAdded(char)
+    task.spawn(function()
+        local fallScript = char:WaitForChild("FallDamageScript", 5)
+        if fallScript and Settings.NoFallDamage then
+            fallScript:Destroy()
+        end
+    end)
+
+    if Settings.Fly then
+        task.wait(0.2)
+        StartFly()
+    end
+
+    char.ChildAdded:Connect(function(child)
+        if child.Name == "SurvivalTag" and child:IsA("StringValue") then
+            if Settings.DisasterAlert then
+                WindUI:Notify({
+                    Title = "Kerr hub | Disaster Alert",
+                    Content = "Incoming Disaster: " .. tostring(child.Value),
+                    Icon = "wind",
+                    Duration = 6
+                })
+            end
+            if Settings.AutoSafeZone then
+                task.wait(0.4)
+                TeleportToSafeZone()
+            end
+        end
+    end)
+end
+
+if LocalPlayer.Character then
+    OnCharacterAdded(LocalPlayer.Character)
+end
+LocalPlayer.CharacterAdded:Connect(OnCharacterAdded)
+
+-- ==========================================
+-- MAIN PHYSICS & ANTI-FLING LOOP
+-- ==========================================
+RunService.Stepped:Connect(function()
+    if Settings.AntiFling then
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer and plr.Character then
+                for _, part in ipairs(plr.Character:GetDescendants()) do
+                    if part:IsA("BasePart") then
+                        part.CanCollide = false
+                        part.AssemblyAngularVelocity = Vector3.zero
+                        part.AssemblyLinearVelocity = Vector3.zero
+                    end
+                end
+            end
+        end
+    end
+end)
+
+RunService.Heartbeat:Connect(function()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+    if char and hum and hrp then
+        if Settings.NoFallDamage then
+            local fallScript = char:FindFirstChild("FallDamageScript")
+            if fallScript then
+                fallScript:Destroy()
+            end
+        end
+
+        if Settings.AntiFling and not Settings.Fly then
+            if hrp.AssemblyAngularVelocity.Magnitude > 50 then
+                hrp.AssemblyAngularVelocity = Vector3.zero
+            end
+            if hrp.AssemblyLinearVelocity.Magnitude > 140 then
+                hrp.AssemblyLinearVelocity = hrp.AssemblyLinearVelocity.Unit * 50
+            end
+        end
+
+        if Settings.Fly then
+            if not FlyBV or not FlyBG or FlyBV.Parent ~= hrp then
+                StartFly()
+            end
+            Camera = Workspace.CurrentCamera
+            local camCF = Camera.CFrame
+            local moveDir = hum.MoveDirection
+
+            local flyVelocity = Vector3.zero
+            if moveDir.Magnitude > 0 then
+                local flatForward = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
+                local flatRight = Vector3.new(camCF.RightVector.X, 0, camCF.RightVector.Z)
+                local forwardAmt = flatForward.Magnitude > 0 and moveDir:Dot(flatForward.Unit) or 0
+                local rightAmt = flatRight.Magnitude > 0 and moveDir:Dot(flatRight.Unit) or 0
+
+                flyVelocity = (camCF.LookVector * forwardAmt + camCF.RightVector * rightAmt)
+                if flyVelocity.Magnitude > 0 then
+                    flyVelocity = flyVelocity.Unit * Settings.FlySpeed
+                end
+            end
+
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+                flyVelocity = flyVelocity + Vector3.new(0, Settings.FlySpeed * 0.75, 0)
+            elseif UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+                flyVelocity = flyVelocity - Vector3.new(0, Settings.FlySpeed * 0.75, 0)
+            end
+
+            FlyBV.Velocity = flyVelocity
+            FlyBG.CFrame = camCF
+        end
+
+        if Settings.CustomMovement and not Settings.Fly then
+            hum.WalkSpeed = Settings.WalkSpeed
+            hum.UseJumpPower = true
+            hum.JumpPower = Settings.JumpPower
+        end
+    end
+
+    local water = Workspace:FindFirstChild("WaterLevel")
+    if water and water:IsA("BasePart") then
+        water.CanCollide = Settings.SolidWater
+    end
+end)
+
+-- Anti-AFK
+LocalPlayer.Idled:Connect(function()
+    VirtualUser:CaptureController()
+    VirtualUser:ClickButton2(Vector2.new())
+end)
+
+-- ==========================================
+-- WINDUI CONTROLS
+-- ==========================================
+MainTab:Toggle({
+    Title = "Anti-Fling",
+    Desc = "Blocks player collision flings & clamps extreme debris knockback",
+    Value = Settings.AntiFling,
+    Callback = function(state)
+        Settings.AntiFling = state
+    end
+})
+
+MainTab:Toggle({
+    Title = "No Fall Damage",
+    Desc = "Removes FallDamageScript so high drops deal zero damage",
+    Value = Settings.NoFallDamage,
+    Callback = function(state)
+        Settings.NoFallDamage = state
+    end
+})
+
+MainTab:Toggle({
+    Title = "Disaster Predictor Alert",
+    Desc = "Shows incoming disaster via WindUI notification before it hits",
+    Value = Settings.DisasterAlert,
+    Callback = function(state)
+        Settings.DisasterAlert = state
+    end
+})
+
+MainTab:Toggle({
+    Title = "Walk on Water",
+    Desc = "Makes Flood and Tsunami water solid to walk across",
+    Value = Settings.SolidWater,
+    Callback = function(state)
+        Settings.SolidWater = state
+    end
+})
+
+MainTab:Toggle({
+    Title = "Auto Safe Zone (AFK Farm)",
+    Desc = "Automatically teleports to lobby tower at the start of every round",
+    Value = Settings.AutoSafeZone,
+    Callback = function(state)
+        Settings.AutoSafeZone = state
+        if state then
+            TeleportToSafeZone()
+        end
+    end
+})
+
+-- Movement & Fly Controls
+MoveTab:Toggle({
+    Title = "Fly (Mobile & PC)",
+    Desc = "Point camera & move thumbstick/WASD to fly in 3D",
+    Value = Settings.Fly,
+    Callback = function(state)
+        Settings.Fly = state
+        if state then
+            StartFly()
+        else
+            StopFly()
+        end
+    end
+})
+
+MoveTab:Slider({
+    Title = "Fly Speed",
+    Step = 5,
+    Value = { Min = 20, Max = 200, Default = 50 },
+    Callback = function(value)
+        Settings.FlySpeed = tonumber(value) or 50
+    end
+})
+
+MoveTab:Toggle({
+    Title = "Enable WalkSpeed & JumpPower",
+    Desc = "Overrides default character movement stats",
+    Value = Settings.CustomMovement,
+    Callback = function(state)
+        Settings.CustomMovement = state
+        if not state and LocalPlayer.Character then
+            local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+            if hum then
+                hum.WalkSpeed = 16
+                hum.JumpPower = 50
+            end
+        end
+    end
+})
+
+MoveTab:Slider({
+    Title = "WalkSpeed",
+    Step = 1,
+    Value = { Min = 16, Max = 120, Default = 32 },
+    Callback = function(value)
+        Settings.WalkSpeed = tonumber(value) or 16
+    end
+})
+
+MoveTab:Slider({
+    Title = "JumpPower",
+    Step = 1,
+    Value = { Min = 50, Max = 200, Default = 80 },
+    Callback = function(value)
+        Settings.JumpPower = tonumber(value) or 50
+    end
+})
+
+-- Teleport Controls
+TeleportTab:Button({
+    Title = "Teleport to Lobby Tower",
+    Desc = "Clears momentum and teleports safely to the lobby tower",
+    Icon = "arrow-up-right",
+    Callback = function()
+        TeleportToSafeZone()
+    end
+})
+
+-- External Scripts Tab
+ScriptsTab:Button({
+    Title = "Execute NSD Script",
+    Desc = "Loads and runs KerrHub NSD from GitHub",
+    Icon = "play",
+    Callback = function()
+        WindUI:Notify({
+            Title = "Kerr hub",
+            Content = "Loading NSD script...",
+            Icon = "wind",
+            Duration = 3
+        })
+        task.spawn(function()
+            local ok, err = pcall(function()
+                loadstring(game:HttpGet("https://raw.githubusercontent.com/KerrHub/Kerr-Hub/refs/heads/main/NSD"))()
+            end)
+            if not ok then
+                WindUI:Notify({
+                    Title = "Kerr hub | Error",
+                    Content = "Failed to execute NSD: " .. tostring(err),
+                    Icon = "alert-circle",
+                    Duration = 5
+                })
+            end
+        end)
+    end
+})
 
