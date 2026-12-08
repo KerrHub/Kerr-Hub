@@ -1,0 +1,1455 @@
+-- Kerr hub | Natural Disaster Survival (189707) | WindUI Final Release
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+-- Load WindUI safely
+local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+
+local Window = WindUI:CreateWindow({
+	Title = "Kerr hub",
+	Icon = "wind",
+	Author = "Natural Disaster Survival • Final",
+	Folder = "Folderkerrhub",
+	Size = UDim2.fromOffset(580, 470),
+	Theme = "Dark",
+	SideBarWidth = 180,
+})
+
+local MainTab = Window:Tab({ Title = "Main", Icon = "shield" })
+local FlingTab = Window:Tab({ Title = "Fling", Icon = "zap" })
+local MovementTab = Window:Tab({ Title = "Movement", Icon = "feather" })
+local NotifierTab = Window:Tab({ Title = "Notifier", Icon = "bell" })
+
+Window:SelectTab(1)
+
+-- State Variables
+local State = {
+	TouchFling = false,
+	SpinFling = false,
+	SpinSpeed = 350,
+	FlingPower = 1600,
+	SelectedPlayerName = "",
+	Fly = false,
+	FlySpeed = 70,
+	Noclip = false,
+	AntiFall = false,
+	AntiRagdoll = false,
+	AutoWin = false,
+	WaterWalk = false,
+	DisasterNotify = true,
+	LastDisaster = "",
+	PanelColorName = "Dark Slate",
+	UseCustomRGB = false,
+	CustomR = 20,
+	CustomG = 22,
+	CustomB = 27,
+}
+
+local Connections = {}
+local WaterParts = {}
+local SavedCanCollide = {}
+local IsFlingingTarget = false
+
+-- ==========================================
+-- SHARED HELPERS
+-- ==========================================
+local function GetCharacter(plr)
+	local targetPlr = plr or LocalPlayer
+	return targetPlr and targetPlr.Character
+end
+
+local function GetRoot(char)
+	return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function GetHumanoid(char)
+	return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+local function Notify(title, content, duration)
+	if WindUI and WindUI.Notify then
+		pcall(function()
+			WindUI:Notify({
+				Title = title,
+				Content = content,
+				Duration = duration or 5,
+			})
+		end)
+	end
+end
+
+local function ClearMomentum(root)
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	pcall(function()
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+	end)
+end
+
+local function GetSafeSpotCFrame()
+	local lobby = Workspace:FindFirstChild("Lobby")
+	if lobby then
+		local spawnPart = lobby:FindFirstChildWhichIsA("SpawnLocation", true)
+		if spawnPart and spawnPart:IsA("BasePart") then
+			return spawnPart.CFrame + Vector3.new(0, 4.5, 0)
+		end
+	end
+	return CFrame.new(-243, 195, 331)
+end
+
+-- ==========================================
+-- PANEL COLOUR CHANGER (PRESETS + CUSTOM RGB)
+-- ==========================================
+local PanelPresets = {
+	["Dark Slate"] = {
+		Theme = "Dark",
+		PanelColor = Color3.fromRGB(20, 22, 27),
+		AccentColor = Color3.fromRGB(90, 140, 255),
+	},
+	["Midnight Blue"] = {
+		Theme = "Dark",
+		PanelColor = Color3.fromRGB(15, 25, 45),
+		AccentColor = Color3.fromRGB(56, 189, 248),
+	},
+	["Crimson Red"] = {
+		Theme = "Dark",
+		PanelColor = Color3.fromRGB(32, 15, 20),
+		AccentColor = Color3.fromRGB(239, 68, 68),
+	},
+	["Emerald Green"] = {
+		Theme = "Dark",
+		PanelColor = Color3.fromRGB(14, 30, 24),
+		AccentColor = Color3.fromRGB(16, 185, 129),
+	},
+	["Royal Violet"] = {
+		Theme = "Dark",
+		PanelColor = Color3.fromRGB(26, 17, 40),
+		AccentColor = Color3.fromRGB(168, 85, 247),
+	},
+	["Warm Amber"] = {
+		Theme = "Dark",
+		PanelColor = Color3.fromRGB(33, 24, 12),
+		AccentColor = Color3.fromRGB(245, 158, 11),
+	},
+	["Light"] = {
+		Theme = "Light",
+		PanelColor = Color3.fromRGB(242, 244, 248),
+		AccentColor = Color3.fromRGB(37, 99, 235),
+	},
+}
+
+local function ApplyColorsToUI(panelColor, accentColor, themeName)
+	pcall(function()
+		if themeName then
+			if Window and typeof(Window.SetTheme) == "function" then
+				Window:SetTheme(themeName)
+			elseif WindUI and typeof(WindUI.SetTheme) == "function" then
+				WindUI:SetTheme(themeName)
+			end
+		end
+	end)
+
+	local guiParents = { CoreGui }
+	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	if playerGui then
+		table.insert(guiParents, playerGui)
+	end
+
+	for _, rootParent in ipairs(guiParents) do
+		for _, gui in ipairs(rootParent:GetChildren()) do
+			if gui:IsA("ScreenGui") and (string.find(string.lower(gui.Name), "wind") or string.find(string.lower(gui.Name), "kerr")) then
+				for _, desc in ipairs(gui:GetDescendants()) do
+					if desc:IsA("Frame") or desc:IsA("ScrollingFrame") or desc:IsA("CanvasGroup") then
+						if desc.BackgroundTransparency < 0.95 and desc.BackgroundColor3 ~= Color3.new(1, 1, 1) then
+							if desc.AbsoluteSize.X > 300 and desc.AbsoluteSize.Y > 200 then
+								desc.BackgroundColor3 = panelColor
+							elseif desc.AbsoluteSize.X > 90 and desc.AbsoluteSize.Y >= 24 then
+								desc.BackgroundColor3 = panelColor:Lerp(accentColor, 0.14)
+							end
+						end
+					elseif desc:IsA("UIStroke") then
+						desc.Color = panelColor:Lerp(accentColor, 0.4)
+					end
+				end
+			end
+		end
+	end
+end
+
+local function RefreshPanelColor()
+	if State.UseCustomRGB then
+		local r = math.clamp(tonumber(State.CustomR) or 20, 0, 255)
+		local g = math.clamp(tonumber(State.CustomG) or 22, 0, 255)
+		local b = math.clamp(tonumber(State.CustomB) or 27, 0, 255)
+		local customPanel = Color3.fromRGB(r, g, b)
+		local brightness = (r * 0.299 + g * 0.587 + b * 0.114) / 255
+		local themeName = brightness > 0.65 and "Light" or "Dark"
+		local accent = brightness > 0.65
+			and Color3.fromRGB(37, 99, 235)
+			or Color3.fromRGB(
+				math.clamp(r + 75, 0, 255),
+				math.clamp(g + 75, 0, 255),
+				math.clamp(b + 95, 0, 255)
+			)
+		ApplyColorsToUI(customPanel, accent, themeName)
+		return
+	end
+
+	local preset = PanelPresets[State.PanelColorName]
+	if preset then
+		ApplyColorsToUI(preset.PanelColor, preset.AccentColor, preset.Theme)
+	end
+end
+
+-- ==========================================
+-- 1. ANTI-FALL DAMAGE
+-- ==========================================
+local function ApplyAntiFallToCharacter(char)
+	if not char then
+		return
+	end
+	local fallScript = char:FindFirstChild("FallDamageScript")
+	if fallScript and (fallScript:IsA("LocalScript") or fallScript:IsA("Script")) then
+		fallScript.Disabled = true
+	end
+end
+
+local function ToggleAntiFall(enabled)
+	State.AntiFall = enabled
+
+	if Connections.AntiFallLoop then
+		Connections.AntiFallLoop:Disconnect()
+		Connections.AntiFallLoop = nil
+	end
+
+	local char = GetCharacter()
+	if enabled then
+		ApplyAntiFallToCharacter(char)
+
+		Connections.AntiFallLoop = RunService.Heartbeat:Connect(function()
+			if not State.AntiFall then
+				return
+			end
+			local currentChar = GetCharacter()
+			local root = GetRoot(currentChar)
+			local hum = GetHumanoid(currentChar)
+			if not root or not hum then
+				return
+			end
+
+			ApplyAntiFallToCharacter(currentChar)
+
+			local vel = root.AssemblyLinearVelocity
+			if vel.Y < -42 then
+				root.AssemblyLinearVelocity = Vector3.new(vel.X, -42, vel.Z)
+			end
+
+			if hum:GetState() == Enum.HumanoidStateType.FallingDown then
+				pcall(function()
+					hum:ChangeState(Enum.HumanoidStateType.Running)
+				end)
+			end
+		end)
+	else
+		if char then
+			local fs = char:FindFirstChild("FallDamageScript")
+			if fs and (fs:IsA("LocalScript") or fs:IsA("Script")) then
+				fs.Disabled = false
+			end
+		end
+	end
+end
+
+-- ==========================================
+-- 2. ANTI-RAGDOLL / ANTI-SIT
+-- ==========================================
+local function CleanCharacterRagdoll(char)
+	if not char then
+		return
+	end
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("BallSocketConstraint") or desc:IsA("HingeConstraint") or desc:IsA("NoCollisionConstraint") then
+			if desc.Name == "RagdollConstraint" or string.find(string.lower(desc.Name), "ragdoll") then
+				pcall(function()
+					desc:Destroy()
+				end)
+			end
+		elseif desc:IsA("Motor6D") then
+			if not desc.Enabled then
+				pcall(function()
+					desc.Enabled = true
+				end)
+			end
+		end
+	end
+end
+
+local function ToggleAntiRagdoll(enabled)
+	State.AntiRagdoll = enabled
+
+	if Connections.AntiRagdollLoop then
+		Connections.AntiRagdollLoop:Disconnect()
+		Connections.AntiRagdollLoop = nil
+	end
+
+	if enabled then
+		CleanCharacterRagdoll(GetCharacter())
+
+		Connections.AntiRagdollLoop = RunService.Heartbeat:Connect(function()
+			if not State.AntiRagdoll then
+				return
+			end
+			local char = GetCharacter()
+			local hum = GetHumanoid(char)
+			local root = GetRoot(char)
+			if not char or not hum or not root then
+				return
+			end
+
+			if hum.Sit then
+				hum.Sit = false
+			end
+
+			if not State.Fly and hum.PlatformStand then
+				hum.PlatformStand = false
+			end
+
+			local state = hum:GetState()
+			if state == Enum.HumanoidStateType.Ragdoll
+				or state == Enum.HumanoidStateType.FallingDown
+				or state == Enum.HumanoidStateType.Physics
+			then
+				pcall(function()
+					hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+				end)
+			end
+
+			CleanCharacterRagdoll(char)
+		end)
+	end
+end
+
+-- ==========================================
+-- 3. TELEPORT SAFE SPOT & TELEPORT TO MAP ISLAND
+-- ==========================================
+local function TeleportToSafeSpot()
+	local char = GetCharacter()
+	local root = GetRoot(char)
+	local hum = GetHumanoid(char)
+	if not root or not hum or hum.Health <= 0 then
+		return
+	end
+
+	ClearMomentum(root)
+	root.CFrame = GetSafeSpotCFrame()
+	task.defer(function()
+		local r = GetRoot(GetCharacter())
+		if r then
+			ClearMomentum(r)
+		end
+	end)
+end
+
+local function FindMapIslandCFrame()
+	local lobby = Workspace:FindFirstChild("Lobby")
+	local bestPart = nil
+	local highestY = -math.huge
+
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		if desc:IsA("BasePart")
+			and desc.Anchored
+			and desc.CanCollide
+			and desc.Size.X >= 14
+			and desc.Size.Z >= 14
+			and desc.Position.Y > 5
+			and desc.Position.Y < 260
+		then
+			local inLobby = lobby and desc:IsDescendantOf(lobby)
+			local inWater = table.find(WaterParts, desc) ~= nil
+			local inChar = false
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr.Character and desc:IsDescendantOf(plr.Character) then
+					inChar = true
+					break
+				end
+			end
+
+			if not inLobby and not inWater and not inChar then
+				if desc.Position.Y > highestY then
+					highestY = desc.Position.Y
+					bestPart = desc
+				end
+			end
+		end
+	end
+
+	if bestPart then
+		local topY = bestPart.Position.Y + (bestPart.Size.Y * 0.5) + 4.5
+		return CFrame.new(bestPart.Position.X, topY, bestPart.Position.Z)
+	end
+
+	return nil
+end
+
+local function TeleportToMapIsland()
+	local char = GetCharacter()
+	local root = GetRoot(char)
+	local hum = GetHumanoid(char)
+	if not root or not hum or hum.Health <= 0 then
+		Notify("Kerr hub", "Your character is not spawned yet.", 4)
+		return
+	end
+
+	local islandCF = FindMapIslandCFrame()
+	if not islandCF then
+		Notify("Kerr hub", "No active map island found yet; moving to high ground.", 4)
+		islandCF = CFrame.new(0, 65, 0)
+	else
+		Notify("Kerr hub", "Teleported to active map island.", 3)
+	end
+
+	ClearMomentum(root)
+	root.CFrame = islandCF
+end
+
+-- ==========================================
+-- 4. AUTO-WIN
+-- ==========================================
+local function ToggleAutoWin(enabled)
+	State.AutoWin = enabled
+
+	if Connections.AutoWinLoop then
+		Connections.AutoWinLoop:Disconnect()
+		Connections.AutoWinLoop = nil
+	end
+
+	if enabled then
+		TeleportToSafeSpot()
+		Connections.AutoWinLoop = RunService.Heartbeat:Connect(function()
+			if not State.AutoWin or IsFlingingTarget then
+				return
+			end
+			local char = GetCharacter()
+			local root = GetRoot(char)
+			local hum = GetHumanoid(char)
+			if not root or not hum or hum.Health <= 0 then
+				return
+			end
+
+			local target = GetSafeSpotCFrame()
+			local dist = (root.Position - target.Position).Magnitude
+			if dist > 12 then
+				ClearMomentum(root)
+				root.CFrame = target
+			elseif root.AssemblyLinearVelocity.Y < -42 then
+				local v = root.AssemblyLinearVelocity
+				root.AssemblyLinearVelocity = Vector3.new(v.X, -42, v.Z)
+			end
+		end)
+	end
+end
+
+-- ==========================================
+-- 5. WATER WALK
+-- ==========================================
+local function ClearWaterParts()
+	for _, part in ipairs(WaterParts) do
+		if part and part.Parent then
+			part:Destroy()
+		end
+	end
+	table.clear(WaterParts)
+end
+
+local function CreateWaterWalkPart(name, position)
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Size = Vector3.new(95, 2, 95)
+	part.Position = position
+	part.Anchored = true
+	part.Transparency = 0.72
+	part.Material = Enum.Material.ForceField
+	part.Color = Color3.fromRGB(0, 205, 255)
+	part.CanCollide = true
+	part.Parent = Workspace
+	table.insert(WaterParts, part)
+	return part
+end
+
+local function ToggleWaterWalk(enabled)
+	State.WaterWalk = enabled
+
+	if Connections.WaterWalkLoop then
+		Connections.WaterWalkLoop:Disconnect()
+		Connections.WaterWalkLoop = nil
+	end
+
+	if not enabled then
+		ClearWaterParts()
+		return
+	end
+
+	local offsets = {
+		Vector3.new(0, -1, 0),
+		Vector3.new(95, -1, 0),
+		Vector3.new(-95, -1, 0),
+		Vector3.new(0, -1, 95),
+		Vector3.new(0, -1, -95),
+	}
+	for i, offset in ipairs(offsets) do
+		CreateWaterWalkPart("KerrHub_WaterWalk_" .. i, offset)
+	end
+
+	Connections.WaterWalkLoop = RunService.Heartbeat:Connect(function()
+		if not State.WaterWalk then
+			return
+		end
+		local char = GetCharacter()
+		local root = GetRoot(char)
+		local hum = GetHumanoid(char)
+		if not root or not hum then
+			return
+		end
+
+		local centerPart = WaterParts[1]
+		if centerPart and centerPart.Parent then
+			local isSwimming = hum:GetState() == Enum.HumanoidStateType.Swimming
+			local nearWaterLevel = root.Position.Y <= 6
+			local surfaceY = isSwimming and (root.Position.Y - 3.1) or -1
+
+			if isSwimming or nearWaterLevel then
+				centerPart.Position = Vector3.new(root.Position.X, surfaceY, root.Position.Z)
+			elseif (Vector2.new(root.Position.X, root.Position.Z) - Vector2.new(centerPart.Position.X, centerPart.Position.Z)).Magnitude > 35 then
+				centerPart.Position = Vector3.new(root.Position.X, -1, root.Position.Z)
+			end
+		end
+	end)
+end
+
+-- ==========================================
+-- 6. POWERFUL TOUCH FLING, SPIN FLING & TARGET FLING
+-- ==========================================
+local function StopTouchFling()
+	if Connections.TouchFlingLoop then
+		Connections.TouchFlingLoop:Disconnect()
+		Connections.TouchFlingLoop = nil
+	end
+	if Connections.TouchFlingTouch then
+		Connections.TouchFlingTouch:Disconnect()
+		Connections.TouchFlingTouch = nil
+	end
+end
+
+local function FlingTargetRoot(targetRoot, myRoot)
+	if not targetRoot or not targetRoot:IsA("BasePart") or not myRoot then
+		return
+	end
+	local power = math.clamp(tonumber(State.FlingPower) or 1600, 500, 5000)
+	local dir = targetRoot.Position - myRoot.Position
+	if dir.Magnitude < 0.05 then
+		dir = myRoot.CFrame.LookVector
+	end
+	local flatDir = Vector3.new(dir.X, 0, dir.Z)
+	if flatDir.Magnitude < 0.05 then
+		flatDir = Vector3.new(1, 0, 0)
+	end
+	flatDir = flatDir.Unit
+
+	local horizontalBoost = power * 0.65
+	local upwardBoost = power * 0.45
+	local spinBoost = math.clamp(power * 0.25, 180, 1200)
+
+	pcall(function()
+		targetRoot.AssemblyLinearVelocity = flatDir * horizontalBoost + Vector3.new(0, upwardBoost, 0)
+		targetRoot.AssemblyAngularVelocity = Vector3.new(
+			math.random(-spinBoost, spinBoost),
+			math.random(-spinBoost, spinBoost),
+			math.random(-spinBoost, spinBoost)
+		)
+	end)
+end
+
+local function FindTargetPlayerByName(name)
+	if not name or name == "" then
+		return nil
+	end
+	local lower = string.lower(name)
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and (string.lower(plr.Name) == lower or string.lower(plr.DisplayName) == lower) then
+			return plr
+		end
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and (string.find(string.lower(plr.Name), lower, 1, true) or string.find(string.lower(plr.DisplayName), lower, 1, true)) then
+			return plr
+		end
+	end
+	return nil
+end
+
+local function FlingSelectedPlayer()
+	if IsFlingingTarget then
+		return
+	end
+
+	local myChar = GetCharacter()
+	local myRoot = GetRoot(myChar)
+	if not myRoot then
+		Notify("Kerr hub", "Your character is not spawned yet.", 4)
+		return
+	end
+
+	local targetPlr = FindTargetPlayerByName(State.SelectedPlayerName)
+	if not targetPlr then
+		Notify("Kerr hub", "Select a valid target player first.", 4)
+		return
+	end
+
+	local targetChar = GetCharacter(targetPlr)
+	local targetRoot = GetRoot(targetChar)
+	local targetHum = GetHumanoid(targetChar)
+	if not targetRoot or not targetHum or targetHum.Health <= 0 then
+		Notify("Kerr hub", targetPlr.Name .. " is not available to fling.", 4)
+		return
+	end
+
+	IsFlingingTarget = true
+	local originalCFrame = myRoot.CFrame
+	local power = math.clamp(tonumber(State.FlingPower) or 1600, 500, 5000)
+	local angVel = math.clamp(power * 0.85, 600, 3500)
+	local deadline = os.clock() + 1.5
+
+	while os.clock() < deadline do
+		local curTargetRoot = GetRoot(GetCharacter(targetPlr))
+		local curMyRoot = GetRoot(GetCharacter())
+		if not curTargetRoot or not curMyRoot then
+			break
+		end
+
+		local pushDir = (curTargetRoot.Position - curMyRoot.Position)
+		if pushDir.Magnitude < 0.05 then
+			pushDir = curMyRoot.CFrame.LookVector
+		end
+		pushDir = Vector3.new(pushDir.X, 0.35, pushDir.Z).Unit
+
+		pcall(function()
+			curMyRoot.CFrame = curTargetRoot.CFrame * CFrame.new(0, 0, -1.2) * CFrame.Angles(0, os.clock() * 35, 0)
+			curMyRoot.AssemblyLinearVelocity = pushDir * (power * 0.75)
+			curMyRoot.AssemblyAngularVelocity = Vector3.new(angVel, angVel, angVel)
+			FlingTargetRoot(curTargetRoot, curMyRoot)
+		end)
+
+		RunService.Heartbeat:Wait()
+	end
+
+	local finalMyRoot = GetRoot(GetCharacter())
+	if finalMyRoot then
+		pcall(function()
+			ClearMomentum(finalMyRoot)
+			finalMyRoot.CFrame = originalCFrame
+		end)
+	end
+
+	IsFlingingTarget = false
+	Notify("Kerr hub", "High-power fling completed on " .. targetPlr.Name .. ".", 4)
+end
+
+local function ToggleTouchFling(enabled)
+	State.TouchFling = enabled
+	StopTouchFling()
+
+	if enabled then
+		local function OnPartTouched(hit)
+			if not State.TouchFling or not hit then
+				return
+			end
+			local myChar = GetCharacter()
+			local myRoot = GetRoot(myChar)
+			if not myChar or not myRoot or hit:IsDescendantOf(myChar) then
+				return
+			end
+			local hitModel = hit:FindFirstAncestorOfClass("Model")
+			local targetPlayer = hitModel and Players:GetPlayerFromCharacter(hitModel)
+			if targetPlayer and targetPlayer ~= LocalPlayer then
+				FlingTargetRoot(GetRoot(hitModel), myRoot)
+			end
+		end
+
+		local function BindCharacterTouch(char)
+			if not char then
+				return
+			end
+			if Connections.TouchFlingTouch then
+				Connections.TouchFlingTouch:Disconnect()
+				Connections.TouchFlingTouch = nil
+			end
+
+			Connections.TouchFlingTouch = char.DescendantAdded:Connect(function(desc)
+				if desc:IsA("BasePart") then
+					desc.Touched:Connect(OnPartTouched)
+				end
+			end)
+
+			for _, part in ipairs(char:GetDescendants()) do
+				if part:IsA("BasePart") then
+					part.Touched:Connect(OnPartTouched)
+				end
+			end
+		end
+
+		BindCharacterTouch(GetCharacter())
+
+		local toggleFlip = false
+		Connections.TouchFlingLoop = RunService.Heartbeat:Connect(function()
+			if not State.TouchFling or IsFlingingTarget then
+				return
+			end
+			local char = GetCharacter()
+			local root = GetRoot(char)
+			local hum = GetHumanoid(char)
+			if not root or not hum then
+				return
+			end
+
+			local power = math.clamp(tonumber(State.FlingPower) or 1600, 500, 5000)
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr ~= LocalPlayer and plr.Character then
+					local tRoot = GetRoot(plr.Character)
+					local tHum = GetHumanoid(plr.Character)
+					if tRoot and tHum and tHum.Health > 0 then
+						if (tRoot.Position - root.Position).Magnitude <= 9 then
+							FlingTargetRoot(tRoot, root)
+						end
+					end
+				end
+			end
+
+			if not State.Fly then
+				toggleFlip = not toggleFlip
+				local pulse = math.clamp(power * 0.04, 25, 140)
+				local curVel = root.AssemblyLinearVelocity
+				root.AssemblyLinearVelocity = Vector3.new(curVel.X, curVel.Y + (toggleFlip and pulse or -pulse), curVel.Z)
+			end
+		end)
+	end
+end
+
+local function ClearSpinFling()
+	if Connections.SpinFlingLoop then
+		Connections.SpinFlingLoop:Disconnect()
+		Connections.SpinFlingLoop = nil
+	end
+	local char = GetCharacter()
+	local root = GetRoot(char)
+	local hum = GetHumanoid(char)
+	if root then
+		local bav = root:FindFirstChild("KerrHub_SpinFling")
+		if bav then
+			bav:Destroy()
+		end
+		pcall(function()
+			root.AssemblyAngularVelocity = Vector3.zero
+		end)
+	end
+	if char then
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") and part ~= root then
+				part.Massless = false
+			end
+		end
+	end
+	if hum then
+		hum.AutoRotate = true
+	end
+end
+
+local function ToggleSpinFling(enabled)
+	State.SpinFling = enabled
+	ClearSpinFling()
+
+	if enabled then
+		local char = GetCharacter()
+		if char then
+			local root = GetRoot(char)
+			for _, part in ipairs(char:GetDescendants()) do
+				if part:IsA("BasePart") and part ~= root then
+					part.Massless = true
+				end
+			end
+		end
+
+		Connections.SpinFlingLoop = RunService.Heartbeat:Connect(function(dt)
+			if not State.SpinFling or IsFlingingTarget then
+				return
+			end
+			local currentChar = GetCharacter()
+			local root = GetRoot(currentChar)
+			local hum = GetHumanoid(currentChar)
+			if not root or not hum then
+				return
+			end
+
+			hum.AutoRotate = false
+			local speed = math.clamp(tonumber(State.SpinSpeed) or 350, 50, 800)
+			local power = math.clamp(tonumber(State.FlingPower) or 1600, 500, 5000)
+			local spinForce = math.max(speed, power * 0.45)
+
+			pcall(function()
+				root.CFrame = root.CFrame * CFrame.Angles(0, math.rad(speed * 11) * math.clamp(dt, 0.001, 0.05), 0)
+				root.AssemblyAngularVelocity = Vector3.new(0, spinForce, 0)
+			end)
+
+			local bav = root:FindFirstChild("KerrHub_SpinFling")
+			if not bav then
+				bav = Instance.new("BodyAngularVelocity")
+				bav.Name = "KerrHub_SpinFling"
+				bav.MaxTorque = Vector3.new(1e8, 1e8, 1e8)
+				bav.P = 1e7
+				bav.Parent = root
+			end
+			bav.AngularVelocity = Vector3.new(0, spinForce, 0)
+
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if plr ~= LocalPlayer and plr.Character then
+					local tRoot = GetRoot(plr.Character)
+					local tHum = GetHumanoid(plr.Character)
+					if tRoot and tHum and tHum.Health > 0 then
+						if (tRoot.Position - root.Position).Magnitude <= 9.5 then
+							FlingTargetRoot(tRoot, root)
+						end
+					end
+				end
+			end
+		end)
+	end
+end
+
+-- ==========================================
+-- 7. FLY (PC + MOBILE SUPPORT)
+-- ==========================================
+local function StopFly()
+	if Connections.FlyLoop then
+		Connections.FlyLoop:Disconnect()
+		Connections.FlyLoop = nil
+	end
+
+	local char = GetCharacter()
+	local root = GetRoot(char)
+	local hum = GetHumanoid(char)
+
+	if root then
+		local bv = root:FindFirstChild("KerrHub_FlyVel")
+		local bg = root:FindFirstChild("KerrHub_FlyGyro")
+		if bv then
+			bv:Destroy()
+		end
+		if bg then
+			bg:Destroy()
+		end
+		ClearMomentum(root)
+	end
+
+	if hum then
+		hum.PlatformStand = false
+	end
+end
+
+local function ToggleFly(enabled)
+	State.Fly = enabled
+	StopFly()
+
+	if enabled then
+		Connections.FlyLoop = RunService.RenderStepped:Connect(function()
+			if not State.Fly or IsFlingingTarget then
+				return
+			end
+			local char = GetCharacter()
+			local root = GetRoot(char)
+			local hum = GetHumanoid(char)
+			if not root or not hum then
+				return
+			end
+
+			hum.PlatformStand = true
+
+			local bg = root:FindFirstChild("KerrHub_FlyGyro")
+			if not bg then
+				bg = Instance.new("BodyGyro")
+				bg.Name = "KerrHub_FlyGyro"
+				bg.P = 9e4
+				bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+				bg.Parent = root
+			end
+			bg.CFrame = Camera.CFrame
+
+			local bv = root:FindFirstChild("KerrHub_FlyVel")
+			if not bv then
+				bv = Instance.new("BodyVelocity")
+				bv.Name = "KerrHub_FlyVel"
+				bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+				bv.Parent = root
+			end
+
+			local moveVec = Vector3.zero
+			if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+				moveVec += Camera.CFrame.LookVector
+			end
+			if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+				moveVec -= Camera.CFrame.LookVector
+			end
+			if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+				moveVec -= Camera.CFrame.RightVector
+			end
+			if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+				moveVec += Camera.CFrame.RightVector
+			end
+			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+				moveVec += Vector3.new(0, 1, 0)
+			end
+			if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+				moveVec -= Vector3.new(0, 1, 0)
+			end
+
+			if moveVec.Magnitude == 0 and hum.MoveDirection.Magnitude > 0 then
+				local camLook = Camera.CFrame.LookVector
+				local flatLook = Vector3.new(camLook.X, 0, camLook.Z).Unit
+				local forwardDot = hum.MoveDirection:Dot(flatLook)
+				moveVec = hum.MoveDirection + Vector3.new(0, camLook.Y * forwardDot, 0)
+			end
+
+			if moveVec.Magnitude > 0 then
+				bv.Velocity = moveVec.Unit * (tonumber(State.FlySpeed) or 70)
+			else
+				bv.Velocity = Vector3.zero
+			end
+		end)
+	end
+end
+
+-- ==========================================
+-- 8. NOCLIP
+-- ==========================================
+local function RestoreCharacterCollisions()
+	for part, prevCollide in pairs(SavedCanCollide) do
+		if part and part.Parent and part:IsA("BasePart") then
+			pcall(function()
+				part.CanCollide = prevCollide
+			end)
+		end
+	end
+	table.clear(SavedCanCollide)
+end
+
+local function ToggleNoclip(enabled)
+	State.Noclip = enabled
+
+	if Connections.NoclipLoop then
+		Connections.NoclipLoop:Disconnect()
+		Connections.NoclipLoop = nil
+	end
+
+	if not enabled then
+		RestoreCharacterCollisions()
+		return
+	end
+
+	Connections.NoclipLoop = RunService.Stepped:Connect(function()
+		if not State.Noclip then
+			return
+		end
+		local char = GetCharacter()
+		if not char then
+			return
+		end
+
+		for _, desc in ipairs(char:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				if SavedCanCollide[desc] == nil then
+					SavedCanCollide[desc] = desc.CanCollide
+				end
+				if desc.CanCollide then
+					desc.CanCollide = false
+				end
+			end
+		end
+	end)
+end
+
+-- ==========================================
+-- 9. DISASTER NOTIFIER
+-- ==========================================
+local DisasterParagraph = NotifierTab:Paragraph({
+	Title = "Current Disaster",
+	Desc = "Waiting for disaster announcement...",
+})
+
+local DisasterTips = {
+	blizzard = "Stay indoors or near shelter/cover to avoid freezing.",
+	sandstorm = "Seek solid shelter and watch for flying debris.",
+	earthquake = "Avoid tall unstable structures and falling rocks.",
+	tornado = "Move away from the funnel path; use Fly or Safe Spot if needed.",
+	volcano = "Watch out for lava bombs and move to high or safe ground.",
+	tsunami = "Climb high or enable Water Walk / Safe Spot.",
+	["flash flood"] = "Climb high or enable Water Walk / Safe Spot.",
+	["acid rain"] = "Get under solid roof cover immediately.",
+	meteor = "Keep moving and avoid impact zones.",
+	thunder = "Avoid tall metal/high points and stay under cover.",
+}
+
+local DisasterKeywords = {
+	"Disaster:",
+	"Blizzard",
+	"Sandstorm",
+	"Earthquake",
+	"Tornado",
+	"Volcano",
+	"Tsunami",
+	"Flash Flood",
+	"Acid Rain",
+	"Meteor",
+	"Thunder",
+}
+
+local function GetDisasterTip(disasterName)
+	local lower = string.lower(disasterName)
+	for key, tip in pairs(DisasterTips) do
+		if string.find(lower, key, 1, true) then
+			return tip
+		end
+	end
+	return "Stay alert and keep Anti-Fall Damage or Safe Spot ready."
+end
+
+local function IsDisasterText(txt)
+	if type(txt) ~= "string" or txt == "" then
+		return false
+	end
+	for _, keyword in ipairs(DisasterKeywords) do
+		if string.find(txt, keyword, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function UpdateDisasterDisplay(text)
+	local clean = tostring(text or ""):match("^%s*(.-)%s*$")
+	if clean == "" then
+		return
+	end
+
+	local tip = GetDisasterTip(clean)
+	if DisasterParagraph and DisasterParagraph.Set then
+		pcall(function()
+			DisasterParagraph:Set({
+				Title = "Disaster: " .. clean,
+				Desc = tip,
+			})
+		end)
+	end
+
+	if State.DisasterNotify and State.LastDisaster ~= clean then
+		State.LastDisaster = clean
+		Notify("Kerr hub • Disaster", clean .. " — " .. tip, 6)
+	end
+end
+
+local function BindLabelWatcher(label)
+	if not label or not label:IsA("TextLabel") then
+		return
+	end
+	if IsDisasterText(label.Text) then
+		UpdateDisasterDisplay(label.Text)
+	end
+	label:GetPropertyChangedSignal("Text"):Connect(function()
+		if IsDisasterText(label.Text) then
+			UpdateDisasterDisplay(label.Text)
+		end
+	end)
+end
+
+local function HookDisasterWatcher()
+	local char = GetCharacter()
+	if char then
+		local survivalTag = char:FindFirstChild("SurvivalTag")
+		if survivalTag and survivalTag:IsA("StringValue") then
+			if survivalTag.Value ~= "" then
+				UpdateDisasterDisplay(survivalTag.Value)
+			end
+			if Connections.SurvivalTagChanged then
+				Connections.SurvivalTagChanged:Disconnect()
+			end
+			Connections.SurvivalTagChanged = survivalTag:GetPropertyChangedSignal("Value"):Connect(function()
+				if survivalTag.Value ~= "" then
+					UpdateDisasterDisplay(survivalTag.Value)
+				end
+			end)
+		end
+	end
+
+	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	if playerGui then
+		for _, desc in ipairs(playerGui:GetDescendants()) do
+			if desc:IsA("TextLabel") then
+				BindLabelWatcher(desc)
+			end
+		end
+		if not Connections.GuiDescendantAdded then
+			Connections.GuiDescendantAdded = playerGui.DescendantAdded:Connect(function(obj)
+				if obj:IsA("TextLabel") then
+					BindLabelWatcher(obj)
+				end
+			end)
+		end
+	end
+end
+
+HookDisasterWatcher()
+
+-- ==========================================
+-- RESPAWN HANDLER
+-- ==========================================
+LocalPlayer.CharacterAdded:Connect(function(newChar)
+	IsFlingingTarget = false
+	table.clear(SavedCanCollide)
+	task.wait(0.25)
+
+	if State.AntiFall then
+		ApplyAntiFallToCharacter(newChar)
+	end
+	if State.AntiRagdoll then
+		CleanCharacterRagdoll(newChar)
+	end
+	if State.TouchFling then
+		ToggleTouchFling(true)
+	end
+	if State.SpinFling then
+		ToggleSpinFling(true)
+	else
+		local hum = GetHumanoid(newChar)
+		if hum then
+			hum.AutoRotate = true
+		end
+	end
+	if State.Fly then
+		ToggleFly(true)
+	end
+	if State.Noclip then
+		ToggleNoclip(true)
+	end
+	HookDisasterWatcher()
+end)
+
+-- ==========================================
+-- UI ELEMENTS
+-- ==========================================
+MainTab:Dropdown({
+	Title = "Panel Colour",
+	Desc = "Select a preset color scheme",
+	Values = {
+		"Dark Slate",
+		"Midnight Blue",
+		"Crimson Red",
+		"Emerald Green",
+		"Royal Violet",
+		"Warm Amber",
+		"Light",
+	},
+	Default = "Dark Slate",
+	Callback = function(value)
+		local selected = typeof(value) == "table" and value[1] or value
+		State.PanelColorName = tostring(selected)
+		if not State.UseCustomRGB then
+			RefreshPanelColor()
+		end
+	end,
+})
+
+MainTab:Toggle({
+	Title = "Use Custom RGB",
+	Desc = "Override preset with custom Red, Green, and Blue sliders",
+	Default = false,
+	Callback = function(value)
+		State.UseCustomRGB = value
+		RefreshPanelColor()
+	end,
+})
+
+MainTab:Slider({
+	Title = "Panel Red (R)",
+	Step = 1,
+	Value = {
+		Min = 0,
+		Max = 255,
+		Default = 20,
+	},
+	Callback = function(value)
+		State.CustomR = tonumber(value) or 0
+		if State.UseCustomRGB then
+			RefreshPanelColor()
+		end
+	end,
+})
+
+MainTab:Slider({
+	Title = "Panel Green (G)",
+	Step = 1,
+	Value = {
+		Min = 0,
+		Max = 255,
+		Default = 22,
+	},
+	Callback = function(value)
+		State.CustomG = tonumber(value) or 0
+		if State.UseCustomRGB then
+			RefreshPanelColor()
+		end
+	end,
+})
+
+MainTab:Slider({
+	Title = "Panel Blue (B)",
+	Step = 1,
+	Value = {
+		Min = 0,
+		Max = 255,
+		Default = 27,
+	},
+	Callback = function(value)
+		State.CustomB = tonumber(value) or 0
+		if State.UseCustomRGB then
+			RefreshPanelColor()
+		end
+	end,
+})
+
+MainTab:Button({
+	Title = "Teleport to Safe Spot",
+	Desc = "Teleports you safely to the lobby tower",
+	Callback = function()
+		TeleportToSafeSpot()
+	end,
+})
+
+MainTab:Button({
+	Title = "Teleport to Map Island",
+	Desc = "Teleports onto an active map island surface",
+	Callback = function()
+		TeleportToMapIsland()
+	end,
+})
+
+MainTab:Toggle({
+	Title = "Anti-Fall Damage",
+	Desc = "Prevents all fall damage from high drops",
+	Default = false,
+	Callback = function(value)
+		ToggleAntiFall(value)
+	end,
+})
+
+MainTab:Toggle({
+	Title = "Anti-Ragdoll / Anti-Sit",
+	Desc = "Prevents forced sitting, ragdoll states, and joint lockups",
+	Default = false,
+	Callback = function(value)
+		ToggleAntiRagdoll(value)
+	end,
+})
+
+MainTab:Toggle({
+	Title = "Auto-Win",
+	Desc = "Keeps you positioned at the safe spot each round",
+	Default = false,
+	Callback = function(value)
+		ToggleAutoWin(value)
+	end,
+})
+
+local function GetOtherPlayerNames()
+	local list = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			table.insert(list, plr.Name)
+		end
+	end
+	table.sort(list)
+	return list
+end
+
+local initialPlayers = GetOtherPlayerNames()
+if #initialPlayers > 0 then
+	State.SelectedPlayerName = initialPlayers[1]
+end
+
+local TargetPlayerDropdown = FlingTab:Dropdown({
+	Title = "Target Player",
+	Desc = "Choose a player in the server to fling",
+	Values = #initialPlayers > 0 and initialPlayers or { "No Other Players" },
+	Default = #initialPlayers > 0 and initialPlayers[1] or "No Other Players",
+	Callback = function(value)
+		local selected = typeof(value) == "table" and value[1] or value
+		State.SelectedPlayerName = tostring(selected or "")
+	end,
+})
+
+local function RefreshPlayerDropdown()
+	local names = GetOtherPlayerNames()
+	if #names > 0 then
+		if not table.find(names, State.SelectedPlayerName) then
+			State.SelectedPlayerName = names[1]
+		end
+	else
+		State.SelectedPlayerName = ""
+	end
+
+	pcall(function()
+		if TargetPlayerDropdown then
+			if typeof(TargetPlayerDropdown.Refresh) == "function" then
+				TargetPlayerDropdown:Refresh(names, true)
+			elseif typeof(TargetPlayerDropdown.SetValues) == "function" then
+				TargetPlayerDropdown:SetValues(names)
+			end
+		end
+	end)
+end
+
+FlingTab:Button({
+	Title = "Fling Selected Player",
+	Desc = "High-power lunge and contact fling on the selected player",
+	Callback = function()
+		FlingSelectedPlayer()
+	end,
+})
+
+FlingTab:Button({
+	Title = "Refresh Target Players",
+	Desc = "Update the Target Player dropdown list",
+	Callback = function()
+		RefreshPlayerDropdown()
+		Notify("Kerr hub", "Player list updated.", 3)
+	end,
+})
+
+Players.PlayerAdded:Connect(function()
+	task.wait(0.2)
+	RefreshPlayerDropdown()
+end)
+
+Players.PlayerRemoving:Connect(function(leftPlr)
+	if State.SelectedPlayerName == leftPlr.Name then
+		State.SelectedPlayerName = ""
+	end
+	task.wait(0.1)
+	RefreshPlayerDropdown()
+end)
+
+FlingTab:Slider({
+	Title = "Fling Power",
+	Step = 100,
+	Value = {
+		Min = 500,
+		Max = 5000,
+		Default = 1600,
+	},
+	Callback = function(value)
+		State.FlingPower = tonumber(value) or 1600
+	end,
+})
+
+FlingTab:Toggle({
+	Title = "Touch Fling",
+	Desc = "High-impulse fling when bumping or touching players",
+	Default = false,
+	Callback = function(value)
+		ToggleTouchFling(value)
+	end,
+})
+
+FlingTab:Toggle({
+	Title = "Spin Fling",
+	Desc = "High-speed spin fling against nearby players on contact",
+	Default = false,
+	Callback = function(value)
+		ToggleSpinFling(value)
+	end,
+})
+
+FlingTab:Slider({
+	Title = "Spin Speed",
+	Step = 10,
+	Value = {
+		Min = 50,
+		Max = 800,
+		Default = 350,
+	},
+	Callback = function(value)
+		State.SpinSpeed = tonumber(value) or 350
+	end,
+})
+
+MovementTab:Toggle({
+	Title = "Fly",
+	Desc = "WASD + Space / Ctrl (or mobile joystick)",
+	Default = false,
+	Callback = function(value)
+		ToggleFly(value)
+	end,
+})
+
+MovementTab:Slider({
+	Title = "Fly Speed",
+	Step = 5,
+	Value = {
+		Min = 20,
+		Max = 200,
+		Default = 70,
+	},
+	Callback = function(value)
+		State.FlySpeed = tonumber(value) or 70
+	end,
+})
+
+MovementTab:Toggle({
+	Title = "Noclip",
+	Desc = "Walk through walls and collapsed debris",
+	Default = false,
+	Callback = function(value)
+		ToggleNoclip(value)
+	end,
+})
+
+MovementTab:Toggle({
+	Title = "Water Walk",
+	Desc = "Walk on water and rising floodwater",
+	Default = false,
+	Callback = function(value)
+		ToggleWaterWalk(value)
+	end,
+})
+
+NotifierTab:Toggle({
+	Title = "Disaster Popup Alerts",
+	Desc = "Show a WindUI notification when a new disaster starts",
+	Default = true,
+	Callback = function(value)
+		State.DisasterNotify = value
+	end,
+})
+
+NotifierTab:Button({
+	Title = "Refresh Disaster Status",
+	Desc = "Re-scan character survival tag and GUI text",
+	Callback = function()
+		HookDisasterWatcher()
+		Notify("Kerr hub", "Disaster watcher refreshed.", 3)
+	end,
+})
