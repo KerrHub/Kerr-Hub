@@ -1127,11 +1127,11 @@ local function updatePlayerVelocityCache(dt)
 				local calcVel = Vector3.zero
 				if prev and prev.pos then
 					calcVel = (r.Position - prev.pos) / stepDt
-					if calcVel.Magnitude > 150 then
+					if calcVel.Magnitude > 140 then
 						calcVel = Vector3.zero
 					end
 				end
-				local blendedVel = (prev and prev.vel) and prev.vel:Lerp(calcVel, 0.7) or calcVel
+				local blendedVel = (prev and prev.vel) and prev.vel:Lerp(calcVel, 0.75) or calcVel
 				local bestVel = (asmVel.Magnitude > blendedVel.Magnitude) and asmVel or blendedVel
 				playerVelCache[p] = {
 					pos = r.Position,
@@ -1156,7 +1156,7 @@ local function computeAimPos(targetCharOrRoot, originPos)
 	local aimPart = getTargetAimPart(tChar, tRoot)
 	local basePos = aimPart.Position
 	if aimPart.Name == "Head" then
-		basePos = basePos + Vector3.new(0, 0.12, 0)
+		basePos = basePos + Vector3.new(0, 0.08, 0)
 	end
 
 	local startPt = originPos
@@ -1179,13 +1179,16 @@ local function computeAimPos(targetCharOrRoot, originPos)
 			or (st == Enum.HumanoidStateType.Freefall)
 	end
 
-	local vy = math.clamp(vel.Y, -85, 85)
-	if isAirborne and math.abs(vy) < 1.5 and tHum and tHum.JumpPower > 0 then
-		vy = math.max(vy, tHum.JumpPower * 0.25)
+	local vx = math.clamp(vel.X, -80, 80)
+	local vy = math.clamp(vel.Y, -80, 80)
+	local vz = math.clamp(vel.Z, -80, 80)
+	if isAirborne and math.abs(vy) < 1.0 and tHum and tHum.JumpPower > 0 then
+		vy = math.max(vy, tHum.JumpPower * 0.2)
 	end
-	local predVel = Vector3.new(math.clamp(vel.X, -85, 85), vy, math.clamp(vel.Z, -85, 85))
+
+	local predVel = Vector3.new(vx, vy, vz)
 	local dist = startPt and (basePos - startPt).Magnitude or 0
-	local leadTime = math.clamp(0.025 + (dist / 850), 0.025, 0.14)
+	local leadTime = math.clamp(0.015 + (dist / 1200), 0.015, 0.095)
 
 	return basePos + (predVel * leadTime)
 end
@@ -1198,17 +1201,11 @@ local function fireKnifeThrowRemote(remote, originCF, targetPos)
 
 	if remote:IsA("RemoteEvent") then
 		ok = pcall(function() remote:FireServer(aimedOriginCF, targetCF) end)
-		if not ok then
-			ok = pcall(function() remote:FireServer(aimedOriginCF, targetPos) end)
-		end
-		if not ok then
-			ok = pcall(function() remote:FireServer(targetCF) end)
-		end
+			or pcall(function() remote:FireServer(aimedOriginCF, targetPos) end)
+			or pcall(function() remote:FireServer(targetCF) end)
 	elseif remote:IsA("RemoteFunction") then
 		ok = pcall(function() remote:InvokeServer(aimedOriginCF, targetCF) end)
-		if not ok then
-			ok = pcall(function() remote:InvokeServer(aimedOriginCF, targetPos) end)
-		end
+			or pcall(function() remote:InvokeServer(aimedOriginCF, targetPos) end)
 	end
 
 	return ok
@@ -1431,10 +1428,6 @@ local function fireGunAtPosition(gun, root, targetPos, targetPlayer)
 			or pcall(function() shootRemote:InvokeServer(rawOriginCF.Position, dirVec) end)
 			or (aimPart and pcall(function() shootRemote:InvokeServer(aimPart, targetPos) end))
 			or pcall(function() shootRemote:InvokeServer(targetPos) end)
-	end
-
-	if fired and root and gun.Parent == root.Parent then
-		pcall(function() gun:Activate() end)
 	end
 
 	return fired
@@ -2460,7 +2453,7 @@ local function ensureTargetCollidable(tChar)
 end
 
 local function flingCharacter(targetPlayerOrChar)
-	if isFlinging and (tick() - flingStartedAt) > 2.2 then
+	if isFlinging and (tick() - flingStartedAt) > 2.4 then
 		isFlinging = false
 	end
 	if isFlinging then return end
@@ -2571,8 +2564,8 @@ local function flingCharacter(targetPlayerOrChar)
 
 	local okRun, errRun = pcall(function()
 		local power = math.clamp(tonumber(Config.FlingPower) or 185, 35, 300)
-		local spinRate = math.clamp(power * 28, 900, 8400)
-		local pushSpeed = math.clamp(power * 1.4, 55, 420)
+		local spinRate = math.clamp(power * 32, 1100, 9600)
+		local pushSpeed = math.clamp(power * 1.65, 65, 495)
 
 		refreshFlingOwnership()
 		cleanupFlingMovers(root)
@@ -2589,7 +2582,7 @@ local function flingCharacter(targetPlayerOrChar)
 					child.CanCollide = isBody
 					child.Massless = false
 					if isBody then
-						child.CustomPhysicalProperties = PhysicalProperties.new(35, 0.1, 1.0, 0.5, 1.0)
+						child.CustomPhysicalProperties = PhysicalProperties.new(50, 0.05, 1.0, 0.5, 1.0)
 					end
 				end)
 			end
@@ -2597,22 +2590,22 @@ local function flingCharacter(targetPlayerOrChar)
 
 		local bAV = Instance.new("BodyAngularVelocity")
 		bAV.Name = "FlingTorque"
-		bAV.AngularVelocity = Vector3.new(0, spinRate, 0)
+		bAV.AngularVelocity = Vector3.new(spinRate, spinRate * 1.2, spinRate)
 		bAV.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-		bAV.P = 1e6
+		bAV.P = 1e7
 		bAV.Parent = root
 
 		local bV = Instance.new("BodyVelocity")
 		bV.Name = "FlingVelocity"
 		bV.Velocity = Vector3.new(0, pushSpeed, 0)
 		bV.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-		bV.P = 1e6
+		bV.P = 1e7
 		bV.Parent = root
 
 		local startClock = tick()
 		local stepIdx = 0
 
-		while (tick() - startClock) < 1.25 and scriptActive do
+		while (tick() - startClock) < 1.35 and scriptActive do
 			stepIdx = stepIdx + 1
 			char = LocalPlayer.Character
 			root = getRootPart(char)
@@ -2638,31 +2631,34 @@ local function flingCharacter(targetPlayerOrChar)
 				tVel = cached.vel
 			end
 
-			local leadPos = tRoot.Position + (tVel * 0.12)
-			local angle = stepIdx * 1.65
-			local orbitOffset = Vector3.new(math.cos(angle) * 0.45, 0, math.sin(angle) * 0.45)
-			local contactPos = leadPos + orbitOffset
-
-			root.CFrame = CFrame.lookAt(contactPos, leadPos) * CFrame.Angles(angle, angle * 1.9, 0)
+			local leadPos = tRoot.Position + (tVel * 0.1)
+			local angle = stepIdx * 1.45
+			local contactPos = leadPos + Vector3.new(math.cos(angle) * 0.3, 0, math.sin(angle) * 0.3)
 
 			local pushDir = (leadPos - root.Position)
 			if pushDir.Magnitude > 0.05 then
 				pushDir = pushDir.Unit
 			else
-				pushDir = Vector3.new(math.cos(angle), 0.3, math.sin(angle)).Unit
+				pushDir = Vector3.new(math.cos(angle), 0.35, math.sin(angle)).Unit
 			end
 
 			local launchVec = Vector3.new(
-				pushDir.X * pushSpeed + math.cos(angle) * (pushSpeed * 0.65),
-				pushSpeed * 0.85,
-				pushDir.Z * pushSpeed + math.sin(angle) * (pushSpeed * 0.65)
+				pushDir.X * pushSpeed + math.cos(angle) * (pushSpeed * 0.5),
+				pushSpeed * 0.9,
+				pushDir.Z * pushSpeed + math.sin(angle) * (pushSpeed * 0.5)
 			)
+			local angVec = Vector3.new(spinRate * 0.85, spinRate * 1.2, spinRate * 0.85)
 
-			local angVec = Vector3.new(spinRate * 0.75, spinRate, spinRate * 0.75)
+			root.CFrame = CFrame.new(contactPos)
 			bV.Velocity = launchVec
 			bAV.AngularVelocity = angVec
 			root.AssemblyLinearVelocity = launchVec
 			root.AssemblyAngularVelocity = angVec
+
+			pcall(function()
+				root:ApplyImpulse(launchVec * root.AssemblyMass * 1.4)
+				root:ApplyAngularImpulse(angVec * root.AssemblyMass * 0.6)
+			end)
 
 			fireTouch(root, tRoot)
 			for _, partName in ipairs({"Torso", "UpperTorso", "LowerTorso", "Head"}) do
@@ -2672,7 +2668,7 @@ local function flingCharacter(targetPlayerOrChar)
 				end
 			end
 
-			if tRoot.AssemblyLinearVelocity.Magnitude > 110 and (tick() - startClock) > 0.25 then
+			if tRoot.AssemblyLinearVelocity.Magnitude > 115 and (tick() - startClock) > 0.25 then
 				break
 			end
 
@@ -2689,7 +2685,7 @@ local function flingCharacter(targetPlayerOrChar)
 end
 
 function Actions.FlingMurder()
-	if isFlinging and (tick() - flingStartedAt) > 2.2 then
+	if isFlinging and (tick() - flingStartedAt) > 2.4 then
 		isFlinging = false
 	end
 	if isFlinging then
@@ -2712,7 +2708,7 @@ function Actions.FlingMurder()
 end
 
 function Actions.FlingSheriff()
-	if isFlinging and (tick() - flingStartedAt) > 2.2 then
+	if isFlinging and (tick() - flingStartedAt) > 2.4 then
 		isFlinging = false
 	end
 	if isFlinging then
@@ -2735,7 +2731,7 @@ function Actions.FlingSheriff()
 end
 
 function Actions.FlingSelected()
-	if isFlinging and (tick() - flingStartedAt) > 2.2 then
+	if isFlinging and (tick() - flingStartedAt) > 2.4 then
 		isFlinging = false
 	end
 	if isFlinging then
@@ -2999,7 +2995,6 @@ local function rewriteAimArgs(args, aimPos, originPos, aimPart)
 	local targetCF = CFrame.new(aimPos)
 	local updated = false
 
-	-- Sync both origin and target arguments when a pair is passed
 	if #args >= 2 then
 		local first = args[1]
 		local second = args[2]
@@ -3614,7 +3609,6 @@ local function Main()
 	}, logo)
 	corner(logoImage, 12)
 
-	-- CLEAR, SHARP "Kerr hub" PANEL TITLE
 	local panelTitleOuterGlow = make("TextLabel", {
 		Name = "PanelTitleOuterGlow",
 		Size = UDim2.fromOffset(290, 30),
@@ -5587,7 +5581,7 @@ local function Main()
 			ringFrame.BorderSizePixel = 0
 			ringFrame.Parent = auraRingGui
 
-			local cornerObj = Instance.new("UICorner")
+			local cornerObj = Instance.new("UICner")
 			cornerObj.CornerRadius = UDim.new(1, 0)
 			cornerObj.Parent = ringFrame
 
@@ -5699,7 +5693,7 @@ local function Main()
 		local hum = getHumanoid(char)
 		local now = tick()
 
-		if isFlinging and (now - flingStartedAt) > 2.2 then
+		if isFlinging and (now - flingStartedAt) > 2.4 then
 			isFlinging = false
 			flingStartedAt = 0
 		end
@@ -5751,7 +5745,7 @@ local function Main()
 			end)
 		end
 
-		if Config.LoopFlingTarget and not isFlinging and (now - lastLoopFlingTick) > 1.35 and selectedFlingPlayerName and selectedFlingPlayerName ~= "None" then
+		if Config.LoopFlingTarget and not isFlinging and (now - lastLoopFlingTick) > 1.45 and selectedFlingPlayerName and selectedFlingPlayerName ~= "None" then
 			local targetPlayer = Players:FindFirstChild(selectedFlingPlayerName)
 			if targetPlayer and targetPlayer ~= LocalPlayer and targetPlayer.Character and isPlayerAlive(targetPlayer) then
 				lastLoopFlingTick = now
