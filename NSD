@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
@@ -51,7 +52,7 @@ local Window = WindUI:CreateWindow({
     Icon = "crosshair",
     Author = "KerrHub",
     Folder = "Folderkerrhub",
-    Size = UDim2.fromOffset(660, 490),
+    Size = UDim2.fromOffset(640, 460),
     Transparent = true,
     Theme = "Dark",
     SideBarWidth = 175,
@@ -62,6 +63,7 @@ local State = {
     RoleESP = false,
     GunESP = false,
     Tracers = false,
+    GlassMurdererNotify = true,
     SilentAim = false,
     Aimlock = false,
     Aimbot = false,
@@ -84,9 +86,8 @@ local State = {
     AutoKillMurderer = false,
     SelectedTargetPlayer = nil,
     FlingActive = false,
-    SearchQuery = "",
     CustomBGEnabled = CustomBackgroundAsset ~= "",
-    CustomBGTransparency = 0.25,
+    CustomBGTransparency = 0.35,
     AntiAFK = true,
     FullBright = false,
     KnifeReach = false,
@@ -94,36 +95,151 @@ local State = {
     SpectateMurderer = false
 }
 
--- Attach Custom Background Image to WindUI Window / CoreGui Safely
-local BGImageLabel = nil
+-- ==========================================
+-- GLASS NOTIFICATION POPUP (NEW MURDERER)
+-- ==========================================
+local GlassGui = Instance.new("ScreenGui")
+GlassGui.Name = "KerrHub_GlassNotifyUI"
+GlassGui.ResetOnSpawn = false
+GlassGui.DisplayOrder = 999
+pcall(function() GlassGui.Parent = CoreGui end)
+if not GlassGui.Parent then
+    GlassGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+end
 
-local function AttachCustomBackground()
-    if BGImageLabel then return end
+local ActiveGlassCard = nil
+
+local function TriggerGlassNotification(titleText, subtitleText, accentColor)
+    if not State.GlassMurdererNotify then return end
+    accentColor = accentColor or Color3.fromRGB(255, 55, 55)
+
     pcall(function()
-        local targetParent = nil
-        for _, gui in ipairs(CoreGui:GetChildren()) do
-            if gui:IsA("ScreenGui") and (string.find(string.lower(gui.Name), "wind") or gui:FindFirstChildWhichIsA("Frame", true)) then
-                local mainFrame = gui:FindFirstChildWhichIsA("Frame", true)
-                if mainFrame and mainFrame.AbsoluteSize.X >= 450 and mainFrame.AbsoluteSize.Y >= 300 then
-                    targetParent = mainFrame
-                    break
-                end
-            end
+        if ActiveGlassCard and ActiveGlassCard.Parent then
+            ActiveGlassCard:Destroy()
         end
 
-        if not targetParent and LocalPlayer:FindFirstChild("PlayerGui") then
-            for _, gui in ipairs(LocalPlayer.PlayerGui:GetChildren()) do
-                if gui:IsA("ScreenGui") then
-                    local mainFrame = gui:FindFirstChildWhichIsA("Frame", true)
-                    if mainFrame and mainFrame.AbsoluteSize.X >= 450 and mainFrame.AbsoluteSize.Y >= 300 then
-                        targetParent = mainFrame
-                        break
+        local card = Instance.new("Frame")
+        card.Name = "GlassMurdererCard"
+        card.Size = UDim2.fromOffset(310, 74)
+        card.Position = UDim2.new(0.5, -155, -0.15, 0)
+        card.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
+        card.BackgroundTransparency = 0.28
+        card.BorderSizePixel = 0
+        card.Parent = GlassGui
+        ActiveGlassCard = card
+
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 14)
+        corner.Parent = card
+
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = accentColor
+        stroke.Thickness = 1.5
+        stroke.Transparency = 0.25
+        stroke.Parent = card
+
+        local gradient = Instance.new("UIGradient")
+        gradient.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 160, 185))
+        })
+        gradient.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.85),
+            NumberSequenceKeypoint.new(1, 0.96)
+        })
+        gradient.Rotation = 35
+        gradient.Parent = card
+
+        local bar = Instance.new("Frame")
+        bar.Size = UDim2.new(0, 4, 0.65, 0)
+        bar.Position = UDim2.new(0, 12, 0.175, 0)
+        bar.BackgroundColor3 = accentColor
+        bar.BorderSizePixel = 0
+        bar.Parent = card
+
+        local barCorner = Instance.new("UICorner")
+        barCorner.CornerRadius = UDim.new(1, 0)
+        barCorner.Parent = bar
+
+        local titleLbl = Instance.new("TextLabel")
+        titleLbl.Size = UDim2.new(1, -34, 0, 24)
+        titleLbl.Position = UDim2.new(0, 24, 0, 11)
+        titleLbl.BackgroundTransparency = 1
+        titleLbl.Font = Enum.Font.GothamBold
+        titleLbl.TextSize = 14
+        titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+        titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+        titleLbl.Text = titleText
+        titleLbl.Parent = card
+
+        local subLbl = Instance.new("TextLabel")
+        subLbl.Size = UDim2.new(1, -34, 0, 20)
+        subLbl.Position = UDim2.new(0, 24, 0, 36)
+        subLbl.BackgroundTransparency = 1
+        subLbl.Font = Enum.Font.Gotham
+        subLbl.TextSize = 12
+        subLbl.TextXAlignment = Enum.TextXAlignment.Left
+        subLbl.TextColor3 = Color3.fromRGB(220, 225, 238)
+        subLbl.Text = subtitleText
+        subLbl.Parent = card
+
+        TweenService:Create(card, TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            Position = UDim2.new(0.5, -155, 0.04, 0)
+        }):Play()
+
+        task.delay(3.4, function()
+            if card and card.Parent then
+                local outTween = TweenService:Create(card, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+                    Position = UDim2.new(0.5, -155, -0.15, 0),
+                    BackgroundTransparency = 1
+                })
+                outTween:Play()
+                outTween.Completed:Connect(function()
+                    if card and card.Parent then
+                        card:Destroy()
+                    end
+                end)
+            end
+        end)
+    end)
+end
+
+-- Attach Custom Background Image ONLY inside the WindUI Window Frame
+local BGImageLabel = nil
+
+local function FindWindUIPanel()
+    local containers = { CoreGui }
+    if LocalPlayer:FindFirstChild("PlayerGui") then
+        table.insert(containers, LocalPlayer.PlayerGui)
+    end
+
+    for _, container in ipairs(containers) do
+        for _, gui in ipairs(container:GetChildren()) do
+            if gui:IsA("ScreenGui") and gui.Name ~= "KerrHub_BombJumpUI" and gui.Name ~= "KerrHub_GlassNotifyUI" then
+                for _, desc in ipairs(gui:GetDescendants()) do
+                    if desc:IsA("TextLabel") and desc.Text == "Kerr hub" then
+                        local current = desc.Parent
+                        while current and current ~= gui do
+                            if current:IsA("Frame") and current.AbsoluteSize.X >= 450 and current.AbsoluteSize.X <= 850 and current.AbsoluteSize.Y >= 300 and current.AbsoluteSize.Y <= 650 then
+                                return current
+                            end
+                            current = current.Parent
+                        end
                     end
                 end
             end
         end
+    end
+    return nil
+end
 
-        if targetParent then
+local function AttachCustomBackground()
+    if BGImageLabel then return end
+    pcall(function()
+        local windowFrame = FindWindUIPanel()
+        if windowFrame then
+            windowFrame.ClipsDescendants = true
+
             local bg = Instance.new("ImageLabel")
             bg.Name = "KerrHub_CustomBackground"
             bg.Size = UDim2.fromScale(1, 1)
@@ -134,7 +250,7 @@ local function AttachCustomBackground()
             bg.ScaleType = Enum.ScaleType.Crop
             bg.ZIndex = 0
             bg.Visible = State.CustomBGEnabled
-            bg.Parent = targetParent
+            bg.Parent = windowFrame
 
             local corner = Instance.new("UICorner")
             corner.CornerRadius = UDim.new(0, 10)
@@ -165,7 +281,9 @@ LocalPlayer.Idled:Connect(function()
     end
 end)
 
--- Role Detection Helper
+-- ==========================================
+-- ROLE DETECTION & GETPLAYERDATA (0.5s LOOP)
+-- ==========================================
 local RoleColors = {
     Murderer = Color3.fromRGB(255, 45, 45),
     Sheriff = Color3.fromRGB(45, 130, 255),
@@ -173,9 +291,40 @@ local RoleColors = {
     Innocent = Color3.fromRGB(45, 255, 95)
 }
 
-local function GetPlayerRole(player)
+local PlayerRoleCache = {}
+local KnownMurderers = {}
+
+local function InvokeGetPlayerData()
+    local data = nil
+    pcall(function()
+        local rem = ReplicatedStorage:FindFirstChild("GetPlayerData", true)
+            or ReplicatedStorage:FindFirstChild("GetPlayerDataRemote", true)
+        if rem and rem:IsA("RemoteFunction") then
+            data = rem:InvokeServer()
+        end
+    end)
+    return data
+end
+
+local function ResolveRoleFromData(player, remoteData)
     if not player then return "Innocent" end
 
+    -- 1. Check GetPlayerData payload if returned by server
+    if type(remoteData) == "table" then
+        local entry = remoteData[player.Name] or remoteData[tostring(player.UserId)] or remoteData[player]
+        if type(entry) == "table" then
+            local rawRole = entry.Role or entry.role or entry.PlayerRole
+            if type(rawRole) == "string" then
+                local lower = string.lower(rawRole)
+                if string.find(lower, "murder") then return "Murderer" end
+                if string.find(lower, "sheriff") then return "Sheriff" end
+                if string.find(lower, "hero") then return "Hero" end
+                if string.find(lower, "innocent") then return "Innocent" end
+            end
+        end
+    end
+
+    -- 2. Check equipped / backpack tools & Hero state fallback
     local function hasTool(name)
         if player.Backpack and player.Backpack:FindFirstChild(name) then
             return true
@@ -189,9 +338,22 @@ local function GetPlayerRole(player)
     if hasTool("Knife") then
         return "Murderer"
     elseif hasTool("Gun") then
-        return "Sheriff"
+        local sheriffExists = false
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= player and PlayerRoleCache[p] == "Sheriff" then
+                sheriffExists = true
+                break
+            end
+        end
+        return sheriffExists and "Hero" or "Sheriff"
     end
-    return "Innocent"
+
+    return PlayerRoleCache[player] or "Innocent"
+end
+
+local function GetPlayerRole(player)
+    if not player then return "Innocent" end
+    return PlayerRoleCache[player] or ResolveRoleFromData(player, nil)
 end
 
 local function IsAlive(player)
@@ -219,6 +381,42 @@ local function FindSheriff()
     return nil
 end
 
+local function UpdateRolesESP()
+    local remoteData = InvokeGetPlayerData()
+    local activeMurdererUserIds = {}
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        local role = ResolveRoleFromData(player, remoteData)
+        PlayerRoleCache[player] = role
+
+        if role == "Murderer" then
+            activeMurdererUserIds[player.UserId] = true
+            if player ~= LocalPlayer and not KnownMurderers[player.UserId] then
+                KnownMurderers[player.UserId] = true
+                TriggerGlassNotification(
+                    "NEW MURDERER DETECTED",
+                    string.format("%s (@%s) is the Murderer!", player.DisplayName, player.Name),
+                    RoleColors.Murderer
+                )
+            end
+        end
+    end
+
+    -- Clear cached murderer status if they left or round reset
+    for userId in pairs(KnownMurderers) do
+        if not activeMurdererUserIds[userId] then
+            KnownMurderers[userId] = nil
+        end
+    end
+end
+
+task.spawn(function()
+    while true do
+        pcall(UpdateRolesESP)
+        task.wait(0.5)
+    end
+end)
+
 -- ==========================================
 -- STRICT TARGETING (AIMBOT & AIMLOCK ONLY TARGET)
 -- ==========================================
@@ -227,12 +425,10 @@ local function IsValidTarget(player)
         return false
     end
 
-    -- If a specific target player is selected in the dropdown, strictly target ONLY that player
     if State.SelectedTargetPlayer then
         return player == State.SelectedTargetPlayer
     end
 
-    -- Otherwise: if you are Murderer, target living non-murderers; if Innocent/Sheriff, target Murderer
     local myRole = GetPlayerRole(LocalPlayer)
     local theirRole = GetPlayerRole(player)
     if myRole == "Murderer" then
@@ -281,7 +477,6 @@ RunService.Heartbeat:Connect(function(dt)
             local pulse = math.sin(HeartbeatTime)
             local doubleBeat = math.pow(math.max(0, math.sin(HeartbeatTime)), 3)
 
-            -- Subtle rhythmic chest/camera & root heartbeat sway without breaking movement
             local rootJoint = root:FindFirstChild("RootJoint")
             if rootJoint and rootJoint:IsA("Motor6D") then
                 rootJoint.C0 = CFrame.new(0, doubleBeat * 0.08, 0) * CFrame.Angles(math.rad(pulse * 2.2), 0, 0)
@@ -398,7 +593,7 @@ local function GetGunRemotely()
 end
 
 -- ==========================================
--- ROLE BOXES ESP & TRACERS (Drawing API)
+-- ROLE BOXES ESP & TRACERS (DRAWING API)
 -- ==========================================
 local ESPObjects = {}
 
@@ -444,6 +639,7 @@ local function RemoveESP(player)
         pcall(function() objs.Tracer:Remove() end)
         ESPObjects[player] = nil
     end
+    PlayerRoleCache[player] = nil
 end
 
 for _, p in ipairs(Players:GetPlayers()) do
@@ -471,7 +667,7 @@ FOVCircle.Color = Color3.fromRGB(255, 255, 255)
 FOVCircle.Visible = false
 
 -- ==========================================
--- SILENT AIM HOOK (ROBUST MM2 GUN & KNIFE REDIRECTION)
+-- SILENT AIM HOOK
 -- ==========================================
 local SilentTarget = nil
 
@@ -528,7 +724,6 @@ if hookmetamethod and newcclosure then
                     return Ray.new(origin, (targetPos - origin).Unit)
                 end
             elseif typeof(self) == "Instance" and self:IsA("Camera") and key == "CFrame" then
-                -- Only spoof Raycast/aim origin when called from gun/knife local scripts
                 local src = debug.info(2, "s")
                 if src and (string.find(string.lower(src), "gun") or string.find(string.lower(src), "knife")) then
                     return CFrame.new(self.CFrame.Position, targetPos)
@@ -827,14 +1022,14 @@ RunService.RenderStepped:Connect(function()
     FOVCircle.Radius = State.AimFOV
     FOVCircle.Visible = State.ShowFOV and (State.SilentAim or State.Aimbot or State.Aimlock)
 
-    -- Update Silent Aim Target (Uses strict target rules)
+    -- Update Silent Aim Target
     if State.SilentAim then
         SilentTarget = GetBestTarget(State.AimFOV)
     elseif not State.AutoKillMurderer then
         SilentTarget = nil
     end
 
-    -- Aimlock (Only locks onto valid target within FOV; hold Right Click or toggle)
+    -- Aimlock
     if State.Aimlock and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
         if not LockedTarget or not LockedTarget.Parent or not IsValidTarget(Players:GetPlayerFromCharacter(LockedTarget.Parent)) then
             LockedTarget = GetBestTarget(State.AimFOV)
@@ -846,7 +1041,7 @@ RunService.RenderStepped:Connect(function()
         LockedTarget = nil
     end
 
-    -- Aimbot (Only tracks valid target within FOV)
+    -- Aimbot
     if State.Aimbot and not State.Aimlock then
         local target = GetBestTarget(State.AimFOV)
         if target then
@@ -953,13 +1148,8 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ==========================================
--- WIND UI TABS & SEARCHBAR REGISTRY
+-- WIND UI TABS
 -- ==========================================
-local SearchTab = Window:Tab({
-    Title = "Search",
-    Icon = "search"
-})
-
 local AutoFarmTab = Window:Tab({
     Title = "Auto Farm",
     Icon = "repeat"
@@ -990,76 +1180,11 @@ local MiscTab = Window:Tab({
     Icon = "settings"
 })
 
-local SearchableFeatures = {}
-
-local function RegisterFeature(category, config)
-    table.insert(SearchableFeatures, {
-        Name = config.Title,
-        Desc = config.Desc or "",
-        Category = category,
-        Type = config.Type,
-        Config = config
-    })
-end
-
--- Search Tab Implementation
-local SearchResultsSection = SearchTab:Section({
-    Title = "Search Results (Type below to filter all features)"
-})
-
-local ResultButtons = {}
-
-local function UpdateSearchResults(query)
-    query = string.lower(query or "")
-    for _, btn in ipairs(ResultButtons) do
-        pcall(function() btn:Destroy() end)
-    end
-    table.clear(ResultButtons)
-
-    if query == "" then return end
-
-    for _, feat in ipairs(SearchableFeatures) do
-        if string.find(string.lower(feat.Name), query, 1, true) or string.find(string.lower(feat.Desc), query, 1, true) then
-            if feat.Type == "Toggle" then
-                local t = SearchResultsSection:Toggle({
-                    Title = "[" .. feat.Category .. "] " .. feat.Name,
-                    Desc = feat.Desc,
-                    Value = feat.Config.GetState(),
-                    Callback = feat.Config.Callback
-                })
-                table.insert(ResultButtons, t)
-            elseif feat.Type == "Button" then
-                local b = SearchResultsSection:Button({
-                    Title = "[" .. feat.Category .. "] " .. feat.Name,
-                    Desc = feat.Desc,
-                    Callback = feat.Config.Callback
-                })
-                table.insert(ResultButtons, b)
-            end
-        end
-    end
-end
-
-SearchTab:Input({
-    Title = "Search Features",
-    Desc = "Search e.g. 'Heartbeat', 'Silent', 'Fling', 'Farm', 'Gun', 'ESP'",
-    Placeholder = "Type feature name...",
-    Callback = function(text)
-        State.SearchQuery = text
-        UpdateSearchResults(text)
-    end
-})
-
 -- Auto Farm Tab Controls
 AutoFarmTab:Toggle({
     Title = "Auto Coin Farm",
     Desc = "Automatically farms coins across the map with noclip safety",
     Value = false,
-    Callback = function(v) State.AutoCoinFarm = v end
-})
-RegisterFeature("Auto Farm", {
-    Type = "Toggle", Title = "Auto Coin Farm", Desc = "Automatically farms coins across the map",
-    GetState = function() return State.AutoCoinFarm end,
     Callback = function(v) State.AutoCoinFarm = v end
 })
 
@@ -1078,13 +1203,6 @@ AutoFarmTab:Button({
         WindUI:Notify({ Title = "Remote Gun", Content = msg, Duration = 3 })
     end
 })
-RegisterFeature("Auto Farm", {
-    Type = "Button", Title = "Get Gun Remotely (No Teleport)", Desc = "Claims dropped Gun without moving character",
-    Callback = function()
-        local ok, msg = GetGunRemotely()
-        WindUI:Notify({ Title = "Remote Gun", Content = msg, Duration = 3 })
-    end
-})
 
 AutoFarmTab:Toggle({
     Title = "Auto Grab Gun Remotely",
@@ -1092,21 +1210,11 @@ AutoFarmTab:Toggle({
     Value = false,
     Callback = function(v) State.AutoGrabGunRemote = v end
 })
-RegisterFeature("Auto Farm", {
-    Type = "Toggle", Title = "Auto Grab Gun Remotely", Desc = "Auto remote pickup when gun drops",
-    GetState = function() return State.AutoGrabGunRemote end,
-    Callback = function(v) State.AutoGrabGunRemote = v end
-})
 
 AutoFarmTab:Toggle({
     Title = "Auto Kill Murderer",
     Desc = "Automatically engages Murderer when you have Knife or Gun",
     Value = false,
-    Callback = function(v) State.AutoKillMurderer = v end
-})
-RegisterFeature("Auto Farm", {
-    Type = "Toggle", Title = "Auto Kill Murderer", Desc = "Engages Murderer with Knife or Gun",
-    GetState = function() return State.AutoKillMurderer end,
     Callback = function(v) State.AutoKillMurderer = v end
 })
 
@@ -1117,11 +1225,6 @@ CombatTab:Toggle({
     Value = false,
     Callback = function(v) State.SilentAim = v end
 })
-RegisterFeature("Combat", {
-    Type = "Toggle", Title = "Silent Aim", Desc = "Redirects Gun shots & Knife throws to target",
-    GetState = function() return State.SilentAim end,
-    Callback = function(v) State.SilentAim = v end
-})
 
 CombatTab:Toggle({
     Title = "Aimlock (Hold RMB)",
@@ -1129,21 +1232,11 @@ CombatTab:Toggle({
     Value = false,
     Callback = function(v) State.Aimlock = v end
 })
-RegisterFeature("Combat", {
-    Type = "Toggle", Title = "Aimlock (Hold RMB)", Desc = "Snaps camera onto valid target on RMB",
-    GetState = function() return State.Aimlock end,
-    Callback = function(v) State.Aimlock = v end
-})
 
 CombatTab:Toggle({
     Title = "Aimbot (Smooth)",
     Desc = "Smoothly tracks only valid targets inside your FOV circle",
     Value = false,
-    Callback = function(v) State.Aimbot = v end
-})
-RegisterFeature("Combat", {
-    Type = "Toggle", Title = "Aimbot (Smooth)", Desc = "Smoothly tracks valid targets in FOV",
-    GetState = function() return State.Aimbot end,
     Callback = function(v) State.Aimbot = v end
 })
 
@@ -1174,11 +1267,6 @@ CombatTab:Toggle({
     Value = false,
     Callback = function(v) State.KnifeReach = v end
 })
-RegisterFeature("Combat", {
-    Type = "Toggle", Title = "Knife Reach", Desc = "Expands Knife hitbox range",
-    GetState = function() return State.KnifeReach end,
-    Callback = function(v) State.KnifeReach = v end
-})
 
 CombatTab:Slider({
     Title = "Knife Reach Size",
@@ -1190,13 +1278,8 @@ CombatTab:Slider({
 -- Visuals Controls
 VisualsTab:Toggle({
     Title = "Role Boxes ESP",
-    Desc = "2D boxes & role tags (Red = Murderer, Blue = Sheriff, Green = Innocent)",
+    Desc = "2D boxes & role tags (Red = Murderer, Blue = Sheriff, Gold = Hero, Green = Innocent)",
     Value = false,
-    Callback = function(v) State.RoleESP = v end
-})
-RegisterFeature("Visuals", {
-    Type = "Toggle", Title = "Role Boxes ESP", Desc = "2D boxes & role tags",
-    GetState = function() return State.RoleESP end,
     Callback = function(v) State.RoleESP = v end
 })
 
@@ -1206,11 +1289,6 @@ VisualsTab:Toggle({
     Value = false,
     Callback = function(v) State.GunESP = v end
 })
-RegisterFeature("Visuals", {
-    Type = "Toggle", Title = "Gun Drop ESP", Desc = "Highlights dropped Sheriff gun",
-    GetState = function() return State.GunESP end,
-    Callback = function(v) State.GunESP = v end
-})
 
 VisualsTab:Toggle({
     Title = "Role Tracers",
@@ -1218,10 +1296,12 @@ VisualsTab:Toggle({
     Value = false,
     Callback = function(v) State.Tracers = v end
 })
-RegisterFeature("Visuals", {
-    Type = "Toggle", Title = "Role Tracers", Desc = "Draws lines to players colored by role",
-    GetState = function() return State.Tracers end,
-    Callback = function(v) State.Tracers = v end
+
+VisualsTab:Toggle({
+    Title = "Glass Murderer Alert",
+    Desc = "Triggers a glass notification banner when a new Murderer is detected",
+    Value = State.GlassMurdererNotify,
+    Callback = function(v) State.GlassMurdererNotify = v end
 })
 
 VisualsTab:Toggle({
@@ -1235,11 +1315,6 @@ VisualsTab:Toggle({
     Title = "Spectate Murderer",
     Desc = "Switches camera view to follow the current Murderer",
     Value = false,
-    Callback = function(v) State.SpectateMurderer = v end
-})
-RegisterFeature("Visuals", {
-    Type = "Toggle", Title = "Spectate Murderer", Desc = "Camera follows the Murderer",
-    GetState = function() return State.SpectateMurderer end,
     Callback = function(v) State.SpectateMurderer = v end
 })
 
@@ -1260,22 +1335,12 @@ VisualsTab:Toggle({
         end
     end
 })
-RegisterFeature("Visuals", {
-    Type = "Toggle", Title = "FullBright", Desc = "Removes map darkness",
-    GetState = function() return State.FullBright end,
-    Callback = function(v) State.FullBright = v end
-})
 
 -- Movement Controls
 MovementTab:Toggle({
     Title = "Heartbeat Animation",
     Desc = "Toggles rhythmic heartbeat motion on character & camera",
     Value = false,
-    Callback = function(v) State.HeartbeatAnim = v end
-})
-RegisterFeature("Movement", {
-    Type = "Toggle", Title = "Heartbeat Animation", Desc = "Rhythmic heartbeat pulse animation",
-    GetState = function() return State.HeartbeatAnim end,
     Callback = function(v) State.HeartbeatAnim = v end
 })
 
@@ -1295,19 +1360,10 @@ MovementTab:Toggle({
         BombGui.Enabled = v
     end
 })
-RegisterFeature("Movement", {
-    Type = "Toggle", Title = "Show Bomb Jump Button", Desc = "Displays draggable Bomb Jump button",
-    GetState = function() return State.ShowBombButton end,
-    Callback = function(v) State.ShowBombButton = v; BombGui.Enabled = v end
-})
 
 MovementTab:Button({
     Title = "Trigger Bomb Jump Now",
     Desc = "Executes bomb jump boost immediately (Hotkey: G)",
-    Callback = TriggerBombJump
-})
-RegisterFeature("Movement", {
-    Type = "Button", Title = "Trigger Bomb Jump Now", Desc = "Executes bomb jump boost immediately",
     Callback = TriggerBombJump
 })
 
@@ -1338,21 +1394,11 @@ MovementTab:Toggle({
     Value = false,
     Callback = function(v) State.Noclip = v end
 })
-RegisterFeature("Movement", {
-    Type = "Toggle", Title = "Noclip", Desc = "Walk through walls and objects",
-    GetState = function() return State.Noclip end,
-    Callback = function(v) State.Noclip = v end
-})
 
 MovementTab:Toggle({
     Title = "Infinite Jump",
     Desc = "Jump repeatedly in mid-air",
     Value = false,
-    Callback = function(v) State.InfiniteJump = v end
-})
-RegisterFeature("Movement", {
-    Type = "Toggle", Title = "Infinite Jump", Desc = "Jump repeatedly in mid-air",
-    GetState = function() return State.InfiniteJump end,
     Callback = function(v) State.InfiniteJump = v end
 })
 
@@ -1395,10 +1441,6 @@ PlayersTab:Button({
         ExecuteFling(State.SelectedTargetPlayer)
     end
 })
-RegisterFeature("Fling", {
-    Type = "Button", Title = "Fling Selected Player", Desc = "Launches selected player off the map",
-    Callback = function() ExecuteFling(State.SelectedTargetPlayer) end
-})
 
 PlayersTab:Button({
     Title = "Fling Murderer",
@@ -1412,25 +1454,10 @@ PlayersTab:Button({
         end
     end
 })
-RegisterFeature("Fling", {
-    Type = "Button", Title = "Fling Murderer", Desc = "Automatically finds and flings the Murderer",
-    Callback = function()
-        local m = FindMurderer()
-        if m then ExecuteFling(m) end
-    end
-})
 
 PlayersTab:Button({
     Title = "Teleport to Selected Player",
     Desc = "Teleports directly to the selected player",
-    Callback = function()
-        if State.SelectedTargetPlayer and IsAlive(State.SelectedTargetPlayer) and IsAlive(LocalPlayer) then
-            LocalPlayer.Character.HumanoidRootPart.CFrame = State.SelectedTargetPlayer.Character.HumanoidRootPart.CFrame * CFrame.new(0, 2, 0)
-        end
-    end
-})
-RegisterFeature("Players", {
-    Type = "Button", Title = "Teleport to Selected Player", Desc = "Teleports directly to selected player",
     Callback = function()
         if State.SelectedTargetPlayer and IsAlive(State.SelectedTargetPlayer) and IsAlive(LocalPlayer) then
             LocalPlayer.Character.HumanoidRootPart.CFrame = State.SelectedTargetPlayer.Character.HumanoidRootPart.CFrame * CFrame.new(0, 2, 0)
@@ -1450,15 +1477,6 @@ PlayersTab:Button({
         end
     end
 })
-RegisterFeature("Players", {
-    Type = "Button", Title = "Teleport to Murderer", Desc = "Teleports directly to the Murderer",
-    Callback = function()
-        local m = FindMurderer()
-        if m and IsAlive(m) and IsAlive(LocalPlayer) then
-            LocalPlayer.Character.HumanoidRootPart.CFrame = m.Character.HumanoidRootPart.CFrame * CFrame.new(0, 2, 0)
-        end
-    end
-})
 
 PlayersTab:Button({
     Title = "Teleport to Sheriff",
@@ -1472,15 +1490,6 @@ PlayersTab:Button({
         end
     end
 })
-RegisterFeature("Players", {
-    Type = "Button", Title = "Teleport to Sheriff", Desc = "Teleports directly to the Sheriff",
-    Callback = function()
-        local s = FindSheriff()
-        if s and IsAlive(s) and IsAlive(LocalPlayer) then
-            LocalPlayer.Character.HumanoidRootPart.CFrame = s.Character.HumanoidRootPart.CFrame * CFrame.new(0, 2, 0)
-        end
-    end
-})
 
 -- Misc Controls
 MiscTab:Toggle({
@@ -1489,27 +1498,10 @@ MiscTab:Toggle({
     Value = State.AntiAFK,
     Callback = function(v) State.AntiAFK = v end
 })
-RegisterFeature("Misc", {
-    Type = "Toggle", Title = "Anti-AFK", Desc = "Prevents idle kick",
-    GetState = function() return State.AntiAFK end,
-    Callback = function(v) State.AntiAFK = v end
-})
 
 MiscTab:Button({
     Title = "Teleport to Lobby",
     Desc = "Teleports back to the main lobby spawn",
-    Callback = function()
-        local lobby = workspace:FindFirstChild("Lobby")
-        if lobby and IsAlive(LocalPlayer) then
-            local spawn = lobby:FindFirstChildWhichIsA("SpawnLocation", true) or lobby:FindFirstChildWhichIsA("BasePart", true)
-            if spawn then
-                LocalPlayer.Character.HumanoidRootPart.CFrame = spawn.CFrame + Vector3.new(0, 4, 0)
-            end
-        end
-    end
-})
-RegisterFeature("Misc", {
-    Type = "Button", Title = "Teleport to Lobby", Desc = "Teleports back to the main lobby",
     Callback = function()
         local lobby = workspace:FindFirstChild("Lobby")
         if lobby and IsAlive(LocalPlayer) then
@@ -1539,7 +1531,7 @@ MiscTab:Toggle({
 MiscTab:Slider({
     Title = "Background Transparency",
     Step = 0.05,
-    Value = { Min = 0, Max = 0.9, Default = 0.25 },
+    Value = { Min = 0, Max = 0.9, Default = 0.35 },
     Callback = function(v)
         State.CustomBGTransparency = v
         if BGImageLabel then
@@ -1550,6 +1542,6 @@ MiscTab:Slider({
 
 WindUI:Notify({
     Title = "Kerr hub Loaded",
-    Content = "Heartbeat toggle, Silent Aim fix, strict targeting & extra features ready.",
+    Content = "UpdateRolesESP (0.5s) & Glass Murderer Alerts active.",
     Duration = 4
 })
