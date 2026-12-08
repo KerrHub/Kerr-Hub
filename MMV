@@ -3,7 +3,7 @@ local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/rel
 local Window = WindUI:CreateWindow({
     Title = "Kerr hub | MMV",
     Icon = "door-open",
-    Author = "by Uekiya",
+    Author = "by wtf.biyxznd",
     Folder = "MM2HubScript_U",
 })
 
