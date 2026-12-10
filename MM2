@@ -29,7 +29,7 @@ local TextChatService = game:GetService("TextChatService")
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 local DISCORD_INVITE = "https://discord.gg/QxRKp9wNeE"
-local DEFAULT_BG_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/3f9700f20bb18a34a2d2eefd2a47b602.jpg"
+local DEFAULT_BG_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/oha.jpeg"
 local DEFAULT_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
 local DEFAULT_TOGGLE_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
 
@@ -134,15 +134,6 @@ local function LoadSavedConfig()
 					end
 				end
 			end
-			if Config.HighlightIESP == nil then
-				if data.HighlightI ~= nil then
-					Config.HighlightIESP = data.HighlightI and true or false
-				elseif data.PlayerESP ~= nil then
-					Config.HighlightIESP = data.PlayerESP and true or false
-				elseif data.HighlightMurderer ~= nil or data.HighlightSheriff ~= nil or data.HighlightInnocent ~= nil then
-					Config.HighlightIESP = (data.HighlightMurderer or data.HighlightSheriff or data.HighlightInnocent) and true or false
-				end
-			end
 			return true
 		end
 	end
@@ -217,11 +208,9 @@ local Colors = {
 local FEATURE_ROW_TRANSPARENCY = 0.28
 local FEATURE_CONTROL_TRANSPARENCY = 0.22
 local KERR_USER_ATTR = "KERR_HUB_V21_USER"
-local KERR_PRESENCE_FOLDER_NAME = "KerrHub_ServerPresence"
-local KERR_USER_TAG_BG = Color3.fromRGB(14, 10, 24)
-local KERR_USER_TAG_ACCENT = Color3.fromRGB(192, 132, 252)
-local KERR_USER_TAG_CYAN = Color3.fromRGB(34, 211, 238)
-local KERR_USER_TAG_TEXT = Color3.fromRGB(248, 250, 252)
+local KERR_USER_TAG_BG = Color3.fromRGB(16, 11, 22)
+local KERR_USER_TAG_ACCENT = Color3.fromRGB(232, 121, 249)
+local KERR_USER_TAG_TEXT = Color3.fromRGB(253, 244, 255)
 
 local espFolder = CoreGui:FindFirstChild("KerrHub_MM2_ESP") or (LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui") and LocalPlayer.PlayerGui:FindFirstChild("KerrHub_MM2_ESP"))
 if not espFolder then
@@ -245,6 +234,7 @@ local selectedFlingPlayerName = nil
 local lastWallHopTick = 0
 local lastGunDropAlerted = nil
 local lastEscapeTick = 0
+local lastProxAlertTick = 0
 local scriptActive = true
 
 local Murder, Sheriff, Hero = nil, nil, nil
@@ -258,84 +248,26 @@ local function playUiClick(pitch, vol)
 	end
 end
 
--- SAME-SERVER KERR USER PRESENCE & SMALL UNIQUE HEAD TAG
-local function getOrCreatePresenceFolder()
-	local f = Workspace:FindFirstChild(KERR_PRESENCE_FOLDER_NAME)
-	if not f then
-		f = Instance.new("Folder")
-		f.Name = KERR_PRESENCE_FOLDER_NAME
-		pcall(function() f.Parent = Workspace end)
-	end
-	return f
-end
-
+-- SAME-SERVER KERR USER PRESENCE & SMALL HEAD TAG
 local function markLocalPlayerAsKerrUser()
 	if not LocalPlayer then return end
 	pcall(function()
 		LocalPlayer:SetAttribute(KERR_USER_ATTR, true)
 		LocalPlayer:SetAttribute("KerrHubActive", true)
 	end)
-	local folder = getOrCreatePresenceFolder()
-	if folder then
-		local markerName = "KHUser_" .. tostring(LocalPlayer.UserId)
-		local existing = folder:FindFirstChild(markerName)
-		if not existing then
-			local marker = Instance.new("BoolValue")
-			marker.Name = markerName
-			marker.Value = true
-			marker:SetAttribute("UserId", LocalPlayer.UserId)
-			marker:SetAttribute("PlayerName", LocalPlayer.Name)
-			pcall(function() marker.Parent = folder end)
-		end
-	end
-end
-
-local function unmarkLocalPlayerAsKerrUser()
-	if LocalPlayer then
-		pcall(function()
-			LocalPlayer:SetAttribute(KERR_USER_ATTR, nil)
-			LocalPlayer:SetAttribute("KerrHubActive", nil)
-		end)
-		local folder = Workspace:FindFirstChild(KERR_PRESENCE_FOLDER_NAME)
-		if folder then
-			local marker = folder:FindFirstChild("KHUser_" .. tostring(LocalPlayer.UserId))
-			if marker then
-				pcall(function() marker:Destroy() end)
-			end
-		end
-	end
 end
 
 local function isOtherKerrUserInServer(player)
-	if not scriptActive or not player or player == LocalPlayer then
+	if not player or player == LocalPlayer then
 		return false
 	end
-	if not player.Parent or player.Parent ~= Players then
-		return false
-	end
-
 	local attrVal = player:GetAttribute(KERR_USER_ATTR) or player:GetAttribute("KerrHubActive")
 	if attrVal == true then
 		return true
 	end
-
 	if player:FindFirstChild("KerrHub_V21_Marker") then
 		return true
 	end
-
-	local folder = Workspace:FindFirstChild(KERR_PRESENCE_FOLDER_NAME)
-	if folder then
-		local marker = folder:FindFirstChild("KHUser_" .. tostring(player.UserId))
-		if marker then
-			return true
-		end
-		for _, child in ipairs(folder:GetChildren()) do
-			if child:GetAttribute("UserId") == player.UserId or child:GetAttribute("PlayerName") == player.Name then
-				return true
-			end
-		end
-	end
-
 	return false
 end
 
@@ -350,10 +282,9 @@ local function destroyKerrUserHeadTag(player)
 	if player and player.Character then
 		local head = player.Character:FindFirstChild("Head")
 		if head then
-			for _, desc in ipairs(head:GetChildren()) do
-				if desc:IsA("BillboardGui") and string.find(desc.Name, "KerrHub_UserHeadTag", 1, true) then
-					pcall(function() desc:Destroy() end)
-				end
+			local existing = head:FindFirstChild("KerrHub_UserHeadTag")
+			if existing then
+				pcall(function() existing:Destroy() end)
 			end
 		end
 	end
@@ -378,12 +309,12 @@ local function syncKerrUserHeadTag(player)
 
 	local char = player.Character
 	local head = char and char:FindFirstChild("Head")
-	if not head or not head:IsA("BasePart") then
+	if not head or not head:IsA("BasePart") or not espFolder or not espFolder.Parent then
 		return
 	end
 
 	local existing = trackedUserHeadTags[player]
-	if existing and existing.gui and existing.gui.Parent == head and existing.gui.Adornee == head then
+	if existing and existing.gui and existing.gui.Parent == espFolder and existing.gui.Adornee == head then
 		existing.gui.Enabled = true
 		return
 	end
@@ -393,19 +324,19 @@ local function syncKerrUserHeadTag(player)
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "KerrHub_UserHeadTag_" .. tostring(player.UserId)
 	bb.Adornee = head
-	bb.Size = UDim2.fromOffset(74, 17)
-	bb.StudsOffset = Vector3.new(0, 1.5, 0)
+	bb.Size = UDim2.fromOffset(78, 18)
+	bb.StudsOffset = Vector3.new(0, 1.55, 0)
 	bb.AlwaysOnTop = true
-	bb.MaxDistance = 350
+	bb.MaxDistance = 300
 	bb.ResetOnSpawn = false
 	bb.Enabled = true
-	bb.Parent = head
+	bb.Parent = espFolder
 
 	local pill = Instance.new("Frame")
 	pill.Name = "Pill"
 	pill.Size = UDim2.fromScale(1, 1)
 	pill.BackgroundColor3 = KERR_USER_TAG_BG
-	pill.BackgroundTransparency = 0.08
+	pill.BackgroundTransparency = 0.14
 	pill.BorderSizePixel = 0
 	pill.Parent = bb
 
@@ -415,24 +346,23 @@ local function syncKerrUserHeadTag(player)
 
 	local pillStroke = Instance.new("UIStroke")
 	pillStroke.Color = KERR_USER_TAG_ACCENT
-	pillStroke.Thickness = 1.25
-	pillStroke.Transparency = 0.05
+	pillStroke.Thickness = 1.15
+	pillStroke.Transparency = 0.15
 	pillStroke.Parent = pill
 
 	local grad = Instance.new("UIGradient")
 	grad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(45, 16, 68)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(18, 14, 34)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 38, 56))
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(36, 16, 48)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(14, 18, 36))
 	})
-	grad.Rotation = 15
+	grad.Rotation = 25
 	grad.Parent = pill
 
 	local dot = Instance.new("Frame")
 	dot.Name = "Dot"
 	dot.Size = UDim2.fromOffset(5, 5)
 	dot.Position = UDim2.new(0, 6, 0.5, -2.5)
-	dot.BackgroundColor3 = KERR_USER_TAG_CYAN
+	dot.BackgroundColor3 = KERR_USER_TAG_ACCENT
 	dot.BorderSizePixel = 0
 	dot.Parent = pill
 
@@ -2453,11 +2383,11 @@ local function refreshFlingOwnership()
 	end
 end
 
-local function ensureTargetCollidable(tChar, tRoot)
+local function ensureTargetCollidable(tChar)
 	if not tChar then return end
 	for _, tPart in ipairs(tChar:GetDescendants()) do
 		if tPart:IsA("BasePart") then
-			if tPart == tRoot
+			if tPart.Name == "HumanoidRootPart"
 				or tPart.Name == "Torso"
 				or tPart.Name == "UpperTorso"
 				or tPart.Name == "LowerTorso"
@@ -2655,7 +2585,7 @@ local function flingCharacter(targetPlayerOrChar)
 					break
 				end
 
-				ensureTargetCollidable(tChar, tRoot)
+				ensureTargetCollidable(tChar)
 
 				if bAV.Parent ~= root then bAV.Parent = root end
 				if bV.Parent ~= root then bV.Parent = root end
@@ -3476,7 +3406,7 @@ local function Main()
 	}, window)
 	make("Frame", {
 		Size = UDim2.new(0, 1, 1, 0),
-		Position = UDim2.fromOffset(108, 0),
+		Position = UDim2.fromOffset(104, 0),
 		BackgroundColor3 = C.stroke,
 		BackgroundTransparency = 0.25,
 		BorderSizePixel = 0,
@@ -3529,7 +3459,7 @@ local function Main()
 	local logo = make("Frame", {
 		Name = "Logo",
 		Size = UDim2.fromOffset(44, 44),
-		Position = UDim2.fromOffset(32, 12),
+		Position = UDim2.fromOffset(30, 12),
 		BackgroundColor3 = C.ACCENT,
 		BackgroundTransparency = 0.08,
 		BorderSizePixel = 0,
@@ -3585,7 +3515,7 @@ local function Main()
 	local panelTitleOuterGlow = make("TextLabel", {
 		Name = "PanelTitleOuterGlow",
 		Size = UDim2.fromOffset(290, 30),
-		Position = UDim2.fromOffset(124, 9),
+		Position = UDim2.fromOffset(122, 9),
 		BackgroundTransparency = 1,
 		Text = "Kerr hub",
 		Font = Enum.Font.FredokaOne,
@@ -3601,7 +3531,7 @@ local function Main()
 	local panelTitleMidGlow = make("TextLabel", {
 		Name = "PanelTitleMidGlow",
 		Size = UDim2.fromOffset(290, 30),
-		Position = UDim2.fromOffset(124, 9),
+		Position = UDim2.fromOffset(122, 9),
 		BackgroundTransparency = 1,
 		Text = "Kerr hub",
 		Font = Enum.Font.FredokaOne,
@@ -3617,7 +3547,7 @@ local function Main()
 	local panelTitleLabel = make("TextLabel", {
 		Name = "PanelTitleLabel",
 		Size = UDim2.fromOffset(290, 30),
-		Position = UDim2.fromOffset(124, 9),
+		Position = UDim2.fromOffset(122, 9),
 		BackgroundTransparency = 1,
 		Text = "Kerr hub",
 		Font = Enum.Font.FredokaOne,
@@ -3662,7 +3592,7 @@ local function Main()
 	local gameTitleLabel = make("TextLabel", {
 		Name = "ExperienceName",
 		Size = UDim2.fromOffset(270, 14),
-		Position = UDim2.fromOffset(126, 41),
+		Position = UDim2.fromOffset(124, 41),
 		BackgroundTransparency = 1,
 		Text = "V 2.1 · by biyxznd · " .. DISCORD_INVITE,
 		Font = Enum.Font.Gotham,
@@ -3716,7 +3646,7 @@ local function Main()
 	end)
 
 	local sidebar = make("Frame", {
-		Size = UDim2.new(0, 108, 1, 0),
+		Size = UDim2.new(0, 104, 1, 0),
 		Position = UDim2.fromOffset(0, 0),
 		BackgroundTransparency = 1,
 		ZIndex = 2
@@ -3747,15 +3677,15 @@ local function Main()
 	end)
 
 	local content = make("Frame", {
-		Size = UDim2.new(1, -132, 1, -116),
-		Position = UDim2.fromOffset(120, 74),
+		Size = UDim2.new(1, -128, 1, -116),
+		Position = UDim2.fromOffset(116, 74),
 		BackgroundTransparency = 1,
 		ZIndex = 2
 	}, window)
 
 	local status = make("TextLabel", {
-		Size = UDim2.new(1, -132, 0, 24),
-		Position = UDim2.new(0, 120, 1, -36),
+		Size = UDim2.new(1, -128, 0, 24),
+		Position = UDim2.new(0, 116, 1, -36),
 		BackgroundTransparency = 1,
 		Text = "READY",
 		Font = Enum.Font.GothamBold,
@@ -3778,11 +3708,11 @@ local function Main()
 	local pages, tabs = {}, {}
 	local tabStyles = {
 		Combat = {glyph = "⚔", accent = Color3.fromRGB(244, 114, 182), badge = "CMB"},
-		AutoFarm = {glyph = "✦", accent = Color3.fromRGB(100, 240, 180), badge = "FRM"},
-		Visuals = {glyph = "◈", accent = Color3.fromRGB(125, 211, 252), badge = "ESP"},
-		Teleports = {glyph = "❖", accent = Color3.fromRGB(251, 191, 36), badge = "TPS"},
+		AutoFarm = {glyph = "◈", accent = Color3.fromRGB(100, 240, 180), badge = "FRM"},
+		Visuals = {glyph = "◉", accent = Color3.fromRGB(125, 211, 252), badge = "ESP"},
+		Teleports = {glyph = "✦", accent = Color3.fromRGB(251, 191, 36), badge = "TPS"},
 		Trolling = {glyph = "⚡", accent = Color3.fromRGB(248, 113, 113), badge = "TRL"},
-		Misc = {glyph = "★", accent = Color3.fromRGB(192, 132, 252), badge = "MSC"},
+		Misc = {glyph = "❖", accent = Color3.fromRGB(192, 132, 252), badge = "MSC"},
 		Settings = {glyph = "⚙", accent = Color3.fromRGB(167, 243, 208), badge = "SET"}
 	}
 
@@ -3844,7 +3774,7 @@ local function Main()
 
 		for n, t in pairs(tabs) do
 			local active = (n == name)
-			local st = tabStyles[n] or {glyph = "★", accent = C.ACCENT, badge = "TAB"}
+			local st = tabStyles[n] or {glyph = "•", accent = C.ACCENT, badge = "TAB"}
 			local activeCol = st.accent
 
 			tween(t.btn, 0.16, {
@@ -3857,9 +3787,7 @@ local function Main()
 			})
 			t.bar.BackgroundColor3 = activeCol
 			t.bar.Visible = active
-			t.iconBox.BackgroundColor3 = active and activeCol or C.chip
-			t.iconStroke.Color = active and activeCol or C.stroke
-			t.glyphLabel.TextColor3 = active and C.bg or activeCol
+			t.glyphLabel.TextColor3 = active and activeCol or C.sub
 			t.titleLabel.TextColor3 = active and C.text or C.sub
 			t.pill.BackgroundColor3 = active and activeCol or C.chip
 			t.pillText.TextColor3 = active and C.bg or C.sub
@@ -3881,7 +3809,7 @@ local function Main()
 	end
 
 	local function newTab(name, order)
-		local st = tabStyles[name] or {glyph = "★", accent = C.ACCENT, badge = "TAB"}
+		local st = tabStyles[name] or {glyph = "•", accent = C.ACCENT, badge = "TAB"}
 
 		local b = make("TextButton", {
 			Name = "Tab_" .. name,
@@ -3910,35 +3838,19 @@ local function Main()
 		}, b)
 		corner(bar, 2)
 
-		local iconBox = make("Frame", {
-			Name = "IconBox",
-			Size = UDim2.fromOffset(22, 22),
-			Position = UDim2.fromOffset(10, 6),
-			BackgroundColor3 = C.chip,
-			BackgroundTransparency = 0.15,
-			BorderSizePixel = 0
-		}, b)
-		corner(iconBox, 6)
-
-		local iconStroke = make("UIStroke", {
-			Color = C.stroke,
-			Thickness = 1,
-			Transparency = 0.35
-		}, iconBox)
-
 		local glyphLabel = make("TextLabel", {
-			Name = "IconGlyph",
-			Size = UDim2.fromScale(1, 1),
+			Size = UDim2.fromOffset(20, 16),
+			Position = UDim2.fromOffset(10, 6),
 			BackgroundTransparency = 1,
 			Text = st.glyph,
 			Font = Enum.Font.GothamBold,
 			TextSize = 12,
-			TextColor3 = st.accent
-		}, iconBox)
+			TextColor3 = C.sub
+		}, b)
 
 		local pill = make("Frame", {
-			Size = UDim2.fromOffset(32, 14),
-			Position = UDim2.new(1, -38, 0, 8),
+			Size = UDim2.fromOffset(34, 14),
+			Position = UDim2.new(1, -40, 0, 7),
 			BackgroundColor3 = C.chip,
 			BackgroundTransparency = 0.2,
 			BorderSizePixel = 0
@@ -3955,23 +3867,20 @@ local function Main()
 		}, pill)
 
 		local titleLabel = make("TextLabel", {
-			Size = UDim2.new(1, -16, 0, 15),
-			Position = UDim2.fromOffset(10, 29),
+			Size = UDim2.new(1, -14, 0, 16),
+			Position = UDim2.fromOffset(10, 25),
 			BackgroundTransparency = 1,
 			Text = name,
 			Font = Enum.Font.GothamBold,
 			TextSize = 10,
 			TextColor3 = C.sub,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			TextTruncate = Enum.TextTruncate.AtEnd
+			TextXAlignment = Enum.TextXAlignment.Left
 		}, b)
 
 		tabs[name] = {
 			btn = b,
 			stroke = bStroke,
 			bar = bar,
-			iconBox = iconBox,
-			iconStroke = iconStroke,
 			glyphLabel = glyphLabel,
 			titleLabel = titleLabel,
 			pill = pill,
@@ -4484,7 +4393,7 @@ local function Main()
 		return b
 	end
 
-	-- 1. COMBAT TAB (NO SINGLE SHOT)
+	-- 1. COMBAT TAB
 	local combatTab = newTab("Combat", 1)
 	local combatLeft = column(combatTab, 0, 0.5, "AIMBOT & SILENT AIM")
 	local combatRight = column(combatTab, 0.5, 0.5, "KILL & KNIFE")
@@ -4565,11 +4474,6 @@ local function Main()
 				pcall(task.cancel, AutoFarm.BeachBallConnection)
 				AutoFarm.BeachBallConnection = nil
 			end
-			task.spawn(function()
-				pcall(function()
-					loadstring(game:HttpGet("https://raw.githubusercontent.com/NoovaScripts/roblox/refs/heads/main/beachballfarm"))()
-				end)
-			end)
 			AutoFarm.BeachBallConnection = task.spawn(beachBallFarmLoop)
 			SendNotification("AutoFarm", "Beach Ball farm started!", 2)
 		else
@@ -5070,7 +4974,7 @@ local function Main()
 				if tagEntry and tagEntry.stroke and tagEntry.dot then
 					pcall(function()
 						tagEntry.stroke.Color = newColor
-						tagEntry.dot.BackgroundColor3 = KERR_USER_TAG_CYAN
+						tagEntry.dot.BackgroundColor3 = newColor
 					end)
 				end
 			end
@@ -5169,8 +5073,8 @@ local function Main()
 		end
 		for _, obj in ipairs(settingsLeft:GetDescendants()) do
 			if obj:IsA("TextBox") then
-				local key = obj.Parent:FindFirstChildWhichIsA("TextLabel")
-				if key and C[key.Text] then obj.Text = toHex(C[key.Text]) end
+				local keyLbl = obj.Parent and obj.Parent:FindFirstChildWhichIsA("TextLabel")
+				if keyLbl and C[keyLbl.Text] then obj.Text = toHex(C[keyLbl.Text]) end
 			end
 		end
 		setStatus("DEFAULT COLOURS RESTORED")
@@ -5650,20 +5554,13 @@ local function Main()
 		end
 	end
 
-	local presenceFolder = getOrCreatePresenceFolder()
-	if presenceFolder then
-		table.insert(activeConnections, presenceFolder.ChildAdded:Connect(function()
-			task.defer(refreshAllKerrUserHeadTags)
-		end))
-		table.insert(activeConnections, presenceFolder.ChildRemoved:Connect(function()
-			task.defer(refreshAllKerrUserHeadTags)
-		end))
-	end
-
 	table.insert(activeConnections, Workspace.DescendantAdded:Connect(function(child)
-		if scriptActive and child.Name == "GunDrop" and Config.GunDropESP then
+		if not scriptActive then return end
+		if child.Name == "GunDrop" and Config.GunDropESP then
 			task.wait(0.25)
 			SetGunDropHighlight(child, true)
+		elseif Config.DisableParticles and (child:IsA("ParticleEmitter") or child:IsA("Trail") or child:IsA("Beam")) then
+			pcall(function() child.Enabled = false end)
 		end
 	end))
 
@@ -5804,7 +5701,7 @@ local function Main()
 			task.spawn(UpdateRolesESP)
 		end
 		userTagAccumulator = userTagAccumulator + (dt or 0)
-		if userTagAccumulator >= 0.75 then
+		if userTagAccumulator >= 1.0 then
 			userTagAccumulator = 0
 			refreshAllKerrUserHeadTags()
 		end
@@ -5984,7 +5881,26 @@ local function Main()
 			pcall(function() Lighting.FogEnd = 1e6 end)
 		end
 
+		if Config.DisableParticles then
+			for _, obj in ipairs(Workspace:GetDescendants()) do
+				if (obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")) and obj.Enabled then
+					pcall(function() obj.Enabled = false end)
+				end
+			end
+		end
+
 		local murderer = getRolePlayers()
+
+		if Config.ProximityKnife and root and murderer and murderer.Character and (now - lastProxAlertTick) > 3.0 then
+			local mRoot = getRootPart(murderer.Character)
+			if mRoot then
+				local pDist = (root.Position - mRoot.Position).Magnitude
+				if pDist <= (tonumber(Config.KnifeProxDist) or 20) then
+					lastProxAlertTick = now
+					SendNotification("Proximity Alert", murderer.Name .. " is within " .. tostring(math.floor(pDist)) .. "m!", 2.5)
+				end
+			end
+		end
 
 		if Config.AutoEscapeMurderer and isAnyAutoFarmActive() and root and murderer and murderer.Character and not isFlinging and (now - lastEscapeTick) > 1.2 then
 			local mRoot = getRootPart(murderer.Character)
@@ -6042,10 +5958,11 @@ local function Main()
 					updateCoinBillboard("coin_" .. i, c, "[COIN] " .. dist .. "m", Colors.AccentYellow)
 				end
 			end
-			for k, bb in pairs(trackedCoinESP) do
+			for k in pairs(trackedCoinESP) do
 				local idx = tonumber(string.sub(k, 6))
 				if not idx or idx > math.min(#coins, 25) then
-					pcall(function() bb:Destroy() end)
+					local bb = trackedCoinESP[k]
+					if bb then pcall(function() bb:Destroy() end) end
 					trackedCoinESP[k] = nil
 				end
 			end
@@ -6176,7 +6093,12 @@ local function Main()
 		scriptActive = false
 		silentAimHookActive = false
 		stopAllAutoFarmLoops()
-		unmarkLocalPlayerAsKerrUser()
+		if LocalPlayer then
+			pcall(function()
+				LocalPlayer:SetAttribute(KERR_USER_ATTR, nil)
+				LocalPlayer:SetAttribute("KerrHubActive", nil)
+			end)
+		end
 		if Config.FakeDead then
 			Config.FakeDead = false
 			setFakeDeadState(false)
