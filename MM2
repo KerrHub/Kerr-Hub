@@ -40,6 +40,8 @@ local Config = {
 	Aimbot = false,
 	AutoShoot = false,
 	SilentAim = true,
+	AimPrediction = true,
+	PingComp = false,
 	ProjectileSpeed = 185,
 	AimTargetPart = "Head",
 	FOVRadius = 180,
@@ -105,7 +107,6 @@ local Config = {
 	WallHopBoost = 52,
 	Noclip = false,
 
-	AntiVoid = true,
 	AntiFling = true,
 	Fullbright = false,
 	NoFog = false,
@@ -2173,27 +2174,49 @@ function Actions.KillAll()
 end
 
 -- SILENT AIM TARGET FINDER & NAMECALL HOOK
-local function getClosestKnifeTarget(maxRange)
+local silentAimHookEnabled = true
+
+local function getPredictedTargetPos(targetPlayer, usePrediction, usePingComp)
+	if not targetPlayer or not targetPlayer.Character then
+		return nil
+	end
+
+	local tRoot = getRootPart(targetPlayer.Character)
+	if not tRoot then
+		return nil
+	end
+
+	local aimPos = tRoot.Position
+	if usePrediction then
+		local leadTime = usePingComp and 0.16 or 0.12
+		aimPos = aimPos + (tRoot.AssemblyLinearVelocity * leadTime)
+	end
+
+	return aimPos
+end
+
+local function getSilentAimTarget(roleFilter, fovRadius, useFOV)
 	local char = LocalPlayer.Character
 	local root = getRootPart(char)
-	if not root then return nil end
+	if not root then
+		return nil
+	end
 
 	local mousePos = UserInputService:GetMouseLocation()
-	local bestTarget = nil
-	local bestDist = math.huge
+	local bestScreenTarget = nil
+	local bestScreenDist = math.huge
 
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
-			local tRoot = getRootPart(p.Character)
-			if tRoot then
-				local worldDist = (root.Position - tRoot.Position).Magnitude
-				if not maxRange or worldDist <= maxRange then
-					local screenPos = Camera and Camera:WorldToViewportPoint(tRoot.Position)
-					if screenPos then
-						local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
-						if (not Config.ShowFOV or screenDist <= Config.FOVRadius) and screenDist < bestDist then
-							bestDist = screenDist
-							bestTarget = p
+			if not roleFilter or getPlayerRole(p) == roleFilter then
+				local tRoot = getRootPart(p.Character)
+				if tRoot then
+					local screenPos, onScreen = Camera:WorldToViewportPoint(tRoot.Position)
+					if onScreen then
+						local dist2D = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+						if (not useFOV or dist2D <= fovRadius) and dist2D < bestScreenDist then
+							bestScreenDist = dist2D
+							bestScreenTarget = p
 						end
 					end
 				end
@@ -2201,23 +2224,66 @@ local function getClosestKnifeTarget(maxRange)
 		end
 	end
 
-	if not bestTarget then
-		local minDist = math.huge
-		for _, p in ipairs(Players:GetPlayers()) do
-			if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
+	if bestScreenTarget then
+		return bestScreenTarget
+	end
+
+	local bestWorldTarget = nil
+	local bestWorldDist = math.huge
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and isPlayerAlive(p) and p.Character then
+			if not roleFilter or getPlayerRole(p) == roleFilter then
 				local tRoot = getRootPart(p.Character)
 				if tRoot then
-					local d = (root.Position - tRoot.Position).Magnitude
-					if (not maxRange or d <= maxRange) and d < minDist then
-						minDist = d
-						bestTarget = p
+					local dist3D = (root.Position - tRoot.Position).Magnitude
+					if dist3D < bestWorldDist then
+						bestWorldDist = dist3D
+						bestWorldTarget = p
 					end
 				end
 			end
 		end
 	end
 
-	return bestTarget
+	return bestWorldTarget
+end
+
+if hookmetamethod and getnamecallmethod then
+	local oldNamecall
+	oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+		local method = getnamecallmethod()
+
+		if silentAimHookEnabled and not checkcaller() and method == "FireServer" then
+			if self.Name == "Shoot" and Config.SilentAim then
+				local args = { ... }
+				local target = getSilentAimTarget("Murderer", Config.FOVRadius, Config.ShowFOV)
+				local aimPos = getPredictedTargetPos(target, Config.AimPrediction ~= false, Config.PingComp == true)
+				if aimPos then
+					args[2] = CFrame.new(aimPos)
+					if setnamecallmethod then
+						setnamecallmethod("FireServer")
+					end
+					return oldNamecall(self, unpack(args))
+				end
+			elseif self.Name == "KnifeThrown" and (Config.KnifeSilentAim or Config.SilentAim) then
+				local args = { ... }
+				local target = getSilentAimTarget(nil, Config.FOVRadius, Config.ShowFOV)
+				local aimPos = getPredictedTargetPos(target, Config.AimPrediction ~= false, Config.PingComp == true)
+				if aimPos then
+					args[2] = CFrame.new(aimPos)
+					if setnamecallmethod then
+						setnamecallmethod("FireServer")
+					end
+					return oldNamecall(self, unpack(args))
+				end
+			end
+		end
+
+		if setnamecallmethod then
+			setnamecallmethod(method)
+		end
+		return oldNamecall(self, ...)
+	end))
 end
 
 function Actions.CopyDiscordInvite()
@@ -2929,77 +2995,6 @@ function Actions.Unload()
 	if getgenv().KerrHubUnload then
 		getgenv().KerrHubUnload()
 	end
-end
-
-local function rewriteAimArgs(args, aimPos)
-	if type(args) ~= "table" or #args == 0 or not aimPos then
-		return false
-	end
-	local cloned = {}
-	for i = 1, #args do
-		cloned[i] = args[i]
-	end
-	local targetCF = CFrame.new(aimPos)
-	for i = 1, #cloned do
-		local v = cloned[i]
-		if typeof(v) == "CFrame" and i >= 2 then
-			cloned[i] = targetCF
-			return true, cloned
-		elseif typeof(v) == "Vector3" and i >= 2 then
-			cloned[i] = aimPos
-			return true, cloned
-		end
-	end
-	for i = 1, #cloned do
-		local v = cloned[i]
-		if typeof(v) == "CFrame" then
-			cloned[i] = targetCF
-			return true, cloned
-		elseif typeof(v) == "Vector3" then
-			cloned[i] = aimPos
-			return true, cloned
-		end
-	end
-	cloned[#cloned + 1] = targetCF
-	return true, cloned
-end
-
-local silentAimHookActive = true
-if hookmetamethod and getnamecallmethod then
-	local oldNamecall
-	oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-		local method = getnamecallmethod()
-
-		if silentAimHookActive and not checkcaller() and (method == "FireServer" or method == "InvokeServer") then
-			local remoteName = string.lower(tostring(self.Name))
-			if (remoteName == "knifethrown" or string.find(remoteName, "throw", 1, true)) and (Config.KnifeSilentAim or Config.AutoSilentKnife) then
-				local target = getClosestKnifeTarget()
-				if target and target.Character then
-					local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
-					local aimPos = computeAimPos(target.Character, myRoot and myRoot.Position)
-					local okRewrite, newArgs = rewriteAimArgs({...}, aimPos)
-					if okRewrite and newArgs then
-						if setnamecallmethod then setnamecallmethod(method) end
-						return oldNamecall(self, unpack(newArgs))
-					end
-				end
-			elseif (remoteName == "shoot" or string.find(remoteName, "shoot", 1, true) or string.find(remoteName, "fire", 1, true) or string.find(remoteName, "gun", 1, true)) and Config.SilentAim then
-				local target = getClosestGunTarget(true)
-				if target and target.Character then
-					local myRoot = getRootPart(LocalPlayer and LocalPlayer.Character)
-					local aimPos = computeAimPos(target.Character, myRoot and myRoot.Position)
-					local okRewrite, newArgs = rewriteAimArgs({...}, aimPos)
-					if okRewrite and newArgs then
-						if setnamecallmethod then setnamecallmethod(method) end
-						return oldNamecall(self, unpack(newArgs))
-					end
-				end
-			end
-		end
-
-		if setnamecallmethod then setnamecallmethod(method) end
-		return oldNamecall(self, ...)
-	end))
 end
 
 local function Main()
@@ -4836,13 +4831,12 @@ local function Main()
 	ctrls.DisableParticles = toggleRow(miscLeft, 16, "No Particles", nil, nil, function(v) Config.DisableParticles = v end, Config.DisableParticles)
 
 	ctrls.AntiFling = toggleRow(miscRight, 1, "Anti-Fling", nil, nil, function(v) Config.AntiFling = v end, Config.AntiFling)
-	ctrls.AntiVoid = toggleRow(miscRight, 2, "Anti-Void", nil, nil, function(v) Config.AntiVoid = v end, Config.AntiVoid)
-	ctrls.AntiAFK = toggleRow(miscRight, 3, "Anti-AFK", nil, nil, function(v) Config.AntiAFK = v end, Config.AntiAFK)
-	buttonRow(miscRight, 4, "RESET CHARACTER", C.row, Actions.ResetCharacter)
-	buttonRow(miscRight, 5, "REJOIN SERVER", C.row, Actions.RejoinServer)
-	buttonRow(miscRight, 6, "SERVER HOP", C.row, Actions.ServerHopRandom)
-	buttonRow(miscRight, 7, "LOW POP HOP", C.row, Actions.ServerHopLowPop)
-	buttonRow(miscRight, 8, "UNLOAD SCRIPT", C.bad, Actions.Unload)
+	ctrls.AntiAFK = toggleRow(miscRight, 2, "Anti-AFK", nil, nil, function(v) Config.AntiAFK = v end, Config.AntiAFK)
+	buttonRow(miscRight, 3, "RESET CHARACTER", C.row, Actions.ResetCharacter)
+	buttonRow(miscRight, 4, "REJOIN SERVER", C.row, Actions.RejoinServer)
+	buttonRow(miscRight, 5, "SERVER HOP", C.row, Actions.ServerHopRandom)
+	buttonRow(miscRight, 6, "LOW POP HOP", C.row, Actions.ServerHopLowPop)
+	buttonRow(miscRight, 7, "UNLOAD SCRIPT", C.bad, Actions.Unload)
 
 	-- 8. SETTINGS TAB (ALERTS + APPEARANCE + COLOURS)
 	local settingsTab = newTab("Settings", 8)
@@ -5694,7 +5688,7 @@ local function Main()
 		if Config.Aimbot and Camera and hum and hum.Health > 0 and not isFlinging then
 			local aimTarget = getMurdererAimTarget()
 			if aimTarget and aimTarget.Character then
-				local aimPos = computeAimPos(aimTarget.Character, root and root.Position)
+				local aimPos = getPredictedTargetPos(aimTarget, Config.AimPrediction ~= false, Config.PingComp == true)
 				if aimPos then
 					local camPos = Camera.CFrame.Position
 					local desiredCF = CFrame.lookAt(camPos, aimPos)
@@ -5713,14 +5707,8 @@ local function Main()
 				lastSafePosition = root.CFrame
 			end
 
-			if (Config.AntiFling or Config.AntiVoid) and lastSafePosition and not (Config.SafeUndergroundFarm and isAnyAutoFarmActive()) then
+			if Config.AntiFling and lastSafePosition and not (Config.SafeUndergroundFarm and isAnyAutoFarmActive()) then
 				if velMag > 145 or angMag > 90 then
-					root.AssemblyLinearVelocity = Vector3.zero
-					root.AssemblyAngularVelocity = Vector3.zero
-					root.CFrame = lastSafePosition
-				end
-
-				if Config.AntiVoid and (lastSafePosition.Y - root.Position.Y > 30) then
 					root.AssemblyLinearVelocity = Vector3.zero
 					root.AssemblyAngularVelocity = Vector3.zero
 					root.CFrame = lastSafePosition
@@ -5846,7 +5834,7 @@ local function Main()
 			if gun then
 				local target = getClosestGunTarget(true)
 				if target and target.Character and isPlayerAlive(target) then
-					local aimPos = computeAimPos(target.Character, root.Position)
+					local aimPos = getPredictedTargetPos(target, Config.AimPrediction ~= false, Config.PingComp == true)
 					if aimPos then
 						if fireGunAtPosition(gun, root, aimPos) then
 							lastShootTick = now
@@ -5863,11 +5851,11 @@ local function Main()
 			local knife = getKnifeTool(char)
 			if knife then
 				local remote = getKnifeThrowRemote(knife)
-				local target = getClosestKnifeTarget()
+				local target = getSilentAimTarget(nil, Config.FOVRadius, Config.ShowFOV)
 				if remote and target and target.Character and isPlayerAlive(target) then
 					local originPart = getKnifeOriginPart(knife, root)
 					local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
-					local aimPos = computeAimPos(target.Character, root.Position)
+					local aimPos = getPredictedTargetPos(target, Config.AimPrediction ~= false, Config.PingComp == true)
 					if aimPos and fireKnifeThrowRemote(remote, originCF, aimPos) then
 						lastKnifeTick = now
 					end
@@ -5887,7 +5875,7 @@ local function Main()
 								local remote = getKnifeThrowRemote(knife)
 								local originPart = getKnifeOriginPart(knife, root)
 								local originCF = (originPart and originPart:IsA("BasePart") and originPart.CFrame) or root.CFrame
-								local aimPos = computeAimPos(p.Character, root.Position)
+								local aimPos = getPredictedTargetPos(p, Config.AimPrediction ~= false, Config.PingComp == true)
 								if remote and aimPos and fireKnifeThrowRemote(remote, originCF, aimPos) then
 									hitAny = true
 								end
@@ -5953,7 +5941,7 @@ local function Main()
 
 	local function cleanup()
 		scriptActive = false
-		silentAimHookActive = false
+		silentAimHookEnabled = false
 		stopAllAutoFarmLoops()
 		stopCurrentEmote()
 		if Config.FakeDead then
