@@ -89,6 +89,8 @@ local Config = {
 	FlingPower = 185,
 	LoopFlingTarget = false,
 
+	EmoteAutoStop = true,
+
 	FakeDead = false,
 	Spinbot = false,
 	SpinSpeed = 28,
@@ -246,7 +248,68 @@ local roles = {}
 local KnownMurderer = nil
 local ESPDrawings = {}
 
--- MOBILE + PC FLY ENGINE (DIRECT BODY POSITION + ANCHOR/VELOCITY LOCK)
+-- EMOTES ENGINE STATE
+local EMOTES = {
+	{ name = "Take the L", id = "74430100028293" },
+	{ name = "Gamgam Style", id = "129764254213842" },
+	{ name = "Fly", id = "77529400769588" },
+	{ name = "Zombie Walk", id = "81931167118728" },
+	{ name = "Jamal Brasil", id = "83796130837213" },
+	{ name = "Headless Korblox", id = "84323682148776" },
+	{ name = "Insane Bug", id = "86036950557685" },
+	{ name = "Kick", id = "92249489340640" },
+	{ name = "Mini Box", id = "113994067684875" },
+}
+
+local emoteAutoStop = Config.EmoteAutoStop
+local emoteMoveConn = nil
+local emoteStateConn = nil
+local currentEmoteTrack = nil
+
+local function stopCurrentEmote()
+	if emoteMoveConn then
+		pcall(function() emoteMoveConn:Disconnect() end)
+		emoteMoveConn = nil
+	end
+	if emoteStateConn then
+		pcall(function() emoteStateConn:Disconnect() end)
+		emoteStateConn = nil
+	end
+	if currentEmoteTrack then
+		pcall(function() currentEmoteTrack:Stop(0.1) end)
+		pcall(function() currentEmoteTrack:Destroy() end)
+		currentEmoteTrack = nil
+	end
+end
+
+local function bindEmoteAutoStop(hum)
+	if emoteMoveConn then
+		pcall(function() emoteMoveConn:Disconnect() end)
+		emoteMoveConn = nil
+	end
+	if emoteStateConn then
+		pcall(function() emoteStateConn:Disconnect() end)
+		emoteStateConn = nil
+	end
+	if not hum or not emoteAutoStop then return end
+
+	emoteMoveConn = hum:GetPropertyChangedSignal("MoveDirection"):Connect(function()
+		if emoteAutoStop and currentEmoteTrack and hum.MoveDirection.Magnitude > 0.05 then
+			stopCurrentEmote()
+		end
+	end)
+
+	emoteStateConn = hum.StateChanged:Connect(function(_, newState)
+		if emoteAutoStop and currentEmoteTrack and (
+			newState == Enum.HumanoidStateType.Jumping
+			or newState == Enum.HumanoidStateType.Freefall
+		) then
+			stopCurrentEmote()
+		end
+	end)
+end
+
+-- MOBILE + PC FLY ENGINE
 local flyBodyPos = nil
 local flyBodyGyro = nil
 
@@ -485,7 +548,7 @@ local function setFakeDeadState(enabled)
 end
 
 -- ==========================================
--- AUTOFARM ENGINE (SMART MAP + BAG FULL + SAFE OFFSET + ESCAPE)
+-- AUTOFARM ENGINE
 -- ==========================================
 local AutoFarm = {
 	Enabled = false,
@@ -1807,6 +1870,51 @@ end
 
 local Actions = {}
 
+function Actions.PlayEmote(id, name)
+	local c = LocalPlayer and LocalPlayer.Character
+	if not c then
+		SendNotification("Emotes", "Character not ready.", 2)
+		return
+	end
+	local h = c:FindFirstChildOfClass("Humanoid")
+	if not h or h.Health <= 0 then
+		SendNotification("Emotes", "Humanoid not ready.", 2)
+		return
+	end
+	local an = h:FindFirstChildOfClass("Animator")
+	if not an then
+		an = Instance.new("Animator")
+		an.Parent = h
+	end
+
+	stopCurrentEmote()
+
+	local anim = Instance.new("Animation")
+	anim.AnimationId = "rbxassetid://" .. tostring(id)
+	local ok, track = pcall(function()
+		return an:LoadAnimation(anim)
+	end)
+	pcall(function() anim:Destroy() end)
+
+	if ok and track then
+		track.Priority = Enum.AnimationPriority.Action
+		track.Looped = true
+		track:Play(0.1)
+		currentEmoteTrack = track
+		bindEmoteAutoStop(h)
+		if name then
+			SendNotification("Emotes", "Playing: " .. tostring(name), 2)
+		end
+	else
+		SendNotification("Emotes", "Failed to load animation.", 2)
+	end
+end
+
+function Actions.StopEmote()
+	stopCurrentEmote()
+	SendNotification("Emotes", "Stopped emote.", 1.6)
+end
+
 function Actions.GetGun()
 	local char = LocalPlayer and LocalPlayer.Character
 	local root = getRootPart(char)
@@ -2124,6 +2232,7 @@ end
 
 function Actions.ResetDefaults()
 	stopAllAutoFarmLoops()
+	stopCurrentEmote()
 	if Config.FakeDead then
 		setFakeDeadState(false)
 	end
@@ -2132,6 +2241,7 @@ function Actions.ResetDefaults()
 	for k, v in pairs(DefaultConfig) do
 		Config[k] = v
 	end
+	emoteAutoStop = Config.EmoteAutoStop
 	AutoFarm.Mode = Config.AutoFarmMode
 	AutoFarm.TeleportDelay = Config.AutoFarmTeleportDelay
 	AutoFarm.MoveSpeed = Config.AutoFarmMoveSpeed
@@ -2236,7 +2346,7 @@ function Actions.TeleportToLobby()
 	end
 end
 
--- UPGRADED FLING ENGINE V6 (MULTI-PART CONTACT + FAST VELOCITY LEAD + ADAPTIVE RETRY)
+-- UPGRADED FLING ENGINE V6
 local function cleanupFlingMovers(root)
 	if not root then return end
 	for _, obj in ipairs(root:GetChildren()) do
@@ -3589,6 +3699,7 @@ local function Main()
 		Visuals = "V",
 		Teleports = "T",
 		Trolling = "K",
+		Emotes = "E",
 		Misc = "M",
 		Settings = "S"
 	}
@@ -4317,7 +4428,7 @@ local function Main()
 		AutoFarm.CoinCheckInterval = value
 	end, true)
 
-	-- 3. VISUALS TAB (HIGHLIGHTI ESP + BOX ESP)
+	-- 3. VISUALS TAB
 	local visualsTab = newTab("Visuals", 3)
 	local visualsLeft = column(visualsTab, 0, 0.5, "HIGHLIGHTI & BOX ESP")
 	local visualsRight = column(visualsTab, 0.5, 0.5, "WORLD, HUD & ALERTS")
@@ -4653,8 +4764,38 @@ local function Main()
 	ctrls.FlingPower = sliderRow(trollRight, 1, "Fling Power", 35, 300, Config.FlingPower, "", function(v) Config.FlingPower = v end)
 	buttonRow(trollRight, 2, "ANNOUNCE ROLES IN CHAT", C.row, Actions.AnnounceRolesInChat)
 
-	-- 6. MISC TAB (MOVEMENT + PROTECTION + SERVER)
-	local miscTab = newTab("Misc", 6)
+	-- 6. EMOTES TAB
+	local emotesTab = newTab("Emotes", 6)
+	local emotesLeft = column(emotesTab, 0, 0.44, "EMOTE CONTROLS")
+	local emotesRight = column(emotesTab, 0.44, 0.56, "ANIMATIONS")
+
+	ctrls.EmoteAutoStop = toggleRow(emotesLeft, 1, "Stop on Walk / Jump", nil, nil, function(v)
+		Config.EmoteAutoStop = v
+		emoteAutoStop = v
+		if v and currentEmoteTrack then
+			bindEmoteAutoStop(getHumanoid(LocalPlayer and LocalPlayer.Character))
+		elseif not v then
+			if emoteMoveConn then
+				pcall(function() emoteMoveConn:Disconnect() end)
+				emoteMoveConn = nil
+			end
+			if emoteStateConn then
+				pcall(function() emoteStateConn:Disconnect() end)
+				emoteStateConn = nil
+			end
+		end
+	end, Config.EmoteAutoStop)
+
+	buttonRow(emotesLeft, 2, "STOP EMOTE", C.bad, Actions.StopEmote)
+
+	for idx, emote in ipairs(EMOTES) do
+		buttonRow(emotesRight, idx, "PLAY · " .. string.upper(emote.name), C.row, function()
+			Actions.PlayEmote(emote.id, emote.name)
+		end)
+	end
+
+	-- 7. MISC TAB (MOVEMENT + PROTECTION + SERVER)
+	local miscTab = newTab("Misc", 7)
 	local miscLeft = column(miscTab, 0, 0.5, "MOVEMENT & WORLD")
 	local miscRight = column(miscTab, 0.5, 0.5, "PROTECTION & SERVER")
 
@@ -4703,8 +4844,8 @@ local function Main()
 	buttonRow(miscRight, 7, "LOW POP HOP", C.row, Actions.ServerHopLowPop)
 	buttonRow(miscRight, 8, "UNLOAD SCRIPT", C.bad, Actions.Unload)
 
-	-- 7. SETTINGS TAB (ALERTS + APPEARANCE + COLOURS)
-	local settingsTab = newTab("Settings", 7)
+	-- 8. SETTINGS TAB (ALERTS + APPEARANCE + COLOURS)
+	local settingsTab = newTab("Settings", 8)
 	local settingsLeft = column(settingsTab, 0, 0.5, "ALERTS, HUB & COLOURS")
 	local settingsRight = column(settingsTab, 0.5, 0.5, "GENERAL & APPEARANCE")
 
@@ -5111,6 +5252,7 @@ local function Main()
 				end
 			end
 		end
+		emoteAutoStop = Config.EmoteAutoStop
 		if hudFrame then
 			hudFrame.Visible = Config.RoundHUD
 		end
@@ -5255,6 +5397,7 @@ local function Main()
 		if processed then return end
 		if input.KeyCode == Enum.KeyCode.End then
 			stopAllAutoFarmLoops()
+			stopCurrentEmote()
 			if Config.FakeDead then
 				Config.FakeDead = false
 				setFakeDeadState(false)
@@ -5373,7 +5516,7 @@ local function Main()
 			ringFrame.BorderSizePixel = 0
 			ringFrame.Parent = auraRingGui
 
-			local cornerObj = Instance.new("UICner")
+			local cornerObj = Instance.new("UICorner")
 			cornerObj.CornerRadius = UDim.new(1, 0)
 			cornerObj.Parent = ringFrame
 
@@ -5455,6 +5598,7 @@ local function Main()
 
 	table.insert(activeConnections, LocalPlayer.CharacterAdded:Connect(function()
 		stopFlyPhysics()
+		stopCurrentEmote()
 		isFlinging = false
 		flingStartedAt = 0
 		if Config.FakeDead then
@@ -5811,6 +5955,7 @@ local function Main()
 		scriptActive = false
 		silentAimHookActive = false
 		stopAllAutoFarmLoops()
+		stopCurrentEmote()
 		if Config.FakeDead then
 			Config.FakeDead = false
 			setFakeDeadState(false)
