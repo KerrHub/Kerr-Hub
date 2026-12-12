@@ -3004,7 +3004,10 @@ local presets = {
 	{ Title = "funny uwu", Category = "Funny", Pinned = false, Custom = false, Url = "https://i.pinimg.com/736x/82/ef/c9/82efc9b6d4ce5ec13f01d9a0f375cbae.jpg" },
 	{ Title = "funny kid", Category = "Funny", Pinned = false, Custom = false, Url = "https://i.pinimg.com/736x/a1/89/5d/a1895d74ef703d6916d6d73152724814.jpg" },
 	{ Title = "funny joker", Category = "Funny", Pinned = false, Custom = false, Url = "https://i.pinimg.com/1200x/5d/a3/35/5da335f4bf714f1dcfa28ea710464d67.jpg" },
-	{ Title = "funny cat", Category = "Funny", Pinned = false, Custom = false, Url = "https://i.pinimg.com/236x/83/5e/bc/835ebc99df9816e7d22b136e92b44d94.jpg" }
+	{ Title = "funny speed", Category = "Funny", Pinned = false, Custom = false, Url = "https://i.pinimg.com/736x/52/44/79/5244796fec46e7e8c6759fc6eb34024b.jpg" },
+	{ Title = "funny cat", Category = "Funny", Pinned = false, Custom = false, Url = "https://i.pinimg.com/736x/66/86/ae/6686ae04340f0125502a1fc08bf482da.jpg" },
+	{ Title = "funny gojo", Category = "Funny", Pinned = false, Custom = false, Url = "https://i.pinimg.com/736x/f8/e5/22/f8e522a74fb99bb250d72a8cae237f00.jpg" },
+	{ Title = "funny becon", Category = "Funny", Pinned = false, Custom = false, Url = "https://i.pinimg.com/736x/92/56/4b/92564b715779e1eff11539c3e4b72080.jpg" }
 }
 
 local searchQuery = ""
