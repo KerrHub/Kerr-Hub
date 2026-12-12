@@ -4,6 +4,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 local AssetService = game:GetService("AssetService")
+local HttpService = game:GetService("HttpService")
 
 local TargetGui = (gethui and gethui()) or CoreGui
 if TargetGui:FindFirstChild("KerrHubUI") then
@@ -24,6 +25,9 @@ local Theme = {
 local LOGO_URL = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/2f08b843f04c28f61a85d3f16544539e.jpg"
 
 local function GetImageAsset(url, fileName)
+	if not url or url == "" then
+		return ""
+	end
 	if writefile and getcustomasset then
 		local ok, data = pcall(function()
 			return game:HttpGet(url)
@@ -2483,6 +2487,7 @@ local canvas_mod   = drequire("modules.drawme.canvas")
 local ui_log_updater = nil
 
 local fitMode = "Stretch"
+local qualityMode = "Balanced"
 local safeDrawEnabled = false
 local lastCanvasSnapshot = nil
 local previewUpdater = nil
@@ -2530,7 +2535,44 @@ local function fetchAndDecodeImage(url)
 	return image, fileType, nil
 end
 
-local function buildScaledPixelBuffer(image, dstWidth, dstHeight, mode, stepYieldFn)
+local function sampleBilinear(image, fx, fy)
+	local w, h = image.Width, image.Height
+	if w <= 1 and h <= 1 then
+		local c, a = image:GetPixel(1, 1)
+		return c, (a or 1)
+	end
+
+	local x0 = math.clamp(math.floor(fx), 1, w)
+	local y0 = math.clamp(math.floor(fy), 1, h)
+	local x1 = math.clamp(x0 + 1, 1, w)
+	local y1 = math.clamp(y0 + 1, 1, h)
+	local tx = math.clamp(fx - x0, 0, 1)
+	local ty = math.clamp(fy - y0, 0, 1)
+
+	local c00, a00 = image:GetPixel(x0, y0)
+	local c10, a10 = image:GetPixel(x1, y0)
+	local c01, a01 = image:GetPixel(x0, y1)
+	local c11, a11 = image:GetPixel(x1, y1)
+
+	local topR = c00.R + (c10.R - c00.R) * tx
+	local topG = c00.G + (c10.G - c00.G) * tx
+	local topB = c00.B + (c10.B - c00.B) * tx
+	local topA = (a00 or 1) + ((a10 or 1) - (a00 or 1)) * tx
+
+	local botR = c01.R + (c11.R - c01.R) * tx
+	local botG = c01.G + (c11.G - c01.G) * tx
+	local botB = c01.B + (c11.B - c01.B) * tx
+	local botA = (a01 or 1) + ((a11 or 1) - (a01 or 1)) * tx
+
+	local r = topR + (botR - topR) * ty
+	local g = topG + (botG - topG) * ty
+	local b = topB + (botB - topB) * ty
+	local a = topA + (botA - topA) * ty
+
+	return Color3.new(math.clamp(r, 0, 1), math.clamp(g, 0, 1), math.clamp(b, 0, 1)), math.clamp(a, 0, 1)
+end
+
+local function buildScaledPixelBuffer(image, dstWidth, dstHeight, mode, quality, stepYieldFn)
 	local srcWidth, srcHeight = image.Width, image.Height
 	local pixelBuffer = buffer.create(dstWidth * dstHeight * 4)
 
@@ -2549,16 +2591,27 @@ local function buildScaledPixelBuffer(image, dstWidth, dstHeight, mode, stepYiel
 		drawY = math.floor((dstHeight - drawH) * 0.5)
 	end
 
+	local useBilinear = (quality == "High")
+	local yieldStride = (quality == "Fast") and 32 or 16
 	local pointer = 0
+
 	for y = 0, dstHeight - 1 do
 		for x = 0, dstWidth - 1 do
 			if x >= drawX and x < (drawX + drawW) and y >= drawY and y < (drawY + drawH) then
 				local u = (x - drawX + 0.5) / drawW
 				local v = (y - drawY + 0.5) / drawH
-				local sampleX = math.clamp(math.floor(u * srcWidth) + 1, 1, srcWidth)
-				local sampleY = math.clamp(math.floor(v * srcHeight) + 1, 1, srcHeight)
-				local color, alpha = image:GetPixel(sampleX, sampleY)
-				local aVal = alpha or 1
+				local color, aVal
+				if useBilinear then
+					local fx = math.clamp(u * srcWidth + 0.5, 1, srcWidth)
+					local fy = math.clamp(v * srcHeight + 0.5, 1, srcHeight)
+					color, aVal = sampleBilinear(image, fx, fy)
+				else
+					local sampleX = math.clamp(math.floor(u * srcWidth) + 1, 1, srcWidth)
+					local sampleY = math.clamp(math.floor(v * srcHeight) + 1, 1, srcHeight)
+					local rawC, rawA = image:GetPixel(sampleX, sampleY)
+					color = rawC
+					aVal = rawA or 1
+				end
 				buffer.writeu8(pixelBuffer, pointer,     math.clamp(math.floor(color.R * 255 + 0.5), 0, 255))
 				buffer.writeu8(pixelBuffer, pointer + 1, math.clamp(math.floor(color.G * 255 + 0.5), 0, 255))
 				buffer.writeu8(pixelBuffer, pointer + 2, math.clamp(math.floor(color.B * 255 + 0.5), 0, 255))
@@ -2571,7 +2624,7 @@ local function buildScaledPixelBuffer(image, dstWidth, dstHeight, mode, stepYiel
 			end
 			pointer = pointer + 4
 		end
-		if stepYieldFn and (y % 16 == 15) then
+		if stepYieldFn and ((y + 1) % yieldStride == 0) then
 			stepYieldFn(y + 1, dstHeight)
 		end
 	end
@@ -2655,7 +2708,7 @@ local function draw_from_url(url)
 	local srcWidth, srcHeight = image.Width, image.Height
 	lastCanvasSnapshot = snapshotCanvas(targetImage)
 
-	log(string.format("resizing (%dx%d) [%s] -> canvas (%dx%d)", srcWidth, srcHeight, fitMode, canvasSize.X, canvasSize.Y))
+	log(string.format("resizing (%dx%d) [%s/%s] -> canvas (%dx%d)", srcWidth, srcHeight, fitMode, qualityMode, canvasSize.X, canvasSize.Y))
 
 	local dstWidth  = canvasSize.X
 	local dstHeight = canvasSize.Y
@@ -2666,6 +2719,7 @@ local function draw_from_url(url)
 		dstWidth,
 		dstHeight,
 		fitMode,
+		qualityMode,
 		safeDrawEnabled and function(doneRows, totalRows)
 			log(string.format("safe draw: %d/%d rows", doneRows, totalRows), false)
 			task.wait()
@@ -2685,6 +2739,7 @@ local function draw_from_url(url)
 end
 
 local pendingUrl = ""
+local selectedPresetTitle = "None"
 
 AddCategory("Main")
 local DrawPage = AddTab("draw", "bi-palette", "draw")
@@ -2698,6 +2753,9 @@ AddButton(DrawLeft, "Upload", function()
 	task.spawn(function()
 		draw_from_url(pendingUrl)
 	end)
+end)
+AddButton(DrawLeft, "Clear Canvas", function()
+	clearCanvas()
 end)
 
 AddSectionHeader(DrawRight, "Status & Log")
@@ -2718,19 +2776,19 @@ AddParagraph(
 )
 
 -- ==========================================
--- IMAGE TAB (ALL FEATURES ENABLED)
+-- IMAGE TAB (ALL FEATURES + DELETE + COPY/LOAD)
 -- ==========================================
 local ImagePage = AddTab("image", "bi-file-earmark-image", "image")
 local ImageLeft, ImageRight = CreatePageColumns(ImagePage)
 
 local presets = {
-	{ Title = "Funny 3", Category = "Funny", Pinned = false, Url = "https://i.pinimg.com/736x/c9/b6/6d/c9b66dc9f604fb28007129ddd8cfc5c7.jpg" },
+	{ Title = "Funny 3", Category = "Funny", Pinned = false, Custom = false, Url = "https://i.pinimg.com/736x/c9/b6/6d/c9b66dc9f604fb28007129ddd8cfc5c7.jpg" },
 }
 
 local searchQuery = ""
 local activeFilter = "All"
-local selectedPresetTitle = "None"
 local rebuildPresetsFn = nil
+local previewUpdater = nil
 
 local function renderPreviewFromUrl(url, labelText)
 	if previewUpdater then
@@ -2738,7 +2796,73 @@ local function renderPreviewFromUrl(url, labelText)
 	end
 end
 
--- Left Column: Search, Filter, Fit Mode, Safe Draw, Canvas Actions, Save Custom
+local function copyToClipboardSafe(text)
+	local clipFn = setclipboard or toclipboard or (set_clipboard and set_clipboard)
+	if type(clipFn) == "function" then
+		local ok = pcall(clipFn, text)
+		if ok then return true end
+	end
+	return false
+end
+
+local function encodePresetsString()
+	local exportList = {}
+	for _, p in ipairs(presets) do
+		table.insert(exportList, {
+			Title = p.Title,
+			Category = p.Category or "All",
+			Pinned = p.Pinned and true or false,
+			Custom = p.Custom and true or false,
+			Url = p.Url,
+		})
+	end
+	local ok, encoded = pcall(function()
+		return HttpService:JSONEncode(exportList)
+	end)
+	return ok and encoded or nil
+end
+
+local function loadPresetsFromString(rawStr)
+	if not rawStr or rawStr:match("^%s*$") then
+		log("preset string is empty", true)
+		return
+	end
+	local decodeOk, decoded = pcall(function()
+		return HttpService:JSONDecode(rawStr)
+	end)
+	if not decodeOk or type(decoded) ~= "table" then
+		log("invalid presets JSON string", true)
+		return
+	end
+
+	local existingUrls = {}
+	for _, item in ipairs(presets) do
+		if item.Url then
+			existingUrls[item.Url] = true
+		end
+	end
+
+	local addedCount = 0
+	for _, entry in ipairs(decoded) do
+		if type(entry) == "table" and type(entry.Title) == "string" and entry.Title ~= "" and type(entry.Url) == "string" and entry.Url ~= "" then
+			if not existingUrls[entry.Url] then
+				existingUrls[entry.Url] = true
+				table.insert(presets, {
+					Title = entry.Title,
+					Category = (type(entry.Category) == "string" and entry.Category ~= "") and entry.Category or "All",
+					Pinned = entry.Pinned and true or false,
+					Custom = (entry.Custom ~= nil) and (entry.Custom and true or false) or true,
+					Url = entry.Url,
+				})
+				addedCount = addedCount + 1
+			end
+		end
+	end
+
+	if rebuildPresetsFn then rebuildPresetsFn() end
+	log(string.format("loaded %d new preset(s)", addedCount), addedCount == 0)
+end
+
 AddSectionHeader(ImageLeft, "Search & Filter")
 AddInput(ImageLeft, "search presets", "type title...", "", function(text)
 	searchQuery = string.lower(text or "")
@@ -2753,6 +2877,13 @@ end)
 AddSectionHeader(ImageLeft, "Draw Options")
 AddDropdown(ImageLeft, "Fit Mode", { "Stretch", "Fit", "Fill" }, "Stretch", function(opt)
 	fitMode = opt
+	if pendingUrl ~= "" then
+		renderPreviewFromUrl(pendingUrl, selectedPresetTitle)
+	end
+end)
+
+AddDropdown(ImageLeft, "Quality", { "Fast", "Balanced", "High" }, "Balanced", function(opt)
+	qualityMode = opt
 	if pendingUrl ~= "" then
 		renderPreviewFromUrl(pendingUrl, selectedPresetTitle)
 	end
@@ -2785,14 +2916,41 @@ AddButton(ImageLeft, "Save Current URL", function()
 		Title = cleanTitle,
 		Category = "All",
 		Pinned = true,
+		Custom = true,
 		Url = pendingUrl,
 	})
 	selectedPresetTitle = cleanTitle
 	if rebuildPresetsFn then rebuildPresetsFn() end
-	log("saved preset: " .. cleanTitle, false)
+	log("saved custom preset: " .. cleanTitle, false)
 end)
 
--- Right Column: Live EditableImage Preview + Dynamic Preset Cards
+local presetStringInput = ""
+AddSectionHeader(ImageLeft, "Share / Load Presets")
+local PresetStringBox = AddInput(ImageLeft, "presets json", "paste or export string...", "", function(text)
+	presetStringInput = text
+end)
+
+AddButton(ImageLeft, "Copy Presets String", function()
+	local str = encodePresetsString()
+	if not str then
+		log("failed to encode presets", true)
+		return
+	end
+	presetStringInput = str
+	PresetStringBox.Text = str
+	local copied = copyToClipboardSafe(str)
+	if copied then
+		log("copied presets string to clipboard", false)
+	else
+		log("presets string ready in box (clipboard N/A)", false)
+	end
+end)
+
+AddButton(ImageLeft, "Load Presets String", function()
+	local sourceStr = (presetStringInput and presetStringInput ~= "") and presetStringInput or PresetStringBox.Text
+	loadPresetsFromString(sourceStr)
+end)
+
 AddSectionHeader(ImageRight, "Live Preview")
 
 local PreviewCard = Instance.new("Frame")
@@ -2810,13 +2968,19 @@ PreviewBox.Size = UDim2.new(0, 96, 0, 96)
 PreviewBox.Position = UDim2.new(0, 10, 0.5, -48)
 PreviewBox.BackgroundColor3 = Theme.MainBg
 PreviewBox.BorderSizePixel = 0
+PreviewBox.ScaleType = Enum.ScaleType.Fit
 PreviewBox.Parent = PreviewCard
 Instance.new("UICorner", PreviewBox).CornerRadius = UDim.new(0, 5)
 
 local previewEid = CreateEditableImageSafe(96, 96)
+local useEditablePreview = false
 if previewEid then
-	PreviewBox.ImageContent = Content.fromObject(previewEid)
-else
+	local setOk = pcall(function()
+		PreviewBox.ImageContent = Content.fromObject(previewEid)
+	end)
+	useEditablePreview = setOk
+end
+if not useEditablePreview then
 	PreviewBox.Image = "rbxasset://textures/ui/GuiImagePlaceholder.png"
 end
 
@@ -2824,7 +2988,7 @@ local PreviewInfo = Instance.new("TextLabel")
 PreviewInfo.Size = UDim2.new(1, -118, 0, 74)
 PreviewInfo.Position = UDim2.new(0, 114, 0, 12)
 PreviewInfo.BackgroundTransparency = 1
-PreviewInfo.Text = "No preview loaded\nTap Preview or Draw on a preset."
+PreviewInfo.Text = "No preview loaded\nTap a preset title to preview."
 PreviewInfo.Font = Enum.Font.GothamMedium
 PreviewInfo.TextSize = 10
 PreviewInfo.TextColor3 = Theme.TextSecondary
@@ -2858,26 +3022,40 @@ end)
 previewUpdater = function(url, labelText)
 	pendingUrl = url
 	selectedPresetTitle = labelText or "Custom URL"
-	PreviewInfo.Text = string.format("Selected: %s\nMode: %s\nFetching preview...", selectedPresetTitle, fitMode)
+	PreviewInfo.Text = string.format("Selected: %s\nMode: %s | Q: %s\nLoading preview...", selectedPresetTitle, fitMode, qualityMode)
+
+	if not useEditablePreview then
+		PreviewBox.Image = GetImageAsset(url, "kerr_hub_preview_cache.img")
+	end
+
 	task.spawn(function()
 		local img, fileType, errMsg = fetchAndDecodeImage(url)
 		if not img then
-			PreviewInfo.Text = string.format("Selected: %s\nError: %s", selectedPresetTitle, tostring(errMsg))
+			PreviewInfo.Text = string.format("Selected: %s\nInfo: %s", selectedPresetTitle, tostring(errMsg))
 			return
 		end
-		if previewEid then
-			local buf = buildScaledPixelBuffer(img, 96, 96, fitMode, nil)
-			pcall(function()
+
+		local wroteBuffer = false
+		if useEditablePreview and previewEid then
+			local buf = buildScaledPixelBuffer(img, 96, 96, fitMode, qualityMode, nil)
+			wroteBuffer = pcall(function()
 				previewEid:WritePixelsBuffer(Vector2.zero, Vector2.new(96, 96), buf)
 			end)
 		end
+
+		if not wroteBuffer then
+			PreviewBox.ImageContent = Content.none
+			PreviewBox.Image = GetImageAsset(url, "kerr_hub_preview_cache.img")
+		end
+
 		PreviewInfo.Text = string.format(
-			"Selected: %s (%s)\nSource: %dx%d | Mode: %s",
+			"Selected: %s (%s)\nSource: %dx%d | %s / %s",
 			selectedPresetTitle,
 			tostring(fileType),
 			img.Width,
 			img.Height,
-			fitMode
+			fitMode,
+			qualityMode
 		)
 	end)
 end
@@ -2901,7 +3079,6 @@ rebuildPresetsFn = function()
 		end
 	end
 
-	-- Sort pinned items first while keeping order
 	local ordered = {}
 	for idx, item in ipairs(presets) do
 		table.insert(ordered, { item = item, idx = idx })
@@ -2924,6 +3101,9 @@ rebuildPresetsFn = function()
 
 		if titleMatch and catMatch then
 			shownCount = shownCount + 1
+			local hasDelete = preset.Custom == true
+			local rightButtonsWidth = hasDelete and 76 or 54
+
 			local Row = Instance.new("Frame")
 			Row.Size = UDim2.new(1, 0, 0, 28)
 			Row.BackgroundColor3 = Theme.ElementBg
@@ -2953,7 +3133,7 @@ rebuildPresetsFn = function()
 			end)
 
 			local NameBtn = Instance.new("TextButton")
-			NameBtn.Size = UDim2.new(1, -86, 1, 0)
+			NameBtn.Size = UDim2.new(1, -(32 + rightButtonsWidth), 1, 0)
 			NameBtn.Position = UDim2.new(0, 30, 0, 0)
 			NameBtn.BackgroundTransparency = 1
 			NameBtn.Text = preset.Title
@@ -2970,8 +3150,8 @@ rebuildPresetsFn = function()
 			end)
 
 			local DrawBtn = Instance.new("TextButton")
-			DrawBtn.Size = UDim2.new(0, 50, 0, 20)
-			DrawBtn.Position = UDim2.new(1, -54, 0.5, -10)
+			DrawBtn.Size = UDim2.new(0, 48, 0, 20)
+			DrawBtn.Position = UDim2.new(1, -rightButtonsWidth, 0.5, -10)
 			DrawBtn.BackgroundColor3 = Theme.Accent
 			DrawBtn.Text = "Draw"
 			DrawBtn.Font = Enum.Font.GothamSemibold
@@ -2988,6 +3168,34 @@ rebuildPresetsFn = function()
 					draw_from_url(preset.Url)
 				end)
 			end)
+
+			if hasDelete then
+				local DelBtn = Instance.new("TextButton")
+				DelBtn.Size = UDim2.new(0, 20, 0, 20)
+				DelBtn.Position = UDim2.new(1, -24, 0.5, -10)
+				DelBtn.BackgroundColor3 = Color3.fromRGB(165, 42, 42)
+				DelBtn.Text = "✕"
+				DelBtn.Font = Enum.Font.GothamBold
+				DelBtn.TextSize = 10
+				DelBtn.TextColor3 = Theme.TextPrimary
+				DelBtn.AutoButtonColor = false
+				DelBtn.Parent = Row
+				Instance.new("UICorner", DelBtn).CornerRadius = UDim.new(0, 4)
+
+				DelBtn.MouseButton1Click:Connect(function()
+					for i, item in ipairs(presets) do
+						if item == preset then
+							table.remove(presets, i)
+							break
+						end
+					end
+					if selectedPresetTitle == preset.Title then
+						selectedPresetTitle = "None"
+					end
+					rebuildPresetsFn()
+					log("deleted preset: " .. tostring(preset.Title), false)
+				end)
+			end
 		end
 	end
 
