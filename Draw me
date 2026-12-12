@@ -1,8 +1,9 @@
---by biyxznd
+--by finn
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
+local AssetService = game:GetService("AssetService")
 
 local TargetGui = (gethui and gethui()) or CoreGui
 if TargetGui:FindFirstChild("KerrHubUI") then
@@ -44,6 +45,155 @@ end
 
 local LogoAssetId = GetImageAsset(LOGO_URL, "kerr_hub_toggle_logo.jpg")
 
+local function CreateEditableImageSafe(width, height)
+	local ok, eid = pcall(function()
+		return AssetService:CreateEditableImage({ Size = Vector2.new(width, height) })
+	end)
+	if ok and eid then
+		return eid
+	end
+	return nil
+end
+
+local function CreateRasterIcon(parent, color, drawFn)
+	local holder = Instance.new("Frame")
+	holder.Size = UDim2.new(0, 20, 1, 0)
+	holder.Position = UDim2.new(0, 0, 0, 0)
+	holder.BackgroundTransparency = 1
+	holder.Parent = parent
+
+	local img = Instance.new("ImageLabel")
+	img.Size = UDim2.new(0, 15, 0, 15)
+	img.Position = UDim2.new(0.5, -7, 0.5, -7)
+	img.BackgroundTransparency = 1
+	img.ImageColor3 = color or Theme.Accent
+	img.Parent = holder
+
+	local eid = CreateEditableImageSafe(16, 16)
+	local builtOk = false
+	if eid then
+		builtOk = pcall(function()
+			local w, h = 16, 16
+			local px = buffer.create(w * h * 4)
+
+			local function setPixel(x, y, a)
+				if x < 0 or x >= w or y < 0 or y >= h then return end
+				local idx = (y * w + x) * 4
+				local prevA = buffer.readu8(px, idx + 3)
+				local outA = math.max(prevA, math.clamp(math.floor(a * 255 + 0.5), 0, 255))
+				buffer.writeu8(px, idx, 255)
+				buffer.writeu8(px, idx + 1, 255)
+				buffer.writeu8(px, idx + 2, 255)
+				buffer.writeu8(px, idx + 3, outA)
+			end
+
+			local function coverCircle(cx, cy, r)
+				for y = 0, h - 1 do
+					for x = 0, w - 1 do
+						local dx = (x + 0.5) - cx
+						local dy = (y + 0.5) - cy
+						local dist = math.sqrt(dx * dx + dy * dy)
+						if dist <= r + 0.6 then
+							setPixel(x, y, math.clamp(r + 0.6 - dist, 0, 1))
+						end
+					end
+				end
+			end
+
+			local function coverRing(cx, cy, outerR, innerR)
+				for y = 0, h - 1 do
+					for x = 0, w - 1 do
+						local dx = (x + 0.5) - cx
+						local dy = (y + 0.5) - cy
+						local dist = math.sqrt(dx * dx + dy * dy)
+						if dist <= outerR + 0.6 and dist >= innerR - 0.6 then
+							local aOuter = math.clamp(outerR + 0.6 - dist, 0, 1)
+							local aInner = math.clamp(dist - (innerR - 0.6), 0, 1)
+							setPixel(x, y, math.min(aOuter, aInner))
+						end
+					end
+				end
+			end
+
+			local function coverSegment(x1, y1, x2, y2, thickness)
+				local halfT = thickness * 0.5
+				local vx, vy = x2 - x1, y2 - y1
+				local lenSq = vx * vx + vy * vy
+				for y = 0, h - 1 do
+					for x = 0, w - 1 do
+						local pxPos = (x + 0.5) - x1
+						local pyPos = (y + 0.5) - y1
+						local t = lenSq > 0 and math.clamp((pxPos * vx + pyPos * vy) / lenSq, 0, 1) or 0
+						local projX = x1 + t * vx
+						local projY = y1 + t * vy
+						local dist = math.sqrt(((x + 0.5) - projX) ^ 2 + ((y + 0.5) - projY) ^ 2)
+						if dist <= halfT + 0.6 then
+							setPixel(x, y, math.clamp(halfT + 0.6 - dist, 0, 1))
+						end
+					end
+				end
+			end
+
+			drawFn(w, h, setPixel, coverCircle, coverRing, coverSegment)
+			eid:WritePixelsBuffer(Vector2.zero, Vector2.new(w, h), px)
+			img.ImageContent = Content.fromObject(eid)
+		end)
+	end
+
+	if not builtOk then
+		if eid and eid.Destroy then
+			pcall(function() eid:Destroy() end)
+		end
+		img.Image = "rbxasset://textures/ui/GuiImagePlaceholder.png"
+	end
+
+	return holder
+end
+
+local function BuildPaletteIcon(parent, color)
+	return CreateRasterIcon(parent, color, function(w, h, setPixel, coverCircle, coverRing)
+		coverRing(8, 8, 7.6, 6.4)
+		for y = 0, h - 1 do
+			for x = 0, w - 1 do
+				local dx = (x + 0.5) - 8
+				local dy = (y + 0.5) - 8
+				local dist = math.sqrt(dx * dx + dy * dy)
+				if dist < 6.5 then
+					local inCutout = (x >= 10 and x <= 14 and y >= 8 and y <= 13)
+					if not inCutout then
+						setPixel(x, y, 0.22)
+					end
+				end
+			end
+		end
+
+		coverCircle(8, 4, 1.5)
+		coverCircle(12, 6.5, 1.5)
+		coverCircle(4, 7, 1.5)
+		coverCircle(6, 11.5, 1.5)
+	end)
+end
+
+local function BuildFileImageIcon(parent, color)
+	return CreateRasterIcon(parent, color, function(_, _, _, coverCircle, _, coverSegment)
+		coverSegment(3.5, 1.0, 9.5, 1.0, 1.25)
+		coverSegment(9.5, 1.0, 13.5, 5.0, 1.25)
+		coverSegment(13.5, 5.0, 13.5, 14.5, 1.25)
+		coverSegment(13.5, 14.5, 3.5, 14.5, 1.25)
+		coverSegment(3.5, 14.5, 3.5, 1.0, 1.25)
+
+		coverSegment(9.5, 1.0, 9.5, 5.0, 1.1)
+		coverSegment(9.5, 5.0, 13.5, 5.0, 1.1)
+
+		coverCircle(6.5, 5.5, 1.5)
+
+		coverSegment(3.8, 12.2, 6.0, 10.0, 1.2)
+		coverSegment(6.0, 10.0, 8.2, 11.6, 1.2)
+		coverSegment(8.2, 11.6, 10.8, 8.2, 1.2)
+		coverSegment(10.8, 8.2, 13.2, 10.6, 1.2)
+	end)
+end
+
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "KerrHubUI"
 ScreenGui.ResetOnSpawn = false
@@ -64,7 +214,6 @@ local MainStroke = Instance.new("UIStroke", MainFrame)
 MainStroke.Color = Theme.Border
 MainStroke.Thickness = 1
 
--- UIScale applied cleanly to MainFrame so Scale slider resizes the UI accurately
 local MainScale = Instance.new("UIScale")
 MainScale.Name = "MainUIScale"
 MainScale.Scale = 1
@@ -296,16 +445,23 @@ local function AddTab(name, iconText, subHeaderText)
 	Btn.AutoButtonColor = false
 	Btn.Parent = TabList
 
-	local Icon = Instance.new("TextLabel")
-	Icon.Size = UDim2.new(0, 20, 1, 0)
-	Icon.Position = UDim2.new(0, 0, 0, 0)
-	Icon.BackgroundTransparency = 1
-	Icon.Text = iconText
-	Icon.Font = Enum.Font.GothamBold
-	Icon.TextSize = 13
-	Icon.TextColor3 = Theme.Accent
-	Icon.TextXAlignment = Enum.TextXAlignment.Center
-	Icon.Parent = Btn
+	local Icon
+	if iconText == "bi-palette" then
+		Icon = BuildPaletteIcon(Btn, Theme.Accent)
+	elseif iconText == "bi-file-earmark-image" then
+		Icon = BuildFileImageIcon(Btn, Theme.Accent)
+	else
+		Icon = Instance.new("TextLabel")
+		Icon.Size = UDim2.new(0, 20, 1, 0)
+		Icon.Position = UDim2.new(0, 0, 0, 0)
+		Icon.BackgroundTransparency = 1
+		Icon.Text = iconText
+		Icon.Font = Enum.Font.GothamBold
+		Icon.TextSize = 13
+		Icon.TextColor3 = Theme.Accent
+		Icon.TextXAlignment = Enum.TextXAlignment.Center
+		Icon.Parent = Btn
+	end
 
 	local Label = Instance.new("TextLabel")
 	Label.Size = UDim2.new(1, -24, 1, 0)
@@ -426,6 +582,74 @@ local function AddInput(parent, labelText, placeholderText, defaultVal, callback
 	end)
 
 	return TextBox
+end
+
+local function AddToggle(parent, labelText, defaultState, callback)
+	local state = defaultState and true or false
+
+	local Row = Instance.new("TextButton")
+	Row.Size = UDim2.new(1, -6, 0, 26)
+	Row.BackgroundColor3 = Theme.ElementBg
+	Row.Text = ""
+	Row.AutoButtonColor = false
+	Row.Parent = parent
+
+	Instance.new("UICorner", Row).CornerRadius = UDim.new(0, 5)
+	local Stroke = Instance.new("UIStroke", Row)
+	Stroke.Color = Theme.Border
+	Stroke.Thickness = 1
+
+	local Label = Instance.new("TextLabel")
+	Label.Size = UDim2.new(1, -46, 1, 0)
+	Label.Position = UDim2.new(0, 8, 0, 0)
+	Label.BackgroundTransparency = 1
+	Label.Text = labelText
+	Label.Font = Enum.Font.GothamMedium
+	Label.TextSize = 11
+	Label.TextColor3 = Theme.TextSecondary
+	Label.TextXAlignment = Enum.TextXAlignment.Left
+	Label.TextTruncate = Enum.TextTruncate.AtEnd
+	Label.Parent = Row
+
+	local Badge = Instance.new("TextLabel")
+	Badge.Size = UDim2.new(0, 32, 0, 16)
+	Badge.Position = UDim2.new(1, -38, 0.5, -8)
+	Badge.Font = Enum.Font.GothamBold
+	Badge.TextSize = 9
+	Badge.Parent = Row
+	Instance.new("UICorner", Badge).CornerRadius = UDim.new(0, 4)
+
+	local function refreshVisual()
+		if state then
+			Badge.Text = "ON"
+			Badge.BackgroundColor3 = Theme.Accent
+			Badge.TextColor3 = Theme.TextPrimary
+			Label.TextColor3 = Theme.TextPrimary
+		else
+			Badge.Text = "OFF"
+			Badge.BackgroundColor3 = Theme.SidebarBg
+			Badge.TextColor3 = Theme.TextMuted
+			Label.TextColor3 = Theme.TextSecondary
+		end
+	end
+
+	refreshVisual()
+
+	Row.MouseButton1Click:Connect(function()
+		state = not state
+		refreshVisual()
+		if callback then callback(state) end
+	end)
+
+	return {
+		Set = function(v)
+			state = v and true or false
+			refreshVisual()
+		end,
+		Get = function()
+			return state
+		end,
+	}
 end
 
 local function AddParagraph(parent, titleText, descText, accentColor)
@@ -606,7 +830,6 @@ local function AddKeybind(parent, labelText, defaultKeyName, callback)
 	end)
 end
 
--- Account for active UIScale when reading screen input positions
 local function GetEffectiveScale()
 	return MainScale and MainScale.Scale or 1
 end
@@ -2259,12 +2482,155 @@ local image_loader = drequire("modules.standard.universal_image_loader")
 local canvas_mod   = drequire("modules.drawme.canvas")
 local ui_log_updater = nil
 
+local fitMode = "Stretch"
+local safeDrawEnabled = false
+local lastCanvasSnapshot = nil
+local previewUpdater = nil
+
 local function log(msg, isWarn)
 	local text = string.format("[auto draw]: %s", msg)
 	if ui_log_updater then
 		ui_log_updater(msg, isWarn)
 	end
 	if isWarn then warn(text) else print(text) end
+end
+
+local function fetchAndDecodeImage(url)
+	if not url or url == "" then
+		return nil, nil, "url is empty"
+	end
+
+	log("fetching image...")
+	local success, result = pcall(function() return http_get(url) end)
+	if not success or not result then
+		return nil, nil, "http request failed"
+	end
+
+	local isValid, fileType = validate_image_data(result)
+	if not isValid then
+		return nil, nil, "invalid image data: " .. tostring(fileType)
+	end
+
+	if fileType ~= "PNG" and fileType ~= "JPG" then
+		return nil, nil, "unsupported format: " .. tostring(fileType)
+	end
+
+	if setthreadidentity then
+		pcall(setthreadidentity, 8)
+	end
+	log("parsing " .. fileType .. "...")
+
+	local loadOk, image = pcall(function()
+		return image_loader.load(result, fileType)
+	end)
+	if not loadOk or not image then
+		return nil, nil, "decode failed"
+	end
+
+	return image, fileType, nil
+end
+
+local function buildScaledPixelBuffer(image, dstWidth, dstHeight, mode, stepYieldFn)
+	local srcWidth, srcHeight = image.Width, image.Height
+	local pixelBuffer = buffer.create(dstWidth * dstHeight * 4)
+
+	local drawX, drawY, drawW, drawH = 0, 0, dstWidth, dstHeight
+	if mode == "Fit" then
+		local scale = math.min(dstWidth / srcWidth, dstHeight / srcHeight)
+		drawW = math.max(1, math.floor(srcWidth * scale + 0.5))
+		drawH = math.max(1, math.floor(srcHeight * scale + 0.5))
+		drawX = math.floor((dstWidth - drawW) * 0.5)
+		drawY = math.floor((dstHeight - drawH) * 0.5)
+	elseif mode == "Fill" then
+		local scale = math.max(dstWidth / srcWidth, dstHeight / srcHeight)
+		drawW = math.max(1, math.floor(srcWidth * scale + 0.5))
+		drawH = math.max(1, math.floor(srcHeight * scale + 0.5))
+		drawX = math.floor((dstWidth - drawW) * 0.5)
+		drawY = math.floor((dstHeight - drawH) * 0.5)
+	end
+
+	local pointer = 0
+	for y = 0, dstHeight - 1 do
+		for x = 0, dstWidth - 1 do
+			if x >= drawX and x < (drawX + drawW) and y >= drawY and y < (drawY + drawH) then
+				local u = (x - drawX + 0.5) / drawW
+				local v = (y - drawY + 0.5) / drawH
+				local sampleX = math.clamp(math.floor(u * srcWidth) + 1, 1, srcWidth)
+				local sampleY = math.clamp(math.floor(v * srcHeight) + 1, 1, srcHeight)
+				local color, alpha = image:GetPixel(sampleX, sampleY)
+				local aVal = alpha or 1
+				buffer.writeu8(pixelBuffer, pointer,     math.clamp(math.floor(color.R * 255 + 0.5), 0, 255))
+				buffer.writeu8(pixelBuffer, pointer + 1, math.clamp(math.floor(color.G * 255 + 0.5), 0, 255))
+				buffer.writeu8(pixelBuffer, pointer + 2, math.clamp(math.floor(color.B * 255 + 0.5), 0, 255))
+				buffer.writeu8(pixelBuffer, pointer + 3, math.clamp(math.floor(aVal * 255 + 0.5), 0, 255))
+			else
+				buffer.writeu8(pixelBuffer, pointer,     0)
+				buffer.writeu8(pixelBuffer, pointer + 1, 0)
+				buffer.writeu8(pixelBuffer, pointer + 2, 0)
+				buffer.writeu8(pixelBuffer, pointer + 3, 0)
+			end
+			pointer = pointer + 4
+		end
+		if stepYieldFn and (y % 16 == 15) then
+			stepYieldFn(y + 1, dstHeight)
+		end
+	end
+
+	return pixelBuffer
+end
+
+local function snapshotCanvas(targetImage)
+	if not targetImage or not targetImage.ReadPixelsBuffer then return nil end
+	local ok, snap = pcall(function()
+		return targetImage:ReadPixelsBuffer(Vector2.zero, targetImage.Size)
+	end)
+	if ok and snap then
+		return { Size = targetImage.Size, Buffer = snap }
+	end
+	return nil
+end
+
+local function clearCanvas()
+	local targetImage = canvas_mod.get_canvas()
+	if not targetImage then
+		log("canvas not found", true)
+		return
+	end
+	lastCanvasSnapshot = snapshotCanvas(targetImage)
+	local sz = targetImage.Size
+	local emptyBuf = buffer.create(sz.X * sz.Y * 4)
+	local ok, err = pcall(function()
+		targetImage:WritePixelsBuffer(Vector2.zero, sz, emptyBuf)
+	end)
+	if not ok then
+		log("clear error: " .. tostring(err), true)
+	else
+		log("canvas cleared", false)
+	end
+end
+
+local function undoCanvas()
+	if not lastCanvasSnapshot then
+		log("no canvas snapshot to undo", true)
+		return
+	end
+	local targetImage = canvas_mod.get_canvas()
+	if not targetImage then
+		log("canvas not found", true)
+		return
+	end
+	if targetImage.Size ~= lastCanvasSnapshot.Size then
+		log("canvas size changed; undo skipped", true)
+		return
+	end
+	local ok, err = pcall(function()
+		targetImage:WritePixelsBuffer(Vector2.zero, lastCanvasSnapshot.Size, lastCanvasSnapshot.Buffer)
+	end)
+	if not ok then
+		log("undo error: " .. tostring(err), true)
+	else
+		log("undid last canvas write", false)
+	end
 end
 
 local function draw_from_url(url)
@@ -2279,59 +2645,32 @@ local function draw_from_url(url)
 		return
 	end
 
-	log("fetching image...")
-	local success, result = pcall(function() return http_get(url) end)
-	if not success or not result then
-		log("http request failed", true)
-		return
-	end
-
-	local isValid, fileType = validate_image_data(result)
-	if not isValid then
-		log("invalid image data: " .. tostring(fileType), true)
-		return
-	end
-
-	if fileType ~= "PNG" and fileType ~= "JPG" then
-		log("unsupported format: " .. tostring(fileType), true)
+	local image, fileType, errMsg = fetchAndDecodeImage(url)
+	if not image then
+		log(tostring(errMsg), true)
 		return
 	end
 
 	local canvasSize = targetImage.Size
-
-	setthreadidentity(8)
-	log("parsing " .. fileType .. "...")
-
-	local image = image_loader.load(result, fileType)
 	local srcWidth, srcHeight = image.Width, image.Height
+	lastCanvasSnapshot = snapshotCanvas(targetImage)
 
-	log(string.format("resizing (%dx%d) -> canvas (%dx%d)", srcWidth, srcHeight, canvasSize.X, canvasSize.Y))
+	log(string.format("resizing (%dx%d) [%s] -> canvas (%dx%d)", srcWidth, srcHeight, fitMode, canvasSize.X, canvasSize.Y))
 
 	local dstWidth  = canvasSize.X
 	local dstHeight = canvasSize.Y
-	local bufferSize = dstWidth * dstHeight * 4
-	local pixelBuffer = buffer.create(bufferSize)
-	local ratioX = srcWidth / dstWidth
-	local ratioY = srcHeight / dstHeight
 
 	log("decoding and scaling pixels...")
-
-	local pointer = 0
-	for y = 1, dstHeight do
-		local sampleY = math.floor((y - 1) * ratioY) + 1
-		if sampleY > srcHeight then sampleY = srcHeight end
-		for x = 1, dstWidth do
-			local sampleX = math.floor((x - 1) * ratioX) + 1
-			if sampleX > srcWidth then sampleX = srcWidth end
-			local color, alpha = image:GetPixel(sampleX, sampleY)
-			local aVal = alpha or 1
-			buffer.writeu8(pixelBuffer, pointer,     math.floor(color.R * 255))
-			buffer.writeu8(pixelBuffer, pointer + 1, math.floor(color.G * 255))
-			buffer.writeu8(pixelBuffer, pointer + 2, math.floor(color.B * 255))
-			buffer.writeu8(pixelBuffer, pointer + 3, math.floor(aVal * 255))
-			pointer = pointer + 4
-		end
-	end
+	local pixelBuffer = buildScaledPixelBuffer(
+		image,
+		dstWidth,
+		dstHeight,
+		fitMode,
+		safeDrawEnabled and function(doneRows, totalRows)
+			log(string.format("safe draw: %d/%d rows", doneRows, totalRows), false)
+			task.wait()
+		end or nil
+	)
 
 	log("writing to canvas...")
 	local writeSuccess, writeErr = pcall(function()
@@ -2348,7 +2687,7 @@ end
 local pendingUrl = ""
 
 AddCategory("Main")
-local DrawPage = AddTab("draw", "✎", "draw")
+local DrawPage = AddTab("draw", "bi-palette", "draw")
 local DrawLeft, DrawRight = CreatePageColumns(DrawPage)
 
 AddSectionHeader(DrawLeft, "Canvas Upload")
@@ -2378,29 +2717,294 @@ AddParagraph(
 	Color3.fromRGB(224, 72, 72)
 )
 
-local PresetsPage = AddTab("presets", "▣", "presets")
-local PresetsLeft, PresetsRight = CreatePageColumns(PresetsPage)
+-- ==========================================
+-- IMAGE TAB (ALL FEATURES ENABLED)
+-- ==========================================
+local ImagePage = AddTab("image", "bi-file-earmark-image", "image")
+local ImageLeft, ImageRight = CreatePageColumns(ImagePage)
 
 local presets = {
-	{ Title = "Funny 1", Url = "https://i.pinimg.com/736x/80/a6/df/80a6dffab22056845659433e26fdf849.jpg" },
-	{ Title = "Funny 2", Url = "https://i.pinimg.com/736x/73/d0/cc/73d0cc55610480c7973d7eec2488546d.jpg" },
-	{ Title = "Funny 3", Url = "https://i.pinimg.com/736x/c9/b6/6d/c9b66dc9f604fb28007129ddd8cfc5c7.jpg" },
-	{ Title = "promo", Url = "https://i.postimg.cc/QdJJM7Qt/JOIN-CRED.png" },
+	{ Title = "Funny 3", Category = "Funny", Pinned = false, Url = "https://i.pinimg.com/736x/c9/b6/6d/c9b66dc9f604fb28007129ddd8cfc5c7.jpg" },
 }
 
-AddSectionHeader(PresetsLeft, "Preset Images")
-for i, preset in ipairs(presets) do
-	local targetCol = (i <= 2) and PresetsLeft or PresetsRight
-	if i == 3 then
-		AddSectionHeader(PresetsRight, "More Presets")
+local searchQuery = ""
+local activeFilter = "All"
+local selectedPresetTitle = "None"
+local rebuildPresetsFn = nil
+
+local function renderPreviewFromUrl(url, labelText)
+	if previewUpdater then
+		previewUpdater(url, labelText)
 	end
-	AddButton(targetCol, preset.Title, function()
-		pendingUrl = preset.Url
-		task.spawn(function()
-			draw_from_url(preset.Url)
-		end)
+end
+
+-- Left Column: Search, Filter, Fit Mode, Safe Draw, Canvas Actions, Save Custom
+AddSectionHeader(ImageLeft, "Search & Filter")
+AddInput(ImageLeft, "search presets", "type title...", "", function(text)
+	searchQuery = string.lower(text or "")
+	if rebuildPresetsFn then rebuildPresetsFn() end
+end)
+
+AddDropdown(ImageLeft, "Filter", { "All", "Pinned", "Funny" }, "All", function(opt)
+	activeFilter = opt
+	if rebuildPresetsFn then rebuildPresetsFn() end
+end)
+
+AddSectionHeader(ImageLeft, "Draw Options")
+AddDropdown(ImageLeft, "Fit Mode", { "Stretch", "Fit", "Fill" }, "Stretch", function(opt)
+	fitMode = opt
+	if pendingUrl ~= "" then
+		renderPreviewFromUrl(pendingUrl, selectedPresetTitle)
+	end
+end)
+
+AddToggle(ImageLeft, "Safe Draw", false, function(enabled)
+	safeDrawEnabled = enabled
+end)
+
+AddButton(ImageLeft, "Undo Last Draw", function()
+	undoCanvas()
+end)
+
+AddButton(ImageLeft, "Clear Canvas", function()
+	clearCanvas()
+end)
+
+local customPresetTitle = ""
+AddSectionHeader(ImageLeft, "Save URL Preset")
+AddInput(ImageLeft, "preset name", "e.g. Reaction 1", "", function(text)
+	customPresetTitle = text
+end)
+AddButton(ImageLeft, "Save Current URL", function()
+	if not pendingUrl or pendingUrl == "" then
+		log("enter an image url first", true)
+		return
+	end
+	local cleanTitle = (customPresetTitle and customPresetTitle ~= "") and customPresetTitle or ("Custom #" .. tostring(#presets + 1))
+	table.insert(presets, {
+		Title = cleanTitle,
+		Category = "All",
+		Pinned = true,
+		Url = pendingUrl,
+	})
+	selectedPresetTitle = cleanTitle
+	if rebuildPresetsFn then rebuildPresetsFn() end
+	log("saved preset: " .. cleanTitle, false)
+end)
+
+-- Right Column: Live EditableImage Preview + Dynamic Preset Cards
+AddSectionHeader(ImageRight, "Live Preview")
+
+local PreviewCard = Instance.new("Frame")
+PreviewCard.Size = UDim2.new(1, -6, 0, 128)
+PreviewCard.BackgroundColor3 = Theme.ElementBg
+PreviewCard.BorderSizePixel = 0
+PreviewCard.Parent = ImageRight
+Instance.new("UICorner", PreviewCard).CornerRadius = UDim.new(0, 6)
+local PreviewStroke = Instance.new("UIStroke", PreviewCard)
+PreviewStroke.Color = Theme.Border
+PreviewStroke.Thickness = 1
+
+local PreviewBox = Instance.new("ImageLabel")
+PreviewBox.Size = UDim2.new(0, 96, 0, 96)
+PreviewBox.Position = UDim2.new(0, 10, 0.5, -48)
+PreviewBox.BackgroundColor3 = Theme.MainBg
+PreviewBox.BorderSizePixel = 0
+PreviewBox.Parent = PreviewCard
+Instance.new("UICorner", PreviewBox).CornerRadius = UDim.new(0, 5)
+
+local previewEid = CreateEditableImageSafe(96, 96)
+if previewEid then
+	PreviewBox.ImageContent = Content.fromObject(previewEid)
+else
+	PreviewBox.Image = "rbxasset://textures/ui/GuiImagePlaceholder.png"
+end
+
+local PreviewInfo = Instance.new("TextLabel")
+PreviewInfo.Size = UDim2.new(1, -118, 0, 74)
+PreviewInfo.Position = UDim2.new(0, 114, 0, 12)
+PreviewInfo.BackgroundTransparency = 1
+PreviewInfo.Text = "No preview loaded\nTap Preview or Draw on a preset."
+PreviewInfo.Font = Enum.Font.GothamMedium
+PreviewInfo.TextSize = 10
+PreviewInfo.TextColor3 = Theme.TextSecondary
+PreviewInfo.TextXAlignment = Enum.TextXAlignment.Left
+PreviewInfo.TextYAlignment = Enum.TextYAlignment.Top
+PreviewInfo.TextWrapped = true
+PreviewInfo.Parent = PreviewCard
+
+local DrawSelectedBtn = Instance.new("TextButton")
+DrawSelectedBtn.Size = UDim2.new(1, -124, 0, 24)
+DrawSelectedBtn.Position = UDim2.new(0, 114, 1, -34)
+DrawSelectedBtn.BackgroundColor3 = Theme.Accent
+DrawSelectedBtn.Text = "Draw Previewed"
+DrawSelectedBtn.Font = Enum.Font.GothamSemibold
+DrawSelectedBtn.TextSize = 10
+DrawSelectedBtn.TextColor3 = Theme.TextPrimary
+DrawSelectedBtn.AutoButtonColor = false
+DrawSelectedBtn.Parent = PreviewCard
+Instance.new("UICorner", DrawSelectedBtn).CornerRadius = UDim.new(0, 5)
+
+DrawSelectedBtn.MouseButton1Click:Connect(function()
+	if pendingUrl == "" then
+		log("no image selected to draw", true)
+		return
+	end
+	task.spawn(function()
+		draw_from_url(pendingUrl)
+	end)
+end)
+
+previewUpdater = function(url, labelText)
+	pendingUrl = url
+	selectedPresetTitle = labelText or "Custom URL"
+	PreviewInfo.Text = string.format("Selected: %s\nMode: %s\nFetching preview...", selectedPresetTitle, fitMode)
+	task.spawn(function()
+		local img, fileType, errMsg = fetchAndDecodeImage(url)
+		if not img then
+			PreviewInfo.Text = string.format("Selected: %s\nError: %s", selectedPresetTitle, tostring(errMsg))
+			return
+		end
+		if previewEid then
+			local buf = buildScaledPixelBuffer(img, 96, 96, fitMode, nil)
+			pcall(function()
+				previewEid:WritePixelsBuffer(Vector2.zero, Vector2.new(96, 96), buf)
+			end)
+		end
+		PreviewInfo.Text = string.format(
+			"Selected: %s (%s)\nSource: %dx%d | Mode: %s",
+			selectedPresetTitle,
+			tostring(fileType),
+			img.Width,
+			img.Height,
+			fitMode
+		)
 	end)
 end
+
+AddSectionHeader(ImageRight, "Presets")
+
+local PresetContainer = Instance.new("Frame")
+PresetContainer.Size = UDim2.new(1, -6, 0, 0)
+PresetContainer.AutomaticSize = Enum.AutomaticSize.Y
+PresetContainer.BackgroundTransparency = 1
+PresetContainer.Parent = ImageRight
+
+local PresetListLayout = Instance.new("UIListLayout", PresetContainer)
+PresetListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+PresetListLayout.Padding = UDim.new(0, 5)
+
+rebuildPresetsFn = function()
+	for _, child in ipairs(PresetContainer:GetChildren()) do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+
+	-- Sort pinned items first while keeping order
+	local ordered = {}
+	for idx, item in ipairs(presets) do
+		table.insert(ordered, { item = item, idx = idx })
+	end
+	table.sort(ordered, function(a, b)
+		if (a.item.Pinned and true or false) ~= (b.item.Pinned and true or false) then
+			return a.item.Pinned and true or false
+		end
+		return a.idx < b.idx
+	end)
+
+	local shownCount = 0
+	for _, entry in ipairs(ordered) do
+		local preset = entry.item
+		local titleMatch = (searchQuery == "") or string.find(string.lower(preset.Title), searchQuery, 1, true) ~= nil
+		local catMatch =
+			(activeFilter == "All") or
+			(activeFilter == "Pinned" and preset.Pinned) or
+			(preset.Category == activeFilter)
+
+		if titleMatch and catMatch then
+			shownCount = shownCount + 1
+			local Row = Instance.new("Frame")
+			Row.Size = UDim2.new(1, 0, 0, 28)
+			Row.BackgroundColor3 = Theme.ElementBg
+			Row.BorderSizePixel = 0
+			Row.LayoutOrder = shownCount
+			Row.Parent = PresetContainer
+			Instance.new("UICorner", Row).CornerRadius = UDim.new(0, 5)
+			local RowStroke = Instance.new("UIStroke", Row)
+			RowStroke.Color = Theme.Border
+			RowStroke.Thickness = 1
+
+			local PinBtn = Instance.new("TextButton")
+			PinBtn.Size = UDim2.new(0, 24, 0, 22)
+			PinBtn.Position = UDim2.new(0, 3, 0.5, -11)
+			PinBtn.BackgroundColor3 = Theme.SidebarBg
+			PinBtn.Text = preset.Pinned and "★" or "☆"
+			PinBtn.Font = Enum.Font.GothamBold
+			PinBtn.TextSize = 11
+			PinBtn.TextColor3 = preset.Pinned and Theme.Accent or Theme.TextMuted
+			PinBtn.AutoButtonColor = false
+			PinBtn.Parent = Row
+			Instance.new("UICorner", PinBtn).CornerRadius = UDim.new(0, 4)
+
+			PinBtn.MouseButton1Click:Connect(function()
+				preset.Pinned = not preset.Pinned
+				rebuildPresetsFn()
+			end)
+
+			local NameBtn = Instance.new("TextButton")
+			NameBtn.Size = UDim2.new(1, -86, 1, 0)
+			NameBtn.Position = UDim2.new(0, 30, 0, 0)
+			NameBtn.BackgroundTransparency = 1
+			NameBtn.Text = preset.Title
+			NameBtn.Font = Enum.Font.GothamMedium
+			NameBtn.TextSize = 11
+			NameBtn.TextColor3 = Theme.TextPrimary
+			NameBtn.TextXAlignment = Enum.TextXAlignment.Left
+			NameBtn.TextTruncate = Enum.TextTruncate.AtEnd
+			NameBtn.AutoButtonColor = false
+			NameBtn.Parent = Row
+
+			NameBtn.MouseButton1Click:Connect(function()
+				renderPreviewFromUrl(preset.Url, preset.Title)
+			end)
+
+			local DrawBtn = Instance.new("TextButton")
+			DrawBtn.Size = UDim2.new(0, 50, 0, 20)
+			DrawBtn.Position = UDim2.new(1, -54, 0.5, -10)
+			DrawBtn.BackgroundColor3 = Theme.Accent
+			DrawBtn.Text = "Draw"
+			DrawBtn.Font = Enum.Font.GothamSemibold
+			DrawBtn.TextSize = 10
+			DrawBtn.TextColor3 = Theme.TextPrimary
+			DrawBtn.AutoButtonColor = false
+			DrawBtn.Parent = Row
+			Instance.new("UICorner", DrawBtn).CornerRadius = UDim.new(0, 4)
+
+			DrawBtn.MouseButton1Click:Connect(function()
+				pendingUrl = preset.Url
+				selectedPresetTitle = preset.Title
+				task.spawn(function()
+					draw_from_url(preset.Url)
+				end)
+			end)
+		end
+	end
+
+	if shownCount == 0 then
+		local EmptyLbl = Instance.new("TextLabel")
+		EmptyLbl.Size = UDim2.new(1, 0, 0, 24)
+		EmptyLbl.BackgroundTransparency = 1
+		EmptyLbl.Text = "No matching presets"
+		EmptyLbl.Font = Enum.Font.GothamMedium
+		EmptyLbl.TextSize = 10
+		EmptyLbl.TextColor3 = Theme.TextMuted
+		EmptyLbl.LayoutOrder = 1
+		EmptyLbl.Parent = PresetContainer
+	end
+end
+
+rebuildPresetsFn()
 
 -- ==========================================
 -- SETTING TAB (OPTIONS 1-5 REMOVED, SCALE WORKING)
