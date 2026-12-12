@@ -1,4 +1,4 @@
---by kanl
+--by finn
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -2647,25 +2647,6 @@ local function snapshotCanvas(targetImage)
 	return nil
 end
 
-local function clearCanvas()
-	local targetImage = canvas_mod.get_canvas()
-	if not targetImage then
-		log("canvas not found", true)
-		return
-	end
-	lastCanvasSnapshot = snapshotCanvas(targetImage)
-	local sz = targetImage.Size
-	local emptyBuf = buffer.create(sz.X * sz.Y * 4)
-	local ok, err = pcall(function()
-		targetImage:WritePixelsBuffer(Vector2.zero, sz, emptyBuf)
-	end)
-	if not ok then
-		log("clear error: " .. tostring(err), true)
-	else
-		log("canvas cleared", false)
-	end
-end
-
 local function undoCanvas()
 	if not lastCanvasSnapshot then
 		log("no canvas snapshot to undo", true)
@@ -2744,17 +2725,17 @@ end
 
 local pendingUrl = ""
 local selectedPresetTitle = "None"
-local imageUrlBox = nil
-local previewToken = 0
-local lastAutoSignature = ""
+local urlInputBox = nil
+local previewResetFn = nil
 
-local function clearPendingUrl()
+local function clearUrlValue()
 	pendingUrl = ""
 	selectedPresetTitle = "None"
-	lastAutoSignature = ""
-	previewToken = previewToken + 1
-	if imageUrlBox then
-		imageUrlBox.Text = ""
+	if urlInputBox then
+		urlInputBox.Text = ""
+	end
+	if previewResetFn then
+		previewResetFn()
 	end
 	log("url cleared", false)
 end
@@ -2764,7 +2745,7 @@ local DrawPage = AddTab("draw", "bi-palette", "draw")
 local DrawLeft, DrawRight = CreatePageColumns(DrawPage)
 
 AddSectionHeader(DrawLeft, "Canvas Upload")
-imageUrlBox = AddInput(DrawLeft, "image url", "https://example.com/image.png", "", function(input)
+urlInputBox = AddInput(DrawLeft, "image url", "https://example.com/image.png", "", function(input)
 	pendingUrl = input
 end)
 AddButton(DrawLeft, "Upload", function()
@@ -2773,7 +2754,7 @@ AddButton(DrawLeft, "Upload", function()
 	end)
 end)
 AddButton(DrawLeft, "Clear URL", function()
-	clearPendingUrl()
+	clearUrlValue()
 end)
 
 AddSectionHeader(DrawRight, "Status & Log")
@@ -2794,7 +2775,7 @@ AddParagraph(
 )
 
 -- ==========================================
--- IMAGE TAB (LIVE PREVIEW + DELETE + COPY/LOAD)
+-- IMAGE TAB (LIVE PREVIEW + URL CLEAR + DELETE + COPY/LOAD)
 -- ==========================================
 local ImagePage = AddTab("image", "bi-file-earmark-image", "image")
 local ImageLeft, ImageRight = CreatePageColumns(ImagePage)
@@ -2807,6 +2788,8 @@ local searchQuery = ""
 local activeFilter = "All"
 local rebuildPresetsFn = nil
 local previewUpdater = nil
+local previewToken = 0
+local lastAutoSignature = ""
 
 local function renderPreviewFromUrl(url, labelText)
 	if not previewUpdater then return end
@@ -2919,7 +2902,7 @@ AddButton(ImageLeft, "Undo Last Draw", function()
 end)
 
 AddButton(ImageLeft, "Clear URL", function()
-	clearPendingUrl()
+	clearUrlValue()
 end)
 
 local customPresetTitle = ""
@@ -3009,7 +2992,7 @@ local PreviewInfo = Instance.new("TextLabel")
 PreviewInfo.Size = UDim2.new(1, -118, 0, 74)
 PreviewInfo.Position = UDim2.new(0, 114, 0, 12)
 PreviewInfo.BackgroundTransparency = 1
-PreviewInfo.Text = "No preview loaded\nWaiting for URL or preset..."
+PreviewInfo.Text = "No preview loaded\nEnter a URL or select a preset."
 PreviewInfo.Font = Enum.Font.GothamMedium
 PreviewInfo.TextSize = 10
 PreviewInfo.TextColor3 = Theme.TextSecondary
@@ -3017,6 +3000,19 @@ PreviewInfo.TextXAlignment = Enum.TextXAlignment.Left
 PreviewInfo.TextYAlignment = Enum.TextYAlignment.Top
 PreviewInfo.TextWrapped = true
 PreviewInfo.Parent = PreviewCard
+
+previewResetFn = function()
+	previewToken = previewToken + 1
+	lastAutoSignature = ""
+	PreviewInfo.Text = "No preview loaded\nEnter a URL or select a preset."
+	if useEditablePreview and previewEid then
+		pcall(function()
+			previewEid:WritePixelsBuffer(Vector2.zero, Vector2.new(96, 96), buffer.create(96 * 96 * 4))
+		end)
+	else
+		PreviewBox.Image = "rbxasset://textures/ui/GuiImagePlaceholder.png"
+	end
+end
 
 local DrawSelectedBtn = Instance.new("TextButton")
 DrawSelectedBtn.Size = UDim2.new(1, -124, 0, 24)
