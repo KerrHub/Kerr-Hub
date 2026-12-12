@@ -1,4 +1,4 @@
---by finn
+--by kanl
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -314,7 +314,7 @@ BrandLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 BrandLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 BrandLayout.SortOrder = Enum.SortOrder.LayoutOrder
 BrandLayout.Padding = UDim.new(0, 5)
-BrandLayout.Parent = BrandHolder
+BrandHolder.Parent = BrandHolder
 
 local BrandKerr = Instance.new("TextLabel")
 BrandKerr.Name = "BrandKerr"
@@ -2744,13 +2744,27 @@ end
 
 local pendingUrl = ""
 local selectedPresetTitle = "None"
+local imageUrlBox = nil
+local previewToken = 0
+local lastAutoSignature = ""
+
+local function clearPendingUrl()
+	pendingUrl = ""
+	selectedPresetTitle = "None"
+	lastAutoSignature = ""
+	previewToken = previewToken + 1
+	if imageUrlBox then
+		imageUrlBox.Text = ""
+	end
+	log("url cleared", false)
+end
 
 AddCategory("Main")
 local DrawPage = AddTab("draw", "bi-palette", "draw")
 local DrawLeft, DrawRight = CreatePageColumns(DrawPage)
 
 AddSectionHeader(DrawLeft, "Canvas Upload")
-AddInput(DrawLeft, "image url", "https://example.com/image.png", "", function(input)
+imageUrlBox = AddInput(DrawLeft, "image url", "https://example.com/image.png", "", function(input)
 	pendingUrl = input
 end)
 AddButton(DrawLeft, "Upload", function()
@@ -2758,8 +2772,8 @@ AddButton(DrawLeft, "Upload", function()
 		draw_from_url(pendingUrl)
 	end)
 end)
-AddButton(DrawLeft, "Clear Canvas", function()
-	clearCanvas()
+AddButton(DrawLeft, "Clear URL", function()
+	clearPendingUrl()
 end)
 
 AddSectionHeader(DrawRight, "Status & Log")
@@ -2780,7 +2794,7 @@ AddParagraph(
 )
 
 -- ==========================================
--- IMAGE TAB (AUTO 2.0s PREVIEW + DELETE + COPY/LOAD)
+-- IMAGE TAB (LIVE PREVIEW + DELETE + COPY/LOAD)
 -- ==========================================
 local ImagePage = AddTab("image", "bi-file-earmark-image", "image")
 local ImageLeft, ImageRight = CreatePageColumns(ImagePage)
@@ -2793,8 +2807,6 @@ local searchQuery = ""
 local activeFilter = "All"
 local rebuildPresetsFn = nil
 local previewUpdater = nil
-local previewToken = 0
-local lastAutoSignature = ""
 
 local function renderPreviewFromUrl(url, labelText)
 	if not previewUpdater then return end
@@ -2906,8 +2918,8 @@ AddButton(ImageLeft, "Undo Last Draw", function()
 	undoCanvas()
 end)
 
-AddButton(ImageLeft, "Clear Canvas", function()
-	clearCanvas()
+AddButton(ImageLeft, "Clear URL", function()
+	clearPendingUrl()
 end)
 
 local customPresetTitle = ""
@@ -2960,7 +2972,7 @@ AddButton(ImageLeft, "Load Presets String", function()
 	loadPresetsFromString(sourceStr)
 end)
 
-AddSectionHeader(ImageRight, "Live Preview (Auto 2.0s)")
+AddSectionHeader(ImageRight, "Live Preview")
 
 local PreviewCard = Instance.new("Frame")
 PreviewCard.Size = UDim2.new(1, -6, 0, 128)
@@ -2997,7 +3009,7 @@ local PreviewInfo = Instance.new("TextLabel")
 PreviewInfo.Size = UDim2.new(1, -118, 0, 74)
 PreviewInfo.Position = UDim2.new(0, 114, 0, 12)
 PreviewInfo.BackgroundTransparency = 1
-PreviewInfo.Text = "Auto preview active (2.0s)\nWaiting for URL or preset..."
+PreviewInfo.Text = "No preview loaded\nWaiting for URL or preset..."
 PreviewInfo.Font = Enum.Font.GothamMedium
 PreviewInfo.TextSize = 10
 PreviewInfo.TextColor3 = Theme.TextSecondary
@@ -3035,7 +3047,7 @@ previewUpdater = function(url, labelText, token)
 	pendingUrl = url
 	selectedPresetTitle = labelText or "Custom URL"
 	lastAutoSignature = tostring(pendingUrl) .. "|" .. tostring(fitMode) .. "|" .. tostring(qualityMode)
-	PreviewInfo.Text = string.format("Auto [2.0s]: %s\nMode: %s | Q: %s\nLoading preview...", selectedPresetTitle, fitMode, qualityMode)
+	PreviewInfo.Text = string.format("Preview: %s\nMode: %s | Q: %s\nLoading preview...", selectedPresetTitle, fitMode, qualityMode)
 
 	if not useEditablePreview then
 		PreviewBox.Image = GetImageAsset(url, "kerr_hub_preview_cache.img")
@@ -3047,7 +3059,7 @@ previewUpdater = function(url, labelText, token)
 		if token and token ~= previewToken then return end
 
 		if not img then
-			PreviewInfo.Text = string.format("Auto [2.0s]: %s\nInfo: %s", selectedPresetTitle, tostring(errMsg))
+			PreviewInfo.Text = string.format("Preview: %s\nInfo: %s", selectedPresetTitle, tostring(errMsg))
 			return
 		end
 
@@ -3068,7 +3080,7 @@ previewUpdater = function(url, labelText, token)
 		end
 
 		PreviewInfo.Text = string.format(
-			"Auto [2.0s]: %s (%s)\nSource: %dx%d | %s / %s",
+			"Preview: %s (%s)\nSource: %dx%d | %s / %s",
 			selectedPresetTitle,
 			tostring(fileType),
 			img.Width,
