@@ -1,4 +1,4 @@
---by kanl
+--by finn
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -23,6 +23,7 @@ local Theme = {
 }
 
 local LOGO_URL = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/2f08b843f04c28f61a85d3f16544539e.jpg"
+local PRESET_SAVE_FILE = "kerrhub_drawme_presets.json"
 
 local function GetImageAsset(url, fileName)
 	if not url or url == "" then
@@ -243,12 +244,14 @@ local OpenStroke = Instance.new("UIStroke", OpenBtn)
 OpenStroke.Color = Theme.Accent
 OpenStroke.Thickness = 2
 
+local activeToggleKey = Enum.KeyCode.RightShift
+
 OpenBtn.MouseButton1Click:Connect(function()
 	MainFrame.Visible = not MainFrame.Visible
 end)
 
 UserInputService.InputBegan:Connect(function(input, gpe)
-	if not gpe and input.KeyCode == Enum.KeyCode.RightShift then
+	if not gpe and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == activeToggleKey then
 		MainFrame.Visible = not MainFrame.Visible
 	end
 end)
@@ -2471,13 +2474,32 @@ end
 
 local function http_get(url)
 	local request_func = (syn and syn.request) or (http and http.request) or http_request or (fluxus and fluxus.request) or request
-	if request_func then
-		local response = request_func({Url = url, Method = "GET"})
-		if response.StatusCode == 200 then return response.Body end
-	else
-		return game:HttpGet(url)
+	local lastErr = nil
+	for attempt = 1, 3 do
+		local ok, res = pcall(function()
+			if request_func then
+				local response = request_func({ Url = url, Method = "GET" })
+				if response and response.StatusCode == 200 and response.Body and #response.Body > 0 then
+					return response.Body
+				end
+				error("HTTP status " .. tostring(response and response.StatusCode))
+			else
+				local body = game:HttpGet(url)
+				if body and #body > 0 then
+					return body
+				end
+				error("Empty HttpGet body")
+			end
+		end)
+		if ok and res then
+			return res
+		end
+		lastErr = tostring(res)
+		if attempt < 3 then
+			task.wait(0.35 * attempt)
+		end
 	end
-	return nil
+	error(lastErr or "HTTP request failed after retries")
 end
 
 local function validate_image_data(data)
@@ -2494,6 +2516,18 @@ local ui_log_updater = nil
 local fitMode = "Stretch"
 local qualityMode = "Balanced"
 local safeDrawEnabled = false
+local chunkRowsPerFrame = 0
+local brightnessVal = 0
+local contrastVal = 0
+local grayscaleEnabled = false
+local invertEnabled = false
+local alphaCutoff = 0
+local flipHorizontal = false
+local flipVertical = false
+local rotationQuarterTurns = 0
+local zoomFactor = 1.0
+local panXPercent = 0
+local panYPercent = 0
 local lastCanvasSnapshot = nil
 
 local function log(msg, isWarn)
@@ -2539,24 +2573,89 @@ local function fetchAndDecodeImage(url)
 	return image, fileType, nil
 end
 
-local function sampleBilinear(image, fx, fy)
+local function sampleOrientedPixel(image, sx, sy)
 	local w, h = image.Width, image.Height
-	if w <= 1 and h <= 1 then
-		local c, a = image:GetPixel(1, 1)
+	local cx = math.clamp(sx, 1, w)
+	local cy = math.clamp(sy, 1, h)
+
+	local rot = rotationQuarterTurns % 4
+	local rx, ry = cx, cy
+	if rot == 1 then
+		rx = cy
+		ry = w - cx + 1
+	elseif rot == 2 then
+		rx = w - cx + 1
+		ry = h - cy + 1
+	elseif rot == 3 then
+		rx = h - cy + 1
+		ry = cx
+	end
+
+	if flipHorizontal then
+		rx = w - rx + 1
+	end
+	if flipVertical then
+		ry = h - ry + 1
+	end
+
+	return image:GetPixel(math.clamp(rx, 1, w), math.clamp(ry, 1, h))
+end
+
+local function getOrientedDimensions(image)
+	local rot = rotationQuarterTurns % 4
+	if rot == 1 or rot == 3 then
+		return image.Height, image.Width
+	end
+	return image.Width, image.Height
+end
+
+local function applyColorAdjustments(r, g, b)
+	local brightShift = brightnessVal / 100
+	local cNorm = contrastVal / 100
+	local contrastFactor = (259 * (cNorm * 255 + 255)) / (255 * (259 - cNorm * 255))
+
+	local function adjustChannel(ch)
+		local v = ch + brightShift
+		v = contrastFactor * (v - 0.5) + 0.5
+		return math.clamp(v, 0, 1)
+	end
+
+	local nr = adjustChannel(r)
+	local ng = adjustChannel(g)
+	local nb = adjustChannel(b)
+
+	if grayscaleEnabled then
+		local lum = 0.299 * nr + 0.587 * ng + 0.114 * nb
+		nr, ng, nb = lum, lum, lum
+	end
+
+	if invertEnabled then
+		nr = 1 - nr
+		ng = 1 - ng
+		nb = 1 - nb
+	end
+
+	return nr, ng, nb
+end
+
+local function sampleBilinear(image, fx, fy)
+	local srcW, srcH = getOrientedDimensions(image)
+	if srcW <= 1 and srcH <= 1 then
+		local c, a = sampleOrientedPixel(image, 1, 1)
 		return c, (a or 1)
 	end
 
-	local x0 = math.clamp(math.floor(fx), 1, w)
-	local y0 = math.clamp(math.floor(fy), 1, h)
-	local x1 = math.clamp(x0 + 1, 1, w)
-	local y1 = math.clamp(y0 + 1, 1, h)
+	local x0 = math.clamp(math.floor(fx), 1, srcW)
+	local y0 = math.clamp(math.floor(fy), 1, srcH)
+	local x1 = math.clamp(x0 + 1, 1, srcW)
+	local y1 = math.clamp(y0 + 1, 1, srcH)
 	local tx = math.clamp(fx - x0, 0, 1)
 	local ty = math.clamp(fy - y0, 0, 1)
 
-	local c00, a00 = image:GetPixel(x0, y0)
-	local c10, a10 = image:GetPixel(x1, y0)
-	local c01, a01 = image:GetPixel(x0, y1)
-	local c11, a11 = image:GetPixel(x1, y1)
+	local c00, a00 = sampleOrientedPixel(image, x0, y0)
+	local c10, a10 = sampleOrientedPixel(image, x1, y0)
+	local c01, a01 = sampleOrientedPixel(image, x0, y1)
+	local c11, a11 = sampleOrientedPixel(image, x1, y1)
 
 	local topR = c00.R + (c10.R - c00.R) * tx
 	local topG = c00.G + (c10.G - c00.G) * tx
@@ -2576,27 +2675,30 @@ local function sampleBilinear(image, fx, fy)
 	return Color3.new(math.clamp(r, 0, 1), math.clamp(g, 0, 1), math.clamp(b, 0, 1)), math.clamp(a, 0, 1)
 end
 
-local function buildScaledPixelBuffer(image, dstWidth, dstHeight, mode, quality, stepYieldFn)
-	local srcWidth, srcHeight = image.Width, image.Height
-	local pixelBuffer = buffer.create(dstWidth * dstHeight * 4)
+local function buildScaledPixelBuffer(image, dstWidth, dstHeight, mode, quality, stepYieldFn, baseBuffer)
+	local srcWidth, srcHeight = getOrientedDimensions(image)
+	local pixelBuffer = baseBuffer or buffer.create(dstWidth * dstHeight * 4)
 
-	local drawX, drawY, drawW, drawH = 0, 0, dstWidth, dstHeight
+	local baseW, baseH = dstWidth, dstHeight
 	if mode == "Fit" then
 		local scale = math.min(dstWidth / srcWidth, dstHeight / srcHeight)
-		drawW = math.max(1, math.floor(srcWidth * scale + 0.5))
-		drawH = math.max(1, math.floor(srcHeight * scale + 0.5))
-		drawX = math.floor((dstWidth - drawW) * 0.5)
-		drawY = math.floor((dstHeight - drawH) * 0.5)
+		baseW = math.max(1, math.floor(srcWidth * scale + 0.5))
+		baseH = math.max(1, math.floor(srcHeight * scale + 0.5))
 	elseif mode == "Fill" then
 		local scale = math.max(dstWidth / srcWidth, dstHeight / srcHeight)
-		drawW = math.max(1, math.floor(srcWidth * scale + 0.5))
-		drawH = math.max(1, math.floor(srcHeight * scale + 0.5))
-		drawX = math.floor((dstWidth - drawW) * 0.5)
-		drawY = math.floor((dstHeight - drawH) * 0.5)
+		baseW = math.max(1, math.floor(srcWidth * scale + 0.5))
+		baseH = math.max(1, math.floor(srcHeight * scale + 0.5))
 	end
 
+	local drawW = math.max(1, baseW * zoomFactor)
+	local drawH = math.max(1, baseH * zoomFactor)
+	local panOffsetX = (panXPercent / 100) * (dstWidth * 0.5)
+	local panOffsetY = (panYPercent / 100) * (dstHeight * 0.5)
+	local drawX = (dstWidth - drawW) * 0.5 + panOffsetX
+	local drawY = (dstHeight - drawH) * 0.5 + panOffsetY
+
 	local useBilinear = (quality == "High")
-	local yieldStride = (quality == "Fast") and 32 or 16
+	local yieldStride = (chunkRowsPerFrame > 0) and chunkRowsPerFrame or ((quality == "Fast") and 32 or 16)
 	local pointer = 0
 
 	for y = 0, dstHeight - 1 do
@@ -2612,15 +2714,25 @@ local function buildScaledPixelBuffer(image, dstWidth, dstHeight, mode, quality,
 				else
 					local sampleX = math.clamp(math.floor(u * srcWidth) + 1, 1, srcWidth)
 					local sampleY = math.clamp(math.floor(v * srcHeight) + 1, 1, srcHeight)
-					local rawC, rawA = image:GetPixel(sampleX, sampleY)
+					local rawC, rawA = sampleOrientedPixel(image, sampleX, sampleY)
 					color = rawC
 					aVal = rawA or 1
 				end
-				buffer.writeu8(pixelBuffer, pointer,     math.clamp(math.floor(color.R * 255 + 0.5), 0, 255))
-				buffer.writeu8(pixelBuffer, pointer + 1, math.clamp(math.floor(color.G * 255 + 0.5), 0, 255))
-				buffer.writeu8(pixelBuffer, pointer + 2, math.clamp(math.floor(color.B * 255 + 0.5), 0, 255))
-				buffer.writeu8(pixelBuffer, pointer + 3, math.clamp(math.floor(aVal * 255 + 0.5), 0, 255))
-			else
+
+				local alphaByte = math.clamp(math.floor(aVal * 255 + 0.5), 0, 255)
+				if alphaByte >= alphaCutoff then
+					local ar, ag, ab = applyColorAdjustments(color.R, color.G, color.B)
+					buffer.writeu8(pixelBuffer, pointer,     math.clamp(math.floor(ar * 255 + 0.5), 0, 255))
+					buffer.writeu8(pixelBuffer, pointer + 1, math.clamp(math.floor(ag * 255 + 0.5), 0, 255))
+					buffer.writeu8(pixelBuffer, pointer + 2, math.clamp(math.floor(ab * 255 + 0.5), 0, 255))
+					buffer.writeu8(pixelBuffer, pointer + 3, alphaByte)
+				elseif not baseBuffer then
+					buffer.writeu8(pixelBuffer, pointer,     0)
+					buffer.writeu8(pixelBuffer, pointer + 1, 0)
+					buffer.writeu8(pixelBuffer, pointer + 2, 0)
+					buffer.writeu8(pixelBuffer, pointer + 3, 0)
+				end
+			elseif not baseBuffer then
 				buffer.writeu8(pixelBuffer, pointer,     0)
 				buffer.writeu8(pixelBuffer, pointer + 1, 0)
 				buffer.writeu8(pixelBuffer, pointer + 2, 0)
@@ -2645,25 +2757,6 @@ local function snapshotCanvas(targetImage)
 		return { Size = targetImage.Size, Buffer = snap }
 	end
 	return nil
-end
-
-local function clearCanvas()
-	local targetImage = canvas_mod.get_canvas()
-	if not targetImage then
-		log("canvas not found", true)
-		return
-	end
-	lastCanvasSnapshot = snapshotCanvas(targetImage)
-	local sz = targetImage.Size
-	local emptyBuf = buffer.create(sz.X * sz.Y * 4)
-	local ok, err = pcall(function()
-		targetImage:WritePixelsBuffer(Vector2.zero, sz, emptyBuf)
-	end)
-	if not ok then
-		log("clear error: " .. tostring(err), true)
-	else
-		log("canvas cleared", false)
-	end
 end
 
 local function undoCanvas()
@@ -2709,13 +2802,20 @@ local function draw_from_url(url)
 	end
 
 	local canvasSize = targetImage.Size
-	local srcWidth, srcHeight = image.Width, image.Height
+	local srcWidth, srcHeight = getOrientedDimensions(image)
 	lastCanvasSnapshot = snapshotCanvas(targetImage)
+
+	local baseBuf = nil
+	if alphaCutoff > 0 and lastCanvasSnapshot and lastCanvasSnapshot.Buffer then
+		baseBuf = buffer.create(canvasSize.X * canvasSize.Y * 4)
+		buffer.copy(baseBuf, 0, lastCanvasSnapshot.Buffer, 0, canvasSize.X * canvasSize.Y * 4)
+	end
 
 	log(string.format("resizing (%dx%d) [%s/%s] -> canvas (%dx%d)", srcWidth, srcHeight, fitMode, qualityMode, canvasSize.X, canvasSize.Y))
 
 	local dstWidth  = canvasSize.X
 	local dstHeight = canvasSize.Y
+	local shouldYield = safeDrawEnabled or (chunkRowsPerFrame > 0)
 
 	log("decoding and scaling pixels...")
 	local pixelBuffer = buildScaledPixelBuffer(
@@ -2724,10 +2824,11 @@ local function draw_from_url(url)
 		dstHeight,
 		fitMode,
 		qualityMode,
-		safeDrawEnabled and function(doneRows, totalRows)
-			log(string.format("safe draw: %d/%d rows", doneRows, totalRows), false)
+		shouldYield and function(doneRows, totalRows)
+			log(string.format("drawing: %d/%d rows", doneRows, totalRows), false)
 			task.wait()
-		end or nil
+		end or nil,
+		baseBuf
 	)
 
 	log("writing to canvas...")
@@ -2744,14 +2845,33 @@ end
 
 local pendingUrl = ""
 local selectedPresetTitle = "None"
+local urlInputBox = nil
 
 AddCategory("Main")
 local DrawPage = AddTab("draw", "bi-palette", "draw")
 local DrawLeft, DrawRight = CreatePageColumns(DrawPage)
 
 AddSectionHeader(DrawLeft, "Canvas Upload")
-AddInput(DrawLeft, "image url", "https://example.com/image.png", "", function(input)
+urlInputBox = AddInput(DrawLeft, "image url", "https://example.com/image.png", "", function(input)
 	pendingUrl = input
+end)
+AddButton(DrawLeft, "Paste URL", function()
+	local clipFn = getclipboard or fromclipboard or (get_clipboard and get_clipboard)
+	if type(clipFn) ~= "function" then
+		log("clipboard read not supported", true)
+		return
+	end
+	local ok, clipText = pcall(clipFn)
+	if ok and type(clipText) == "string" and clipText ~= "" then
+		local trimmed = clipText:match("^%s*(.-)%s*$")
+		pendingUrl = trimmed
+		if urlInputBox then
+			urlInputBox.Text = trimmed
+		end
+		log("pasted url from clipboard", false)
+	else
+		log("clipboard empty or unreadable", true)
+	end
 end)
 AddButton(DrawLeft, "Upload", function()
 	task.spawn(function()
@@ -2769,15 +2889,9 @@ AddParagraph(
 	"Image types - .jpg, .jpeg, .png, .webp",
 	Color3.fromRGB(67, 181, 129)
 )
-AddParagraph(
-	DrawRight,
-	"warning",
-	"Don’t upload any 18+ or NSFW images to the canvas. That includes all adult content. Doing so can get you banned.",
-	Color3.fromRGB(224, 72, 72)
-)
 
 -- ==========================================
--- IMAGE TAB (AUTO 2.0s PREVIEW + DELETE + COPY/LOAD)
+-- IMAGE TAB (LIVE PREVIEW + ADJUST + TRANSFORM + PRESETS)
 -- ==========================================
 local ImagePage = AddTab("image", "bi-file-earmark-image", "image")
 local ImageLeft, ImageRight = CreatePageColumns(ImagePage)
@@ -2792,6 +2906,25 @@ local rebuildPresetsFn = nil
 local previewUpdater = nil
 local previewToken = 0
 local lastAutoSignature = ""
+
+local function getTransformSignature()
+	return table.concat({
+		tostring(pendingUrl),
+		tostring(fitMode),
+		tostring(qualityMode),
+		tostring(brightnessVal),
+		tostring(contrastVal),
+		tostring(grayscaleEnabled),
+		tostring(invertEnabled),
+		tostring(alphaCutoff),
+		tostring(flipHorizontal),
+		tostring(flipVertical),
+		tostring(rotationQuarterTurns % 4),
+		tostring(zoomFactor),
+		tostring(panXPercent),
+		tostring(panYPercent),
+	}, "|")
+end
 
 local function renderPreviewFromUrl(url, labelText)
 	if not previewUpdater then return end
@@ -2828,16 +2961,26 @@ local function encodePresetsString()
 	return ok and encoded or nil
 end
 
-local function loadPresetsFromString(rawStr)
+local function persistPresetsAuto()
+	if not writefile then return end
+	local str = encodePresetsString()
+	if str then
+		pcall(function()
+			writefile(PRESET_SAVE_FILE, str)
+		end)
+	end
+end
+
+local function loadPresetsFromString(rawStr, silent)
 	if not rawStr or rawStr:match("^%s*$") then
-		log("preset string is empty", true)
+		if not silent then log("preset string is empty", true) end
 		return
 	end
 	local decodeOk, decoded = pcall(function()
 		return HttpService:JSONDecode(rawStr)
 	end)
 	if not decodeOk or type(decoded) ~= "table" then
-		log("invalid presets JSON string", true)
+		if not silent then log("invalid presets JSON string", true) end
 		return
 	end
 
@@ -2866,7 +3009,18 @@ local function loadPresetsFromString(rawStr)
 	end
 
 	if rebuildPresetsFn then rebuildPresetsFn() end
-	log(string.format("loaded %d new preset(s)", addedCount), addedCount == 0)
+	if not silent then
+		log(string.format("loaded %d new preset(s)", addedCount), addedCount == 0)
+	end
+end
+
+if isfile and readfile then
+	pcall(function()
+		if isfile(PRESET_SAVE_FILE) then
+			local savedRaw = readfile(PRESET_SAVE_FILE)
+			loadPresetsFromString(savedRaw, true)
+		end
+	end)
 end
 
 AddSectionHeader(ImageLeft, "Search & Filter")
@@ -2895,12 +3049,66 @@ AddDropdown(ImageLeft, "Quality", { "Fast", "Balanced", "High" }, "Balanced", fu
 	end
 end)
 
+AddSlider(ImageLeft, "Rows / Frame", 0, 64, 0, 0, function(val)
+	chunkRowsPerFrame = val
+end)
+
 AddToggle(ImageLeft, "Safe Draw", false, function(enabled)
 	safeDrawEnabled = enabled
 end)
 
 AddButton(ImageLeft, "Undo Last Draw", function()
 	undoCanvas()
+end)
+
+AddSectionHeader(ImageLeft, "Color & Image")
+AddSlider(ImageLeft, "Brightness", -100, 100, 0, 0, function(val)
+	brightnessVal = val
+end)
+
+AddSlider(ImageLeft, "Contrast", -100, 100, 0, 0, function(val)
+	contrastVal = val
+end)
+
+AddSlider(ImageLeft, "Alpha Cutoff", 0, 255, 0, 0, function(val)
+	alphaCutoff = val
+end)
+
+AddToggle(ImageLeft, "Grayscale", false, function(enabled)
+	grayscaleEnabled = enabled
+end)
+
+AddToggle(ImageLeft, "Invert", false, function(enabled)
+	invertEnabled = enabled
+end)
+
+AddSectionHeader(ImageLeft, "Crop & Position")
+AddSlider(ImageLeft, "Zoom", 0.25, 4.0, 1.0, 2, function(val)
+	zoomFactor = val
+end)
+
+AddSlider(ImageLeft, "Pan X %", -100, 100, 0, 0, function(val)
+	panXPercent = val
+end)
+
+AddSlider(ImageLeft, "Pan Y %", -100, 100, 0, 0, function(val)
+	panYPercent = val
+end)
+
+AddToggle(ImageLeft, "Flip Horizontal", false, function(enabled)
+	flipHorizontal = enabled
+end)
+
+AddToggle(ImageLeft, "Flip Vertical", false, function(enabled)
+	flipVertical = enabled
+end)
+
+AddButton(ImageLeft, "Rotate 90° CW", function()
+	rotationQuarterTurns = (rotationQuarterTurns + 1) % 4
+	log(string.format("rotation set to %d°", rotationQuarterTurns * 90), false)
+	if pendingUrl ~= "" then
+		renderPreviewFromUrl(pendingUrl, selectedPresetTitle)
+	end
 end)
 
 local customPresetTitle = ""
@@ -2922,6 +3130,7 @@ AddButton(ImageLeft, "Save Current URL", function()
 		Url = pendingUrl,
 	})
 	selectedPresetTitle = cleanTitle
+	persistPresetsAuto()
 	if rebuildPresetsFn then rebuildPresetsFn() end
 	log("saved custom preset: " .. cleanTitle, false)
 end)
@@ -2950,10 +3159,11 @@ end)
 
 AddButton(ImageLeft, "Load Presets String", function()
 	local sourceStr = (presetStringInput and presetStringInput ~= "") and presetStringInput or PresetStringBox.Text
-	loadPresetsFromString(sourceStr)
+	loadPresetsFromString(sourceStr, false)
+	persistPresetsAuto()
 end)
 
-AddSectionHeader(ImageRight, "Live Preview (Auto 2.0s)")
+AddSectionHeader(ImageRight, "live preview")
 
 local PreviewCard = Instance.new("Frame")
 PreviewCard.Size = UDim2.new(1, -6, 0, 128)
@@ -2990,7 +3200,7 @@ local PreviewInfo = Instance.new("TextLabel")
 PreviewInfo.Size = UDim2.new(1, -118, 0, 74)
 PreviewInfo.Position = UDim2.new(0, 114, 0, 12)
 PreviewInfo.BackgroundTransparency = 1
-PreviewInfo.Text = "Auto preview active (2.0s)\nWaiting for URL or preset..."
+PreviewInfo.Text = "Live preview ready\nWaiting for URL or preset..."
 PreviewInfo.Font = Enum.Font.GothamMedium
 PreviewInfo.TextSize = 10
 PreviewInfo.TextColor3 = Theme.TextSecondary
@@ -3027,8 +3237,8 @@ previewUpdater = function(url, labelText, token)
 
 	pendingUrl = url
 	selectedPresetTitle = labelText or "Custom URL"
-	lastAutoSignature = tostring(pendingUrl) .. "|" .. tostring(fitMode) .. "|" .. tostring(qualityMode)
-	PreviewInfo.Text = string.format("Auto [2.0s]: %s\nMode: %s | Q: %s\nLoading preview...", selectedPresetTitle, fitMode, qualityMode)
+	lastAutoSignature = getTransformSignature()
+	PreviewInfo.Text = string.format("Preview: %s\nMode: %s | Q: %s\nLoading preview...", selectedPresetTitle, fitMode, qualityMode)
 
 	if not useEditablePreview then
 		PreviewBox.Image = GetImageAsset(url, "kerr_hub_preview_cache.img")
@@ -3040,13 +3250,13 @@ previewUpdater = function(url, labelText, token)
 		if token and token ~= previewToken then return end
 
 		if not img then
-			PreviewInfo.Text = string.format("Auto [2.0s]: %s\nInfo: %s", selectedPresetTitle, tostring(errMsg))
+			PreviewInfo.Text = string.format("Preview: %s\nInfo: %s", selectedPresetTitle, tostring(errMsg))
 			return
 		end
 
 		local wroteBuffer = false
 		if useEditablePreview and previewEid then
-			local buf = buildScaledPixelBuffer(img, 96, 96, fitMode, qualityMode, nil)
+			local buf = buildScaledPixelBuffer(img, 96, 96, fitMode, qualityMode, nil, nil)
 			if not uiAlive or (token and token ~= previewToken) then return end
 			wroteBuffer = pcall(function()
 				previewEid:WritePixelsBuffer(Vector2.zero, Vector2.new(96, 96), buf)
@@ -3060,14 +3270,15 @@ previewUpdater = function(url, labelText, token)
 			PreviewBox.Image = GetImageAsset(url, "kerr_hub_preview_cache.img")
 		end
 
+		local ow, oh = getOrientedDimensions(img)
 		PreviewInfo.Text = string.format(
-			"Auto [2.0s]: %s (%s)\nSource: %dx%d | %s / %s",
+			"Preview: %s (%s)\nSize: %dx%d | Z:%.2fx | Rot:%d°",
 			selectedPresetTitle,
 			tostring(fileType),
-			img.Width,
-			img.Height,
-			fitMode,
-			qualityMode
+			ow,
+			oh,
+			zoomFactor,
+			rotationQuarterTurns * 90
 		)
 	end)
 end
@@ -3080,7 +3291,7 @@ task.spawn(function()
 		pcall(function()
 			local currentUrl = (type(pendingUrl) == "string") and pendingUrl:match("^%s*(.-)%s*$") or ""
 			if currentUrl ~= "" then
-				local sig = currentUrl .. "|" .. tostring(fitMode) .. "|" .. tostring(qualityMode)
+				local sig = getTransformSignature()
 				if sig ~= lastAutoSignature then
 					lastAutoSignature = sig
 					renderPreviewFromUrl(currentUrl, selectedPresetTitle)
@@ -3159,6 +3370,7 @@ rebuildPresetsFn = function()
 
 			PinBtn.MouseButton1Click:Connect(function()
 				preset.Pinned = not preset.Pinned
+				persistPresetsAuto()
 				rebuildPresetsFn()
 			end)
 
@@ -3222,6 +3434,7 @@ rebuildPresetsFn = function()
 					if selectedPresetTitle == preset.Title then
 						selectedPresetTitle = "None"
 					end
+					persistPresetsAuto()
 					rebuildPresetsFn()
 					log("deleted preset: " .. tostring(preset.Title), false)
 				end)
@@ -3245,7 +3458,7 @@ end
 rebuildPresetsFn()
 
 -- ==========================================
--- SETTING TAB (OPTIONS 1-5 REMOVED, SCALE WORKING)
+-- SETTING TAB (OPTIONS 1-5 REMOVED, SCALE + BIND WORKING)
 -- ==========================================
 AddCategory("Other")
 local SettingPage = AddTab("Setting", "@", "Setting")
@@ -3258,7 +3471,12 @@ AddSlider(SetLeft, "Scale", 50, 150, 100, 0, function(val)
 end)
 
 AddSectionHeader(SetRight, "UI & Controls")
-AddKeybind(SetRight, "Bind:", "RightShift")
+AddKeybind(SetRight, "Bind:", "RightShift", function(bound)
+	if typeof(bound) == "EnumItem" and bound.EnumType == Enum.KeyCode then
+		activeToggleKey = bound
+		log("toggle keybind set to " .. bound.Name, false)
+	end
+end)
 AddDropdown(SetRight, "Profile", { "Default", "Profile 1", "Profile 2" }, "Default")
 
 if Tabs[1] then
