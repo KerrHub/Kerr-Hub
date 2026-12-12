@@ -1,5 +1,6 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -1087,7 +1088,193 @@ local function AddDropdown(parent, labelText, options, defaultOption, callback)
 end
 
 -- ==========================================
--- VISUALS MODULE (ESP, SKELETON, TRACERS, CROSSHAIR)
+-- SKY CHANGER PRESETS & WORLD LIGHTING HELPERS
+-- ==========================================
+local WorldPresets = {
+	{
+		Name = "Sunset",
+		Sky = { "rbxassetid://323494035", "rbxassetid://323494368", "rbxassetid://323494130", "rbxassetid://323494252", "rbxassetid://323494067", "rbxassetid://323493360" },
+		Time = 17.2, Brightness = 2.2, Exposure = 0.15,
+		Ambient = Color3.fromRGB(255, 180, 150), Outdoor = Color3.fromRGB(255, 200, 170), Fog = Color3.fromRGB(255, 185, 155), FogEnd = 1800,
+		AtmosColor = Color3.fromRGB(255, 190, 165), AtmosDecay = Color3.fromRGB(170, 120, 110), Density = 0.12, Haze = 0.45, Glare = 0.22, Contrast = 0.03, Saturation = 0.12, Tint = Color3.fromRGB(255, 225, 215)
+	},
+	{
+		Name = "Blue Sky",
+		Sky = { "rbxassetid://135483466", "rbxassetid://135483484", "rbxassetid://135483461", "rbxassetid://135483495", "rbxassetid://135483499", "rbxassetid://135483475" },
+		Time = 13.5, Brightness = 2.5, Exposure = 0.2,
+		Ambient = Color3.fromRGB(175, 205, 255), Outdoor = Color3.fromRGB(200, 220, 255), Fog = Color3.fromRGB(175, 210, 255), FogEnd = 2500,
+		AtmosColor = Color3.fromRGB(180, 215, 255), AtmosDecay = Color3.fromRGB(110, 145, 195), Density = 0.07, Haze = 0.2, Glare = 0.15, Contrast = 0.02, Saturation = 0.12, Tint = Color3.fromRGB(220, 235, 255)
+	},
+	{
+		Name = "Galaxy",
+		Sky = { "rbxassetid://159454299", "rbxassetid://159454296", "rbxassetid://159454293", "rbxassetid://159454286", "rbxassetid://159454300", "rbxassetid://159454288" },
+		Time = 12, Brightness = 1.5, Exposure = 0.2,
+		Ambient = Color3.fromRGB(85, 75, 145), Outdoor = Color3.fromRGB(105, 95, 175), Fog = Color3.fromRGB(75, 70, 145), FogEnd = 1800,
+		AtmosColor = Color3.fromRGB(135, 125, 220), AtmosDecay = Color3.fromRGB(75, 65, 140), Density = 0.08, Haze = 0.3, Glare = 0.12, Contrast = 0.08, Saturation = 0.18, Tint = Color3.fromRGB(220, 215, 255)
+	},
+	{
+		Name = "Space Wave",
+		Sky = { "rbxassetid://16262356578", "rbxassetid://16262358026", "rbxassetid://16262360469", "rbxassetid://16262362003", "rbxassetid://16262363873", "rbxassetid://16262366016" },
+		Time = 14, Brightness = 1.8, Exposure = 0.25,
+		Ambient = Color3.fromRGB(80, 110, 190), Outdoor = Color3.fromRGB(100, 135, 220), Fog = Color3.fromRGB(70, 100, 190), FogEnd = 2000,
+		AtmosColor = Color3.fromRGB(100, 145, 240), AtmosDecay = Color3.fromRGB(50, 80, 165), Density = 0.1, Haze = 0.4, Glare = 0.18, Contrast = 0.08, Saturation = 0.18, Tint = Color3.fromRGB(205, 225, 255)
+	},
+	{
+		Name = "Turquoise",
+		Sky = { "rbxassetid://47974894", "rbxassetid://47974690", "rbxassetid://47974821", "rbxassetid://47974776", "rbxassetid://47974859", "rbxassetid://47974909" },
+		Time = 13, Brightness = 2.4, Exposure = 0.15,
+		Ambient = Color3.fromRGB(100, 210, 215), Outdoor = Color3.fromRGB(130, 230, 230), Fog = Color3.fromRGB(100, 205, 215), FogEnd = 2200,
+		AtmosColor = Color3.fromRGB(110, 225, 225), AtmosDecay = Color3.fromRGB(50, 140, 150), Density = 0.08, Haze = 0.25, Glare = 0.18, Contrast = 0.03, Saturation = 0.2, Tint = Color3.fromRGB(205, 255, 255)
+	},
+	{
+		Name = "Bright Pink",
+		Sky = { "rbxassetid://271042516", "rbxassetid://271077243", "rbxassetid://271042556", "rbxassetid://271042310", "rbxassetid://271042467", "rbxassetid://271077958" },
+		Time = 15, Brightness = 2.4, Exposure = 0.2,
+		Ambient = Color3.fromRGB(255, 145, 210), Outdoor = Color3.fromRGB(255, 180, 225), Fog = Color3.fromRGB(255, 150, 215), FogEnd = 1900,
+		AtmosColor = Color3.fromRGB(255, 160, 225), AtmosDecay = Color3.fromRGB(155, 70, 130), Density = 0.1, Haze = 0.35, Glare = 0.2, Contrast = 0.04, Saturation = 0.22, Tint = Color3.fromRGB(255, 215, 240)
+	},
+	{
+		Name = "Neptune",
+		Sky = { "rbxassetid://218955819", "rbxassetid://218953419", "rbxassetid://218954524", "rbxassetid://218958493", "rbxassetid://218957134", "rbxassetid://218950090" },
+		Time = 13, Brightness = 2, Exposure = 0.15,
+		Ambient = Color3.fromRGB(120, 180, 230), Outdoor = Color3.fromRGB(155, 205, 245), Fog = Color3.fromRGB(120, 190, 235), FogEnd = 2000,
+		AtmosColor = Color3.fromRGB(125, 195, 245), AtmosDecay = Color3.fromRGB(70, 125, 180), Density = 0.1, Haze = 0.35, Glare = 0.15, Contrast = 0.04, Saturation = 0.15, Tint = Color3.fromRGB(210, 235, 255)
+	},
+	{
+		Name = "Golden Hour",
+		Sky = { "rbxassetid://323494035", "rbxassetid://323494368", "rbxassetid://323494130", "rbxassetid://323494252", "rbxassetid://323494067", "rbxassetid://323493360" },
+		Time = 16, Brightness = 2.6, Exposure = 0.25,
+		Ambient = Color3.fromRGB(255, 210, 150), Outdoor = Color3.fromRGB(255, 225, 175), Fog = Color3.fromRGB(255, 210, 165), FogEnd = 2200,
+		AtmosColor = Color3.fromRGB(255, 220, 180), AtmosDecay = Color3.fromRGB(160, 125, 85), Density = 0.06, Haze = 0.2, Glare = 0.25, Contrast = 0.03, Saturation = 0.16, Tint = Color3.fromRGB(255, 235, 205)
+	},
+	{
+		Name = "Soft Day",
+		Sky = { "rbxassetid://135483466", "rbxassetid://135483484", "rbxassetid://135483461", "rbxassetid://135483495", "rbxassetid://135483499", "rbxassetid://135483475" },
+		Time = 12, Brightness = 2.4, Exposure = 0.25,
+		Ambient = Color3.fromRGB(205, 215, 235), Outdoor = Color3.fromRGB(225, 230, 245), Fog = Color3.fromRGB(205, 220, 240), FogEnd = 2500,
+		AtmosColor = Color3.fromRGB(220, 235, 255), AtmosDecay = Color3.fromRGB(150, 170, 200), Density = 0.04, Haze = 0.15, Glare = 0.1, Contrast = 0, Saturation = 0.06, Tint = Color3.fromRGB(240, 245, 255)
+	},
+	{
+		Name = "Elegant Morning",
+		Sky = { "rbxassetid://153767241", "rbxassetid://153767216", "rbxassetid://153767266", "rbxassetid://153767200", "rbxassetid://153767231", "rbxassetid://153767288" },
+		Time = 8.2, Brightness = 2.6, Exposure = 0.25,
+		Ambient = Color3.fromRGB(210, 225, 255), Outdoor = Color3.fromRGB(225, 235, 255), Fog = Color3.fromRGB(205, 225, 255), FogEnd = 2200,
+		AtmosColor = Color3.fromRGB(205, 225, 255), AtmosDecay = Color3.fromRGB(145, 175, 210), Density = 0.1, Haze = 0.3, Glare = 0.2, Contrast = 0.02, Saturation = 0.08, Tint = Color3.fromRGB(225, 235, 255)
+	},
+	{
+		Name = "Pink Sunset",
+		Sky = { "rbxassetid://323494035", "rbxassetid://323494368", "rbxassetid://323494130", "rbxassetid://323494252", "rbxassetid://323494067", "rbxassetid://323493360" },
+		Time = 18, Brightness = 2, Exposure = 0.2,
+		Ambient = Color3.fromRGB(255, 150, 210), Outdoor = Color3.fromRGB(255, 180, 220), Fog = Color3.fromRGB(255, 155, 215), FogEnd = 1700,
+		AtmosColor = Color3.fromRGB(255, 165, 220), AtmosDecay = Color3.fromRGB(160, 80, 130), Density = 0.14, Haze = 0.5, Glare = 0.25, Contrast = 0.04, Saturation = 0.2, Tint = Color3.fromRGB(255, 220, 240)
+	}
+}
+
+local WorldPresetByName = {}
+local WorldNames = {}
+for _, preset in ipairs(WorldPresets) do
+	WorldPresetByName[preset.Name] = preset
+	table.insert(WorldNames, preset.Name)
+end
+
+local savedWorldLighting = nil
+
+local function ClearWorldPresetEffects()
+	for _, object in ipairs(Lighting:GetChildren()) do
+		if object.Name == "KerrHubSky"
+			or object.Name == "KerrHubAtmosphere"
+			or object.Name == "KerrHubColorCorrection"
+			or object.Name == "KerrHubBloom"
+		then
+			pcall(function() object:Destroy() end)
+		end
+	end
+end
+
+local function RestoreWorldLighting()
+	ClearWorldPresetEffects()
+	if savedWorldLighting then
+		pcall(function()
+			Lighting.ClockTime = savedWorldLighting.ClockTime
+			Lighting.Brightness = savedWorldLighting.Brightness
+			Lighting.ExposureCompensation = savedWorldLighting.ExposureCompensation
+			Lighting.Ambient = savedWorldLighting.Ambient
+			Lighting.OutdoorAmbient = savedWorldLighting.OutdoorAmbient
+			Lighting.FogColor = savedWorldLighting.FogColor
+			Lighting.FogStart = savedWorldLighting.FogStart
+			Lighting.FogEnd = savedWorldLighting.FogEnd
+		end)
+		savedWorldLighting = nil
+	end
+end
+
+local function ApplyWorldPreset(preset)
+	if not preset then return end
+	if not savedWorldLighting then
+		savedWorldLighting = {
+			ClockTime = Lighting.ClockTime,
+			Brightness = Lighting.Brightness,
+			ExposureCompensation = Lighting.ExposureCompensation,
+			Ambient = Lighting.Ambient,
+			OutdoorAmbient = Lighting.OutdoorAmbient,
+			FogColor = Lighting.FogColor,
+			FogStart = Lighting.FogStart,
+			FogEnd = Lighting.FogEnd,
+		}
+	end
+
+	ClearWorldPresetEffects()
+
+	pcall(function()
+		local sky = Instance.new("Sky")
+		sky.Name = "KerrHubSky"
+		sky.SkyboxBk = preset.Sky[1]
+		sky.SkyboxDn = preset.Sky[2]
+		sky.SkyboxFt = preset.Sky[3]
+		sky.SkyboxLf = preset.Sky[4]
+		sky.SkyboxRt = preset.Sky[5]
+		sky.SkyboxUp = preset.Sky[6]
+		sky.CelestialBodiesShown = true
+		sky.StarCount = 3000
+		sky.Parent = Lighting
+
+		Lighting.ClockTime = preset.Time
+		Lighting.Brightness = preset.Brightness
+		Lighting.ExposureCompensation = preset.Exposure
+		Lighting.Ambient = preset.Ambient
+		Lighting.OutdoorAmbient = preset.Outdoor
+		Lighting.FogColor = preset.Fog
+		Lighting.FogStart = 0
+		Lighting.FogEnd = preset.FogEnd
+
+		local atmosphere = Instance.new("Atmosphere")
+		atmosphere.Name = "KerrHubAtmosphere"
+		atmosphere.Color = preset.AtmosColor
+		atmosphere.Decay = preset.AtmosDecay
+		atmosphere.Density = preset.Density
+		atmosphere.Haze = preset.Haze
+		atmosphere.Glare = preset.Glare
+		atmosphere.Parent = Lighting
+
+		local correction = Instance.new("ColorCorrectionEffect")
+		correction.Name = "KerrHubColorCorrection"
+		correction.Brightness = 0.03
+		correction.Contrast = preset.Contrast
+		correction.Saturation = preset.Saturation
+		correction.TintColor = preset.Tint
+		correction.Parent = Lighting
+
+		local bloom = Instance.new("BloomEffect")
+		bloom.Name = "KerrHubBloom"
+		bloom.Intensity = 0.12
+		bloom.Size = 24
+		bloom.Threshold = 1.2
+		bloom.Parent = Lighting
+	end)
+end
+
+-- ==========================================
+-- VISUALS MODULE (ESP, SKELETON, TRACERS, CROSSHAIR, SKY CHANGER)
 -- ==========================================
 local function createVisualsModule(ctx)
 	local vPlayers = ctx.Players
@@ -1137,7 +1324,9 @@ local function createVisualsModule(ctx)
 		ESP = false,
 		SkeletonESP = false,
 		Tracers = false,
-		Crosshair = false
+		Crosshair = false,
+		SkyChanger = false,
+		SkyPreset = WorldNames[1] or "Sunset"
 	}
 
 	local CrosshairH = safeDrawing("Line", {
@@ -1591,6 +1780,22 @@ local function createVisualsModule(ctx)
 			if CrosshairH then CrosshairH.Visible = state.Crosshair end
 			if CrosshairV then CrosshairV.Visible = state.Crosshair end
 		end,
+		SetSkyChanger = function(v)
+			state.SkyChanger = v and true or false
+			if state.SkyChanger then
+				ApplyWorldPreset(WorldPresetByName[state.SkyPreset] or WorldPresets[1])
+			else
+				RestoreWorldLighting()
+			end
+		end,
+		SetSkyPreset = function(presetName)
+			if WorldPresetByName[presetName] then
+				state.SkyPreset = presetName
+			end
+			if state.SkyChanger then
+				ApplyWorldPreset(WorldPresetByName[state.SkyPreset] or WorldPresets[1])
+			end
+		end,
 		SyncAccentColor = function()
 			local col = getAccentColor()
 			if CrosshairH then CrosshairH.Color = col end
@@ -1606,6 +1811,7 @@ local function createVisualsModule(ctx)
 			clearTracers()
 			safeRemoveDrawing(CrosshairH)
 			safeRemoveDrawing(CrosshairV)
+			RestoreWorldLighting()
 		end
 	}
 end
@@ -2203,9 +2409,17 @@ AddToggle(VisualLeft, "Tracers", false, function(v)
 	Visuals.SetTracers(v)
 end)
 
-AddSectionHeader(VisualRight, "Screen")
+AddSectionHeader(VisualRight, "Screen & World")
 AddToggle(VisualRight, "Crosshair", false, function(v)
 	Visuals.SetCrosshair(v)
+end)
+
+AddToggle(VisualRight, "Sky Changer", false, function(v)
+	Visuals.SetSkyChanger(v)
+end)
+
+AddDropdown(VisualRight, "Sky Preset", WorldNames, WorldNames[1], function(opt)
+	Visuals.SetSkyPreset(opt)
 end)
 
 -- ==========================================
