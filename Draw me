@@ -661,8 +661,11 @@ local function AddSlider(parent, labelText, minVal, maxVal, defaultVal, decimals
 end
 
 local function AddDropdown(parent, labelText, options, defaultOption, callback)
-	local opts = options or {}
-	local Selected = defaultOption or opts[1] or ""
+	local currentOptions = {}
+	for i, v in ipairs(options or {}) do
+		currentOptions[i] = v
+	end
+	local Selected = defaultOption or currentOptions[1] or ""
 	local Open = false
 
 	local Wrapper = Instance.new("Frame")
@@ -688,7 +691,7 @@ local function AddDropdown(parent, labelText, options, defaultOption, callback)
 	SelectedText.Size = UDim2.new(1, -24, 1, 0)
 	SelectedText.Position = UDim2.new(0, 10, 0, 0)
 	SelectedText.BackgroundTransparency = 1
-	SelectedText.Text = tostring(Selected)
+	SelectedText.Text = Selected
 	SelectedText.Font = Enum.Font.GothamMedium
 	SelectedText.TextSize = 11
 	SelectedText.TextColor3 = Theme.TextPrimary
@@ -719,7 +722,7 @@ local function AddDropdown(parent, labelText, options, defaultOption, callback)
 	RightLabel.Parent = Wrapper
 
 	local ListFrame = Instance.new("Frame")
-	ListFrame.Size = UDim2.new(0, 148, 0, #opts * 24)
+	ListFrame.Size = UDim2.new(0, 148, 0, math.max(1, #currentOptions) * 24)
 	ListFrame.Position = UDim2.new(0, 0, 0, 28)
 	ListFrame.BackgroundColor3 = Theme.ElementBg
 	ListFrame.BorderSizePixel = 0
@@ -729,15 +732,14 @@ local function AddDropdown(parent, labelText, options, defaultOption, callback)
 	local ListLayout = Instance.new("UIListLayout", ListFrame)
 	ListLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
-	local function RebuildOptions(newOpts, newDefault)
-		opts = newOpts or {}
+	local function rebuildOptions()
 		for _, child in ipairs(ListFrame:GetChildren()) do
 			if child:IsA("TextButton") then
 				child:Destroy()
 			end
 		end
-		ListFrame.Size = UDim2.new(0, 148, 0, #opts * 24)
-		for _, opt in ipairs(opts) do
+		ListFrame.Size = UDim2.new(0, 148, 0, math.max(1, #currentOptions) * 24)
+		for _, opt in ipairs(currentOptions) do
 			local OptBtn = Instance.new("TextButton")
 			OptBtn.Size = UDim2.new(1, 0, 0, 24)
 			OptBtn.BackgroundTransparency = 1
@@ -746,43 +748,55 @@ local function AddDropdown(parent, labelText, options, defaultOption, callback)
 			OptBtn.TextSize = 11
 			OptBtn.TextColor3 = Theme.TextSecondary
 			OptBtn.TextXAlignment = Enum.TextXAlignment.Left
+			OptBtn.TextTruncate = Enum.TextTruncate.AtEnd
 			OptBtn.Parent = ListFrame
 
 			OptBtn.MouseButton1Click:Connect(function()
-				Selected = opt
-				SelectedText.Text = tostring(opt)
+				Selected = tostring(opt)
+				SelectedText.Text = Selected
 				Open = false
 				TweenService:Create(Wrapper, TweenInfo.new(0.16), { Size = UDim2.new(1, -6, 0, 28) }):Play()
-				if callback then callback(opt) end
+				if callback then callback(Selected) end
 			end)
 		end
-		if newDefault ~= nil then
-			Selected = newDefault
-			SelectedText.Text = tostring(newDefault)
-		elseif #opts > 0 and not table.find(opts, Selected) then
-			Selected = opts[1]
-			SelectedText.Text = tostring(Selected)
+		if Open then
+			local targetH = 30 + (math.max(1, #currentOptions) * 24)
+			TweenService:Create(Wrapper, TweenInfo.new(0.16), { Size = UDim2.new(1, -6, 0, targetH) }):Play()
 		end
 	end
 
-	RebuildOptions(opts, Selected)
+	rebuildOptions()
 
 	Box.MouseButton1Click:Connect(function()
 		Open = not Open
-		local targetH = Open and (30 + (#opts * 24)) or 28
+		local targetH = Open and (30 + (math.max(1, #currentOptions) * 24)) or 28
 		TweenService:Create(Wrapper, TweenInfo.new(0.16), { Size = UDim2.new(1, -6, 0, targetH) }):Play()
 	end)
 
 	return {
+		Refresh = function(_, newOptions, newSelected)
+			currentOptions = {}
+			for i, v in ipairs(newOptions or {}) do
+				currentOptions[i] = tostring(v)
+			end
+			if newSelected ~= nil then
+				Selected = tostring(newSelected)
+				SelectedText.Text = Selected
+			elseif #currentOptions > 0 then
+				Selected = currentOptions[1]
+				SelectedText.Text = Selected
+			else
+				Selected = ""
+				SelectedText.Text = ""
+			end
+			rebuildOptions()
+		end,
 		Set = function(val)
-			Selected = val
-			SelectedText.Text = tostring(val or "")
+			Selected = tostring(val or "")
+			SelectedText.Text = Selected
 		end,
 		Get = function()
 			return Selected
-		end,
-		Refresh = function(_, newOpts, newDefault)
-			RebuildOptions(newOpts, newDefault)
 		end,
 	}
 end
@@ -1002,33 +1016,17 @@ end
 -- ==========================================
 local pendingUrl = ""
 local DrawPreviewLabel
-local UrlInputControl
+local DrawUrlInputRef
 local PresetLogLabel
-local DrawLivePreviewImage
-local DrawLivePreviewHint
 
--- Hook called whenever draw_from_url loads or triggers an image draw
-local function on_draw_image(url, assetId, rawData)
-	if DrawLivePreviewImage then
-		local targetImg = assetId or url
-		if targetImg and targetImg ~= "" then
-			DrawLivePreviewImage.Image = tostring(targetImg)
-			DrawLivePreviewImage.Visible = true
-		end
-	end
-	if DrawLivePreviewHint then
-		DrawLivePreviewHint.Text = "Hook fired: " .. tostring(url)
-	end
-end
-
-local function log(msg, isError)
+local function log(msg, isWarn)
 	local text = tostring(msg or "")
-	if PresetLogLabel then
-		PresetLogLabel.Text = (isError and "Error: " or "Log: ") .. text
-		PresetLogLabel.TextColor3 = isError and Color3.fromRGB(235, 77, 75) or Theme.TextSecondary
+	if isWarn then
+		warn("[KerrHub] " .. text)
 	end
-	if DrawPreviewLabel then
-		DrawPreviewLabel.Text = "Status: " .. text
+	if PresetLogLabel then
+		PresetLogLabel.Text = (isWarn and "Warn: " or "Info: ") .. text
+		PresetLogLabel.TextColor3 = isWarn and Color3.fromRGB(235, 77, 75) or Theme.TextSecondary
 	end
 end
 
@@ -1046,8 +1044,6 @@ local function draw_from_url(url)
 		or string.find(lowerUrl, "%.jpeg", 1, false)
 		or string.find(lowerUrl, "%.png", 1, false)
 		or string.find(lowerUrl, "%.webp", 1, false)
-		or string.find(lowerUrl, "cdn.discordapp.com", 1, true)
-		or string.find(lowerUrl, "i.pinimg.com", 1, true)
 
 	if not supported then
 		if DrawPreviewLabel then
@@ -1060,38 +1056,29 @@ local function draw_from_url(url)
 		DrawPreviewLabel.Text = "Status: Queued " .. cleaned
 	end
 
-	local resolvedAssetId = cleaned
-	local rawData = nil
-
 	if writefile and getcustomasset then
 		local ok, raw = pcall(function()
 			return game:HttpGet(cleaned)
 		end)
 		if ok and raw and #raw > 0 then
-			rawData = raw
 			local fileName = "kerr_draw_" .. tostring(HttpService and HttpService:GenerateGUID(false) or os.clock()) .. ".img"
 			local saved = pcall(function()
 				writefile(fileName, raw)
 			end)
 			if saved then
 				local assetOk, assetId = pcall(getcustomasset, fileName)
-				if assetOk and assetId then
-					resolvedAssetId = assetId
-					if DrawPreviewLabel then
-						DrawPreviewLabel.Text = "Status: Loaded asset (" .. tostring(assetId) .. ")"
-					end
+				if assetOk and assetId and DrawPreviewLabel then
+					DrawPreviewLabel.Text = "Status: Loaded asset (" .. tostring(assetId) .. ")"
 				end
 			end
 		end
 	end
-
-	pcall(on_draw_image, cleaned, resolvedAssetId, rawData)
 end
 
 local DrawPage = AddTab("Draw", "▣", "Draw", CardImageEditable)
 local DrawLeft, DrawRight = CreatePageColumns(DrawPage)
 AddSectionHeader(DrawLeft, "Canvas")
-UrlInputControl = AddInput(DrawLeft, {
+DrawUrlInputRef = AddInput(DrawLeft, {
 	Title = "image url",
 	Value = "",
 	Placeholder = "https://example.com/image.png",
@@ -1109,25 +1096,6 @@ AddButton(DrawLeft, {
 	end,
 })
 
-AddButton(DrawLeft, {
-	Title = "Clear",
-	Callback = function()
-		pendingUrl = ""
-		if UrlInputControl and UrlInputControl.Set then
-			UrlInputControl.Set("")
-		end
-		if DrawLivePreviewImage then
-			DrawLivePreviewImage.Image = ""
-		end
-		if DrawLivePreviewHint then
-			DrawLivePreviewHint.Text = "Live preview cleared"
-		end
-		if DrawPreviewLabel then
-			DrawPreviewLabel.Text = "Status: Cleared"
-		end
-	end,
-})
-
 local StatusLbl = Instance.new("TextLabel")
 StatusLbl.Size = UDim2.new(1, -6, 0, 22)
 StatusLbl.BackgroundTransparency = 1
@@ -1139,40 +1107,6 @@ StatusLbl.TextXAlignment = Enum.TextXAlignment.Left
 StatusLbl.TextTruncate = Enum.TextTruncate.AtEnd
 StatusLbl.Parent = DrawLeft
 DrawPreviewLabel = StatusLbl
-
-local PreviewCard = Instance.new("Frame")
-PreviewCard.Size = UDim2.new(1, -6, 0, 126)
-PreviewCard.BackgroundColor3 = Theme.ElementBg
-PreviewCard.BorderSizePixel = 0
-PreviewCard.Parent = DrawLeft
-Instance.new("UICorner", PreviewCard).CornerRadius = UDim.new(0, 6)
-local PreviewStroke = Instance.new("UIStroke", PreviewCard)
-PreviewStroke.Color = Theme.Border
-PreviewStroke.Thickness = 1
-
-local PreviewImg = Instance.new("ImageLabel")
-PreviewImg.Size = UDim2.new(1, -12, 1, -28)
-PreviewImg.Position = UDim2.new(0, 6, 0, 6)
-PreviewImg.BackgroundColor3 = Theme.MainBg
-PreviewImg.BorderSizePixel = 0
-PreviewImg.Image = ""
-PreviewImg.ScaleType = Enum.ScaleType.Fit
-PreviewImg.Parent = PreviewCard
-Instance.new("UICorner", PreviewImg).CornerRadius = UDim.new(0, 4)
-DrawLivePreviewImage = PreviewImg
-
-local PreviewHintLbl = Instance.new("TextLabel")
-PreviewHintLbl.Size = UDim2.new(1, -12, 0, 18)
-PreviewHintLbl.Position = UDim2.new(0, 6, 1, -20)
-PreviewHintLbl.BackgroundTransparency = 1
-PreviewHintLbl.Text = "Live preview ready"
-PreviewHintLbl.Font = Enum.Font.GothamMedium
-PreviewHintLbl.TextSize = 10
-PreviewHintLbl.TextColor3 = Theme.TextMuted
-PreviewHintLbl.TextXAlignment = Enum.TextXAlignment.Left
-PreviewHintLbl.TextTruncate = Enum.TextTruncate.AtEnd
-PreviewHintLbl.Parent = PreviewCard
-DrawLivePreviewHint = PreviewHintLbl
 
 AddSectionHeader(DrawRight, "Tools")
 AddParagraph(DrawRight, {
@@ -1194,20 +1128,124 @@ AddParagraph(DrawRight, {
 })
 
 -- ==========================================
--- IMAGE TAB (PRESETS FEATURES)
+-- IMAGE TAB (PRESETS FEATURES + PREVIEW CARD + FILE PERSISTENCE)
 -- ==========================================
 local ImagePage = AddTab("image", "📄", "image", FileImageEditable)
 local ImageLeft, ImageRight = CreatePageColumns(ImagePage)
 AddSectionHeader(ImageLeft, "Source")
 AddSectionHeader(ImageRight, "Preview")
 
+local PRESETS_FILE = "kerr_hub_custom_presets.json"
+
+local function hasFileStorage()
+	return type(writefile) == "function" and type(readfile) == "function"
+end
+
+local function fileExists(path)
+	if type(isfile) == "function" then
+		local ok, exists = pcall(isfile, path)
+		return ok and exists == true
+	end
+	if type(readfile) == "function" then
+		local ok, content = pcall(readfile, path)
+		return ok and type(content) == "string" and #content > 0
+	end
+	return false
+end
+
+local PreviewCard = Instance.new("Frame")
+PreviewCard.Name = "PresetPreviewCard"
+PreviewCard.Size = UDim2.new(1, -6, 0, 152)
+PreviewCard.BackgroundColor3 = Theme.ElementBg
+PreviewCard.BorderSizePixel = 0
+PreviewCard.Parent = ImageRight
+Instance.new("UICorner", PreviewCard).CornerRadius = UDim.new(0, 6)
+local PreviewStroke = Instance.new("UIStroke", PreviewCard)
+PreviewStroke.Color = Theme.Border
+PreviewStroke.Thickness = 1
+
+local PreviewThumb = Instance.new("ImageLabel")
+PreviewThumb.Name = "PresetThumbnail"
+PreviewThumb.Size = UDim2.new(1, -16, 0, 96)
+PreviewThumb.Position = UDim2.new(0, 8, 0, 8)
+PreviewThumb.BackgroundColor3 = Theme.SidebarBg
+PreviewThumb.BorderSizePixel = 0
+PreviewThumb.ScaleType = Enum.ScaleType.Fit
+PreviewThumb.Image = ""
+PreviewThumb.Parent = PreviewCard
+Instance.new("UICorner", PreviewThumb).CornerRadius = UDim.new(0, 5)
+
+local PreviewTitleLbl = Instance.new("TextLabel")
+PreviewTitleLbl.Size = UDim2.new(1, -16, 0, 18)
+PreviewTitleLbl.Position = UDim2.new(0, 8, 0, 108)
+PreviewTitleLbl.BackgroundTransparency = 1
+PreviewTitleLbl.Text = "No preset selected"
+PreviewTitleLbl.Font = Enum.Font.GothamSemibold
+PreviewTitleLbl.TextSize = 11
+PreviewTitleLbl.TextColor3 = Theme.TextPrimary
+PreviewTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+PreviewTitleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+PreviewTitleLbl.Parent = PreviewCard
+
+local PreviewUrlLbl = Instance.new("TextLabel")
+PreviewUrlLbl.Size = UDim2.new(1, -16, 0, 16)
+PreviewUrlLbl.Position = UDim2.new(0, 8, 0, 126)
+PreviewUrlLbl.BackgroundTransparency = 1
+PreviewUrlLbl.Text = ""
+PreviewUrlLbl.Font = Enum.Font.GothamMedium
+PreviewUrlLbl.TextSize = 10
+PreviewUrlLbl.TextColor3 = Theme.TextMuted
+PreviewUrlLbl.TextXAlignment = Enum.TextXAlignment.Left
+PreviewUrlLbl.TextTruncate = Enum.TextTruncate.AtEnd
+PreviewUrlLbl.Parent = PreviewCard
+
+local previewToken = 0
+local function updatePreviewCard(preset)
+	previewToken += 1
+	local currentToken = previewToken
+	if not preset then
+		PreviewTitleLbl.Text = "No preset selected"
+		PreviewUrlLbl.Text = ""
+		PreviewThumb.Image = ""
+		return
+	end
+
+	PreviewTitleLbl.Text = tostring(preset.Title or "Preset")
+	PreviewUrlLbl.Text = tostring(preset.Url or "")
+	PreviewThumb.Image = tostring(preset.Url or "")
+
+	if writefile and getcustomasset and preset.Url and preset.Url ~= "" then
+		task.spawn(function()
+			local ok, raw = pcall(function()
+				return game:HttpGet(preset.Url)
+			end)
+			if currentToken ~= previewToken then return end
+			if ok and raw and #raw > 0 then
+				local fileName = "kerr_thumb_" .. tostring(HttpService and HttpService:GenerateGUID(false) or os.clock()) .. ".img"
+				local saved = pcall(function()
+					writefile(fileName, raw)
+				end)
+				if currentToken ~= previewToken then return end
+				if saved then
+					local assetOk, assetId = pcall(getcustomasset, fileName)
+					if currentToken == previewToken and assetOk and assetId then
+						PreviewThumb.Image = tostring(assetId)
+					end
+				end
+			end
+		end)
+	end
+end
+
 local presets = {
-	{ Title = "Rose 1", Url = "https://cdn.discordapp.com/attachments/1565001794206175263/1565024938916708412/c220a124-e9a6-4299-a2ae-cdc3544279d6.jpg?ex=6ae3668e&is=6ae2150e&hm=899a2023f6a9e5b7054aeff53f04e545674d4c05cd8b47a8b1c4d062aa8bc3ef&" },
-	{ Title = "uwu 2", Url = "https://cdn.discordapp.com/attachments/1565001794206175263/1565025124426457158/f25b8ce6-465a-4fd7-9477-e304b4e29219.jpg?ex=6b1e117a&is=6b1cbffa&hm=563f1524736ad51899b9a608aa1d0326d988b52a430d6fbce0117d7b74cd57be&" },
+	{ Title = "Funny 1", Url = "https://i.pinimg.com/736x/80/a6/df/80a6dffab22056845659433e26fdf849.jpg" },
+	{ Title = "Funny 2", Url = "https://i.pinimg.com/736x/73/d0/cc/73d0cc55610480c7973d7eec2488546d.jpg" },
 	{ Title = "Funny 3", Url = "https://i.pinimg.com/736x/c9/b6/6d/c9b66dc9f604fb28007129ddd8cfc5c7.jpg" },
-	{ Title = "dog", Url = "https://cdn.discordapp.com/attachments/1565001794206175263/1565024929856880670/In_honor_of_National_Dog_Day_were_sharing_some_of_the_teams_favorite_dog_memes___Got_a_favorite_of_your_own__Drop_it_in_the_comments.jpg?ex=6b1e114c&is=6b1cbfcc&hm=258bea79a0d262d1db60ae1fea4e0bb9a28d9d8ea2e77610ecd7dfb2bd9e1fec&" },
+	{ Title = "promo", Url = "https://i.postimg.cc/QdJJM7Qt/JOIN-CRED.png" },
 }
 
+local customPresets = {}
+local createdPresetTitles = {}
 local selectedPreset = presets[1]
 local presetFilter = ""
 local isDrawingPreset = false
@@ -1233,6 +1271,13 @@ local function findPresetByTitle(title)
 	return nil
 end
 
+local function syncUrlBox(url)
+	pendingUrl = url
+	if DrawUrlInputRef and DrawUrlInputRef.Set then
+		DrawUrlInputRef.Set(url)
+	end
+end
+
 local function triggerPresetDraw(preset)
 	if not preset or not preset.Url or preset.Url == "" then
 		log("no valid preset selected", true)
@@ -1243,10 +1288,8 @@ local function triggerPresetDraw(preset)
 		return
 	end
 	isDrawingPreset = true
-	pendingUrl = preset.Url
-	if UrlInputControl and UrlInputControl.Set then
-		UrlInputControl.Set(preset.Url)
-	end
+	updatePreviewCard(preset)
+	syncUrlBox(preset.Url)
 	task.spawn(function()
 		local ok, err = pcall(function()
 			draw_from_url(preset.Url)
@@ -1258,28 +1301,155 @@ local function triggerPresetDraw(preset)
 	end)
 end
 
+local function createPresetButton(entry)
+	if not entry or not entry.Title or createdPresetTitles[entry.Title] then
+		return
+	end
+	createdPresetTitles[entry.Title] = true
+	AddButton(ImageRight, {
+		Title = entry.Title,
+		Callback = function()
+			selectedPreset = entry
+			updatePreviewCard(entry)
+			triggerPresetDraw(entry)
+		end,
+	})
+end
+
+local function saveCustomPresetsToFile()
+	if not hasFileStorage() then
+		log("executor file functions unavailable; custom presets kept in memory", true)
+		return false
+	end
+	local encodeOk, encoded = pcall(function()
+		return HttpService:JSONEncode(customPresets)
+	end)
+	if not encodeOk or not encoded then
+		log("failed to encode custom presets", true)
+		return false
+	end
+	local writeOk, err = pcall(function()
+		writefile(PRESETS_FILE, encoded)
+	end)
+	if not writeOk then
+		log("failed to save presets file: " .. tostring(err), true)
+		return false
+	end
+	return true
+end
+
+local function registerPresetEntry(cleanTitle, cleanUrl, shouldSave)
+	local existing = findPresetByTitle(cleanTitle)
+	if existing then
+		existing.Url = cleanUrl
+		selectedPreset = existing
+	else
+		local entry = { Title = cleanTitle, Url = cleanUrl }
+		table.insert(presets, entry)
+		table.insert(customPresets, entry)
+		selectedPreset = entry
+		createPresetButton(entry)
+	end
+
+	syncUrlBox(cleanUrl)
+	updatePreviewCard(selectedPreset)
+
+	if PresetDropdown and PresetDropdown.Refresh then
+		pcall(function()
+			PresetDropdown:Refresh(getPresetTitles(), cleanTitle)
+		end)
+	end
+
+	if shouldSave then
+		saveCustomPresetsToFile()
+	end
+end
+
+local function loadCustomPresetsFromFile(silent)
+	if not hasFileStorage() then
+		if not silent then
+			log("executor file functions unavailable (writefile/readfile missing)", true)
+		end
+		return 0
+	end
+	if not fileExists(PRESETS_FILE) then
+		if not silent then
+			log("no saved custom presets file found yet", true)
+		end
+		return 0
+	end
+
+	local readOk, raw = pcall(function()
+		return readfile(PRESETS_FILE)
+	end)
+	if not readOk or type(raw) ~= "string" or raw == "" then
+		if not silent then
+			log("could not read saved custom presets file", true)
+		end
+		return 0
+	end
+
+	local decodeOk, decoded = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	if not decodeOk or type(decoded) ~= "table" then
+		if not silent then
+			log("saved custom presets file is invalid JSON", true)
+		end
+		return 0
+	end
+
+	local loadedCount = 0
+	for _, item in ipairs(decoded) do
+		if type(item) == "table" then
+			local t = type(item.Title) == "string" and string.match(item.Title, "^%s*(.-)%s*$") or ""
+			local u = type(item.Url) == "string" and string.match(item.Url, "^%s*(.-)%s*$") or ""
+			if t ~= "" and u ~= "" then
+				registerPresetEntry(t, u, false)
+				loadedCount += 1
+			end
+		end
+	end
+
+	if not silent then
+		log("loaded " .. tostring(loadedCount) .. " custom preset(s) from file")
+	end
+	return loadedCount
+end
+
+updatePreviewCard(selectedPreset)
+
+-- Search / filter presets by title
 AddInput(ImageLeft, {
 	Title = "Search Presets",
 	Value = "",
 	Placeholder = "Filter preset name...",
 	Callback = function(text)
 		presetFilter = text or ""
+		local filtered = getPresetTitles()
 		if PresetDropdown and PresetDropdown.Refresh then
-			pcall(function()
-				PresetDropdown:Refresh(getPresetTitles())
-			end)
+			local nextSel = (#filtered > 0 and filtered[1]) or ""
+			if nextSel ~= "" then
+				local match = findPresetByTitle(nextSel)
+				if match then
+					selectedPreset = match
+					updatePreviewCard(match)
+				end
+			else
+				updatePreviewCard(nil)
+			end
+			PresetDropdown:Refresh(filtered, nextSel)
 		end
 	end,
 })
 
+-- Dropdown selector + quick draw
 PresetDropdown = AddDropdown(ImageLeft, "Select Preset", getPresetTitles(), selectedPreset and selectedPreset.Title or "", function(option)
 	local chosen = findPresetByTitle(option)
 	if chosen then
 		selectedPreset = chosen
 		pendingUrl = chosen.Url
-		if UrlInputControl and UrlInputControl.Set then
-			UrlInputControl.Set(chosen.Url)
-		end
+		updatePreviewCard(chosen)
 		log("selected preset: " .. chosen.Title)
 	end
 end)
@@ -1295,15 +1465,14 @@ AddButton(ImageLeft, {
 	Title = "Load Selected Into URL Box",
 	Callback = function()
 		if selectedPreset then
-			pendingUrl = selectedPreset.Url
-			if UrlInputControl and UrlInputControl.Set then
-				UrlInputControl.Set(selectedPreset.Url)
-			end
+			updatePreviewCard(selectedPreset)
+			syncUrlBox(selectedPreset.Url)
 			log("loaded url into pendingUrl: " .. selectedPreset.Title)
 		end
 	end,
 })
 
+-- Add a custom preset at runtime
 local newPresetTitle = ""
 local newPresetUrl = ""
 
@@ -1334,50 +1503,49 @@ AddButton(ImageLeft, {
 			log("preset title and url are required", true)
 			return
 		end
-		local entry = { Title = cleanTitle, Url = cleanUrl }
-		table.insert(presets, entry)
-		selectedPreset = entry
-		pendingUrl = cleanUrl
-		if UrlInputControl and UrlInputControl.Set then
-			UrlInputControl.Set(cleanUrl)
-		end
-		if PresetDropdown and PresetDropdown.Refresh then
-			pcall(function()
-				PresetDropdown:Refresh(getPresetTitles(), cleanTitle)
-			end)
-		end
-		AddButton(ImageRight, {
-			Title = entry.Title,
-			Callback = function()
-				selectedPreset = entry
-				triggerPresetDraw(entry)
-			end,
-		})
-		log("added preset: " .. cleanTitle)
+		registerPresetEntry(cleanTitle, cleanUrl, true)
+		log("added & saved preset: " .. cleanTitle)
 	end,
 })
 
+AddButton(ImageLeft, {
+	Title = "Save Custom Presets",
+	Callback = function()
+		if saveCustomPresetsToFile() then
+			log("saved " .. tostring(#customPresets) .. " custom preset(s) to " .. PRESETS_FILE)
+		end
+	end,
+})
+
+AddButton(ImageLeft, {
+	Title = "Load Custom Presets",
+	Callback = function()
+		loadCustomPresetsFromFile(false)
+	end,
+})
+
+local LogLbl = Instance.new("TextLabel")
+LogLbl.Size = UDim2.new(1, -6, 0, 22)
+LogLbl.BackgroundTransparency = 1
+LogLbl.Text = "Info: Ready"
+LogLbl.Font = Enum.Font.GothamMedium
+LogLbl.TextSize = 11
+LogLbl.TextColor3 = Theme.TextSecondary
+LogLbl.TextXAlignment = Enum.TextXAlignment.Left
+LogLbl.TextTruncate = Enum.TextTruncate.AtEnd
+LogLbl.Parent = ImageLeft
+PresetLogLabel = LogLbl
+
+-- Direct preset buttons (preserves your original one-tap draw behavior)
 for _, preset in ipairs(presets) do
-	AddButton(ImageRight, {
-		Title = preset.Title,
-		Callback = function()
-			selectedPreset = preset
-			triggerPresetDraw(preset)
-		end,
-	})
+	createPresetButton(preset)
 end
 
-local PresetLogLbl = Instance.new("TextLabel")
-PresetLogLbl.Size = UDim2.new(1, -6, 0, 24)
-PresetLogLbl.BackgroundTransparency = 1
-PresetLogLbl.Text = "Log: Ready"
-PresetLogLbl.Font = Enum.Font.GothamMedium
-PresetLogLbl.TextSize = 11
-PresetLogLbl.TextColor3 = Theme.TextSecondary
-PresetLogLbl.TextXAlignment = Enum.TextXAlignment.Left
-PresetLogLbl.TextTruncate = Enum.TextTruncate.AtEnd
-PresetLogLbl.Parent = ImageRight
-PresetLogLabel = PresetLogLbl
+-- Auto-load saved custom presets on startup if available
+local autoLoadedCount = loadCustomPresetsFromFile(true)
+if autoLoadedCount > 0 then
+	log("restored " .. tostring(autoLoadedCount) .. " saved custom preset(s)")
+end
 
 -- ==========================================
 -- SETTING TAB (OPTIONS 1-5 REMOVED, SCALE WORKING)
