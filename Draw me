@@ -204,6 +204,11 @@ ScreenGui.ResetOnSpawn = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = TargetGui
 
+local uiAlive = true
+ScreenGui.Destroying:Connect(function()
+	uiAlive = false
+end)
+
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
 MainFrame.Size = UDim2.new(0, 680, 0, 440)
@@ -2490,7 +2495,6 @@ local fitMode = "Stretch"
 local qualityMode = "Balanced"
 local safeDrawEnabled = false
 local lastCanvasSnapshot = nil
-local previewUpdater = nil
 
 local function log(msg, isWarn)
 	local text = string.format("[auto draw]: %s", msg)
@@ -2776,7 +2780,7 @@ AddParagraph(
 )
 
 -- ==========================================
--- IMAGE TAB (ALL FEATURES + DELETE + COPY/LOAD)
+-- IMAGE TAB (AUTO 2.0s PREVIEW + DELETE + COPY/LOAD)
 -- ==========================================
 local ImagePage = AddTab("image", "bi-file-earmark-image", "image")
 local ImageLeft, ImageRight = CreatePageColumns(ImagePage)
@@ -2789,11 +2793,16 @@ local searchQuery = ""
 local activeFilter = "All"
 local rebuildPresetsFn = nil
 local previewUpdater = nil
+local previewToken = 0
+local lastAutoSignature = ""
 
 local function renderPreviewFromUrl(url, labelText)
-	if previewUpdater then
-		previewUpdater(url, labelText)
-	end
+	if not previewUpdater then return end
+	local cleanUrl = (type(url) == "string") and url:match("^%s*(.-)%s*$") or ""
+	if cleanUrl == "" then return end
+	previewToken = previewToken + 1
+	local currentToken = previewToken
+	previewUpdater(cleanUrl, labelText or selectedPresetTitle, currentToken)
 end
 
 local function copyToClipboardSafe(text)
@@ -2951,7 +2960,7 @@ AddButton(ImageLeft, "Load Presets String", function()
 	loadPresetsFromString(sourceStr)
 end)
 
-AddSectionHeader(ImageRight, "Live Preview")
+AddSectionHeader(ImageRight, "Live Preview (Auto 2.0s)")
 
 local PreviewCard = Instance.new("Frame")
 PreviewCard.Size = UDim2.new(1, -6, 0, 128)
@@ -2988,7 +2997,7 @@ local PreviewInfo = Instance.new("TextLabel")
 PreviewInfo.Size = UDim2.new(1, -118, 0, 74)
 PreviewInfo.Position = UDim2.new(0, 114, 0, 12)
 PreviewInfo.BackgroundTransparency = 1
-PreviewInfo.Text = "No preview loaded\nTap a preset title to preview."
+PreviewInfo.Text = "Auto preview active (2.0s)\nWaiting for URL or preset..."
 PreviewInfo.Font = Enum.Font.GothamMedium
 PreviewInfo.TextSize = 10
 PreviewInfo.TextColor3 = Theme.TextSecondary
@@ -3019,10 +3028,14 @@ DrawSelectedBtn.MouseButton1Click:Connect(function()
 	end)
 end)
 
-previewUpdater = function(url, labelText)
+previewUpdater = function(url, labelText, token)
+	if not uiAlive then return end
+	if token and token ~= previewToken then return end
+
 	pendingUrl = url
 	selectedPresetTitle = labelText or "Custom URL"
-	PreviewInfo.Text = string.format("Selected: %s\nMode: %s | Q: %s\nLoading preview...", selectedPresetTitle, fitMode, qualityMode)
+	lastAutoSignature = tostring(pendingUrl) .. "|" .. tostring(fitMode) .. "|" .. tostring(qualityMode)
+	PreviewInfo.Text = string.format("Auto [2.0s]: %s\nMode: %s | Q: %s\nLoading preview...", selectedPresetTitle, fitMode, qualityMode)
 
 	if not useEditablePreview then
 		PreviewBox.Image = GetImageAsset(url, "kerr_hub_preview_cache.img")
@@ -3030,18 +3043,24 @@ previewUpdater = function(url, labelText)
 
 	task.spawn(function()
 		local img, fileType, errMsg = fetchAndDecodeImage(url)
+		if not uiAlive then return end
+		if token and token ~= previewToken then return end
+
 		if not img then
-			PreviewInfo.Text = string.format("Selected: %s\nInfo: %s", selectedPresetTitle, tostring(errMsg))
+			PreviewInfo.Text = string.format("Auto [2.0s]: %s\nInfo: %s", selectedPresetTitle, tostring(errMsg))
 			return
 		end
 
 		local wroteBuffer = false
 		if useEditablePreview and previewEid then
 			local buf = buildScaledPixelBuffer(img, 96, 96, fitMode, qualityMode, nil)
+			if not uiAlive or (token and token ~= previewToken) then return end
 			wroteBuffer = pcall(function()
 				previewEid:WritePixelsBuffer(Vector2.zero, Vector2.new(96, 96), buf)
 			end)
 		end
+
+		if not uiAlive or (token and token ~= previewToken) then return end
 
 		if not wroteBuffer then
 			PreviewBox.ImageContent = Content.none
@@ -3049,7 +3068,7 @@ previewUpdater = function(url, labelText)
 		end
 
 		PreviewInfo.Text = string.format(
-			"Selected: %s (%s)\nSource: %dx%d | %s / %s",
+			"Auto [2.0s]: %s (%s)\nSource: %dx%d | %s / %s",
 			selectedPresetTitle,
 			tostring(fileType),
 			img.Width,
@@ -3059,6 +3078,24 @@ previewUpdater = function(url, labelText)
 		)
 	end)
 end
+
+-- Automatic 2.0-second detection & auto-preview loop
+task.spawn(function()
+	while uiAlive do
+		task.wait(2.0)
+		if not uiAlive then break end
+		pcall(function()
+			local currentUrl = (type(pendingUrl) == "string") and pendingUrl:match("^%s*(.-)%s*$") or ""
+			if currentUrl ~= "" then
+				local sig = currentUrl .. "|" .. tostring(fitMode) .. "|" .. tostring(qualityMode)
+				if sig ~= lastAutoSignature then
+					lastAutoSignature = sig
+					renderPreviewFromUrl(currentUrl, selectedPresetTitle)
+				end
+			end
+		end)
+	end
+end)
 
 AddSectionHeader(ImageRight, "Presets")
 
