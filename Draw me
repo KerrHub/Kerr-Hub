@@ -25,6 +25,25 @@ local Theme = {
 local LOGO_URL = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/2f08b843f04c28f61a85d3f16544539e.jpg"
 local PRESET_SAVE_FILE = "kerrhub_drawme_presets.json"
 
+local function DetectMobileDevice()
+	local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	if not isTouch and UserInputService.TouchEnabled then
+		local cam = workspace.CurrentCamera
+		if cam and cam.ViewportSize.X <= 900 then
+			isTouch = true
+		end
+	end
+	return isTouch
+end
+
+local isMobile = DetectMobileDevice()
+local mobileBoost = isMobile and 1.24 or 1.0
+local userScalePercent = isMobile and 115 or 100
+
+local function uiPx(n)
+	return math.floor(n * mobileBoost + 0.5)
+end
+
 local function GetImageAsset(url, fileName)
 	if not url or url == "" then
 		return ""
@@ -62,14 +81,14 @@ end
 
 local function CreateRasterIcon(parent, color, drawFn)
 	local holder = Instance.new("Frame")
-	holder.Size = UDim2.new(0, 20, 1, 0)
+	holder.Size = UDim2.new(0, uiPx(20), 1, 0)
 	holder.Position = UDim2.new(0, 0, 0, 0)
 	holder.BackgroundTransparency = 1
 	holder.Parent = parent
 
 	local img = Instance.new("ImageLabel")
-	img.Size = UDim2.new(0, 15, 0, 15)
-	img.Position = UDim2.new(0.5, -7, 0.5, -7)
+	img.Size = UDim2.new(0, uiPx(15), 0, uiPx(15))
+	img.Position = UDim2.new(0.5, -math.floor(uiPx(15) / 2), 0.5, -math.floor(uiPx(15) / 2))
 	img.BackgroundTransparency = 1
 	img.ImageColor3 = color or Theme.Accent
 	img.Parent = holder
@@ -210,10 +229,13 @@ ScreenGui.Destroying:Connect(function()
 	uiAlive = false
 end)
 
+local frameW = isMobile and 740 or 680
+local frameH = isMobile and 480 or 440
+
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.new(0, 680, 0, 440)
-MainFrame.Position = UDim2.new(0.5, -340, 0.5, -220)
+MainFrame.Size = UDim2.new(0, frameW, 0, frameH)
+MainFrame.Position = UDim2.new(0.5, -math.floor(frameW / 2), 0.5, -math.floor(frameH / 2))
 MainFrame.BackgroundColor3 = Theme.MainBg
 MainFrame.BorderSizePixel = 0
 MainFrame.ClipsDescendants = true
@@ -226,13 +248,14 @@ MainStroke.Thickness = 1
 
 local MainScale = Instance.new("UIScale")
 MainScale.Name = "MainUIScale"
-MainScale.Scale = 1
+MainScale.Scale = userScalePercent / 100
 MainScale.Parent = MainFrame
 
+local toggleSize = isMobile and 92 or 72
 local OpenBtn = Instance.new("ImageButton")
 OpenBtn.Name = "ToggleBtn"
-OpenBtn.Size = UDim2.new(0, 72, 0, 72)
-OpenBtn.Position = UDim2.new(0, 18, 0.5, -36)
+OpenBtn.Size = UDim2.new(0, toggleSize, 0, toggleSize)
+OpenBtn.Position = UDim2.new(0, 18, 0.5, -math.floor(toggleSize / 2))
 OpenBtn.BackgroundColor3 = Theme.SidebarBg
 OpenBtn.Image = LogoAssetId
 OpenBtn.ScaleType = Enum.ScaleType.Crop
@@ -242,7 +265,7 @@ OpenBtn.Parent = ScreenGui
 Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(1, 0)
 local OpenStroke = Instance.new("UIStroke", OpenBtn)
 OpenStroke.Color = Theme.Accent
-OpenStroke.Thickness = 2
+OpenStroke.Thickness = isMobile and 3 or 2
 
 local activeToggleKey = Enum.KeyCode.RightShift
 
@@ -291,9 +314,10 @@ end
 MakeDraggable(MainFrame, MainFrame)
 MakeDraggable(OpenBtn, OpenBtn)
 
+local sidebarW = isMobile and 185 or 165
 local Sidebar = Instance.new("Frame")
 Sidebar.Name = "Sidebar"
-Sidebar.Size = UDim2.new(0, 165, 1, 0)
+Sidebar.Size = UDim2.new(0, sidebarW, 1, 0)
 Sidebar.BackgroundColor3 = Theme.SidebarBg
 Sidebar.BorderSizePixel = 0
 Sidebar.Parent = MainFrame
@@ -307,7 +331,7 @@ SidebarDivider.Parent = Sidebar
 
 local BrandHolder = Instance.new("Frame")
 BrandHolder.Name = "BrandHolder"
-BrandHolder.Size = UDim2.new(1, 0, 0, 62)
+BrandHolder.Size = UDim2.new(1, 0, 0, uiPx(62))
 BrandHolder.BackgroundTransparency = 1
 BrandHolder.Parent = Sidebar
 
@@ -321,41 +345,41 @@ BrandLayout.Parent = BrandHolder
 
 local BrandKerr = Instance.new("TextLabel")
 BrandKerr.Name = "BrandKerr"
-BrandKerr.Size = UDim2.new(0, 0, 0, 30)
+BrandKerr.Size = UDim2.new(0, 0, 0, uiPx(30))
 BrandKerr.AutomaticSize = Enum.AutomaticSize.X
 BrandKerr.BackgroundTransparency = 1
 BrandKerr.Text = "KERR"
 BrandKerr.Font = Enum.Font.GothamBlack
-BrandKerr.TextSize = 22
+BrandKerr.TextSize = uiPx(22)
 BrandKerr.TextColor3 = Theme.Accent
 BrandKerr.LayoutOrder = 1
 BrandKerr.Parent = BrandHolder
 
 local BrandHub = Instance.new("TextLabel")
 BrandHub.Name = "BrandHub"
-BrandHub.Size = UDim2.new(0, 0, 0, 30)
+BrandHub.Size = UDim2.new(0, 0, 0, uiPx(30))
 BrandHub.AutomaticSize = Enum.AutomaticSize.X
 BrandHub.BackgroundTransparency = 1
 BrandHub.Text = "HUB"
 BrandHub.Font = Enum.Font.GothamBlack
-BrandHub.TextSize = 22
+BrandHub.TextSize = uiPx(22)
 BrandHub.TextColor3 = Theme.TextPrimary
 BrandHub.LayoutOrder = 2
 BrandHub.Parent = BrandHolder
 
 local TabList = Instance.new("ScrollingFrame")
-TabList.Size = UDim2.new(1, 0, 1, -66)
-TabList.Position = UDim2.new(0, 0, 0, 62)
+TabList.Size = UDim2.new(1, 0, 1, -uiPx(66))
+TabList.Position = UDim2.new(0, 0, 0, uiPx(62))
 TabList.BackgroundTransparency = 1
 TabList.BorderSizePixel = 0
-TabList.ScrollBarThickness = 0
+TabList.ScrollBarThickness = isMobile and 4 or 0
 TabList.CanvasSize = UDim2.new(0, 0, 0, 0)
 TabList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 TabList.Parent = Sidebar
 
 local TabListLayout = Instance.new("UIListLayout")
 TabListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-TabListLayout.Padding = UDim.new(0, 4)
+TabListLayout.Padding = UDim.new(0, uiPx(4))
 TabListLayout.Parent = TabList
 
 local TabListPad = Instance.new("UIPadding")
@@ -365,23 +389,24 @@ TabListPad.Parent = TabList
 
 local RightContainer = Instance.new("Frame")
 RightContainer.Name = "RightContainer"
-RightContainer.Size = UDim2.new(1, -165, 1, 0)
-RightContainer.Position = UDim2.new(0, 165, 0, 0)
+RightContainer.Size = UDim2.new(1, -sidebarW, 1, 0)
+RightContainer.Position = UDim2.new(0, sidebarW, 0, 0)
 RightContainer.BackgroundTransparency = 1
 RightContainer.Parent = MainFrame
 
+local topBarH = uiPx(42)
 local TopBar = Instance.new("Frame")
-TopBar.Size = UDim2.new(1, 0, 0, 42)
+TopBar.Size = UDim2.new(1, 0, 0, topBarH)
 TopBar.BackgroundTransparency = 1
 TopBar.Parent = RightContainer
 
 local SubTabLabel = Instance.new("TextLabel")
-SubTabLabel.Size = UDim2.new(0, 140, 1, 0)
+SubTabLabel.Size = UDim2.new(0, 160, 1, 0)
 SubTabLabel.Position = UDim2.new(0, 18, 0, 0)
 SubTabLabel.BackgroundTransparency = 1
 SubTabLabel.Text = "Setting"
 SubTabLabel.Font = Enum.Font.GothamMedium
-SubTabLabel.TextSize = 12
+SubTabLabel.TextSize = uiPx(12)
 SubTabLabel.TextColor3 = Theme.TextSecondary
 SubTabLabel.TextXAlignment = Enum.TextXAlignment.Left
 SubTabLabel.Parent = TopBar
@@ -394,8 +419,8 @@ TopDivider.BorderSizePixel = 0
 TopDivider.Parent = TopBar
 
 local PagesHolder = Instance.new("Frame")
-PagesHolder.Size = UDim2.new(1, 0, 1, -42)
-PagesHolder.Position = UDim2.new(0, 0, 0, 42)
+PagesHolder.Size = UDim2.new(1, 0, 1, -topBarH)
+PagesHolder.Position = UDim2.new(0, 0, 0, topBarH)
 PagesHolder.BackgroundTransparency = 1
 PagesHolder.Parent = RightContainer
 
@@ -403,11 +428,11 @@ local Tabs = {}
 
 local function AddCategory(name)
 	local Cat = Instance.new("TextLabel")
-	Cat.Size = UDim2.new(1, 0, 0, 22)
+	Cat.Size = UDim2.new(1, 0, 0, uiPx(22))
 	Cat.BackgroundTransparency = 1
 	Cat.Text = name
 	Cat.Font = Enum.Font.GothamMedium
-	Cat.TextSize = 11
+	Cat.TextSize = uiPx(11)
 	Cat.TextColor3 = Theme.TextMuted
 	Cat.TextXAlignment = Enum.TextXAlignment.Left
 	Cat.Parent = TabList
@@ -415,11 +440,11 @@ end
 
 local function CreatePageColumns(page)
 	local LeftCol = Instance.new("ScrollingFrame")
-	LeftCol.Size = UDim2.new(0.46, -12, 1, -16)
+	LeftCol.Size = UDim2.new(0.47, -12, 1, -16)
 	LeftCol.Position = UDim2.new(0, 14, 0, 10)
 	LeftCol.BackgroundTransparency = 1
 	LeftCol.BorderSizePixel = 0
-	LeftCol.ScrollBarThickness = 2
+	LeftCol.ScrollBarThickness = isMobile and 4 or 2
 	LeftCol.ScrollBarImageColor3 = Theme.Border
 	LeftCol.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	LeftCol.CanvasSize = UDim2.new(0, 0, 0, 0)
@@ -427,15 +452,15 @@ local function CreatePageColumns(page)
 
 	local LeftLayout = Instance.new("UIListLayout")
 	LeftLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	LeftLayout.Padding = UDim.new(0, 6)
+	LeftLayout.Padding = UDim.new(0, uiPx(6))
 	LeftLayout.Parent = LeftCol
 
 	local RightCol = Instance.new("ScrollingFrame")
-	RightCol.Size = UDim2.new(0.54, -14, 1, -16)
-	RightCol.Position = UDim2.new(0.46, 6, 0, 10)
+	RightCol.Size = UDim2.new(0.53, -14, 1, -16)
+	RightCol.Position = UDim2.new(0.47, 6, 0, 10)
 	RightCol.BackgroundTransparency = 1
 	RightCol.BorderSizePixel = 0
-	RightCol.ScrollBarThickness = 2
+	RightCol.ScrollBarThickness = isMobile and 4 or 2
 	RightCol.ScrollBarImageColor3 = Theme.Border
 	RightCol.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	RightCol.CanvasSize = UDim2.new(0, 0, 0, 0)
@@ -443,7 +468,7 @@ local function CreatePageColumns(page)
 
 	local RightLayout = Instance.new("UIListLayout")
 	RightLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	RightLayout.Padding = UDim.new(0, 6)
+	RightLayout.Padding = UDim.new(0, uiPx(6))
 	RightLayout.Parent = RightCol
 
 	return LeftCol, RightCol
@@ -451,7 +476,7 @@ end
 
 local function AddTab(name, iconText, subHeaderText)
 	local Btn = Instance.new("TextButton")
-	Btn.Size = UDim2.new(1, 0, 0, 30)
+	Btn.Size = UDim2.new(1, 0, 0, uiPx(30))
 	Btn.BackgroundTransparency = 1
 	Btn.Text = ""
 	Btn.AutoButtonColor = false
@@ -464,24 +489,25 @@ local function AddTab(name, iconText, subHeaderText)
 		Icon = BuildFileImageIcon(Btn, Theme.Accent)
 	else
 		Icon = Instance.new("TextLabel")
-		Icon.Size = UDim2.new(0, 20, 1, 0)
+		Icon.Size = UDim2.new(0, uiPx(20), 1, 0)
 		Icon.Position = UDim2.new(0, 0, 0, 0)
 		Icon.BackgroundTransparency = 1
 		Icon.Text = iconText
 		Icon.Font = Enum.Font.GothamBold
-		Icon.TextSize = 13
+		Icon.TextSize = uiPx(13)
 		Icon.TextColor3 = Theme.Accent
 		Icon.TextXAlignment = Enum.TextXAlignment.Center
 		Icon.Parent = Btn
 	end
 
+	local iconOffset = uiPx(24)
 	local Label = Instance.new("TextLabel")
-	Label.Size = UDim2.new(1, -24, 1, 0)
-	Label.Position = UDim2.new(0, 24, 0, 0)
+	Label.Size = UDim2.new(1, -iconOffset, 1, 0)
+	Label.Position = UDim2.new(0, iconOffset, 0, 0)
 	Label.BackgroundTransparency = 1
 	Label.Text = name
 	Label.Font = Enum.Font.GothamMedium
-	Label.TextSize = 12
+	Label.TextSize = uiPx(12)
 	Label.TextColor3 = Theme.TextSecondary
 	Label.TextXAlignment = Enum.TextXAlignment.Left
 	Label.Parent = Btn
@@ -517,11 +543,11 @@ end
 
 local function AddSectionHeader(parent, text)
 	local Header = Instance.new("TextLabel")
-	Header.Size = UDim2.new(1, 0, 0, 22)
+	Header.Size = UDim2.new(1, 0, 0, uiPx(22))
 	Header.BackgroundTransparency = 1
 	Header.Text = text
 	Header.Font = Enum.Font.GothamSemibold
-	Header.TextSize = 12
+	Header.TextSize = uiPx(12)
 	Header.TextColor3 = Theme.TextPrimary
 	Header.TextXAlignment = Enum.TextXAlignment.Left
 	Header.Parent = parent
@@ -529,11 +555,11 @@ end
 
 local function AddButton(parent, labelText, callback)
 	local Btn = Instance.new("TextButton")
-	Btn.Size = UDim2.new(1, -6, 0, 28)
+	Btn.Size = UDim2.new(1, -6, 0, uiPx(28))
 	Btn.BackgroundColor3 = Theme.ElementBg
 	Btn.Text = labelText
 	Btn.Font = Enum.Font.GothamMedium
-	Btn.TextSize = 11
+	Btn.TextSize = uiPx(11)
 	Btn.TextColor3 = Theme.TextPrimary
 	Btn.AutoButtonColor = false
 	Btn.Parent = parent
@@ -550,8 +576,9 @@ local function AddButton(parent, labelText, callback)
 end
 
 local function AddInput(parent, labelText, placeholderText, defaultVal, callback)
+	local boxH = uiPx(44)
 	local BoxFrame = Instance.new("Frame")
-	BoxFrame.Size = UDim2.new(1, -6, 0, 44)
+	BoxFrame.Size = UDim2.new(1, -6, 0, boxH)
 	BoxFrame.BackgroundColor3 = Theme.ElementBg
 	BoxFrame.BorderSizePixel = 0
 	BoxFrame.Parent = parent
@@ -562,25 +589,25 @@ local function AddInput(parent, labelText, placeholderText, defaultVal, callback
 	Stroke.Thickness = 1
 
 	local TitleLabel = Instance.new("TextLabel")
-	TitleLabel.Size = UDim2.new(1, -12, 0, 16)
+	TitleLabel.Size = UDim2.new(1, -12, 0, uiPx(16))
 	TitleLabel.Position = UDim2.new(0, 8, 0, 3)
 	TitleLabel.BackgroundTransparency = 1
 	TitleLabel.Text = labelText
 	TitleLabel.Font = Enum.Font.GothamMedium
-	TitleLabel.TextSize = 11
+	TitleLabel.TextSize = uiPx(11)
 	TitleLabel.TextColor3 = Theme.TextSecondary
 	TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 	TitleLabel.Parent = BoxFrame
 
 	local TextBox = Instance.new("TextBox")
-	TextBox.Size = UDim2.new(1, -16, 0, 20)
-	TextBox.Position = UDim2.new(0, 8, 0, 20)
+	TextBox.Size = UDim2.new(1, -16, 0, math.max(20, boxH - uiPx(22)))
+	TextBox.Position = UDim2.new(0, 8, 0, uiPx(19))
 	TextBox.BackgroundTransparency = 1
 	TextBox.Text = defaultVal or ""
 	TextBox.PlaceholderText = placeholderText or ""
 	TextBox.PlaceholderColor3 = Theme.TextMuted
 	TextBox.Font = Enum.Font.GothamMedium
-	TextBox.TextSize = 11
+	TextBox.TextSize = uiPx(11)
 	TextBox.TextColor3 = Theme.TextPrimary
 	TextBox.TextXAlignment = Enum.TextXAlignment.Left
 	TextBox.ClearTextOnFocus = false
@@ -598,9 +625,12 @@ end
 
 local function AddToggle(parent, labelText, defaultState, callback)
 	local state = defaultState and true or false
+	local rowH = uiPx(26)
+	local badgeW = uiPx(32)
+	local badgeH = uiPx(16)
 
 	local Row = Instance.new("TextButton")
-	Row.Size = UDim2.new(1, -6, 0, 26)
+	Row.Size = UDim2.new(1, -6, 0, rowH)
 	Row.BackgroundColor3 = Theme.ElementBg
 	Row.Text = ""
 	Row.AutoButtonColor = false
@@ -612,22 +642,22 @@ local function AddToggle(parent, labelText, defaultState, callback)
 	Stroke.Thickness = 1
 
 	local Label = Instance.new("TextLabel")
-	Label.Size = UDim2.new(1, -46, 1, 0)
+	Label.Size = UDim2.new(1, -(badgeW + 14), 1, 0)
 	Label.Position = UDim2.new(0, 8, 0, 0)
 	Label.BackgroundTransparency = 1
 	Label.Text = labelText
 	Label.Font = Enum.Font.GothamMedium
-	Label.TextSize = 11
+	Label.TextSize = uiPx(11)
 	Label.TextColor3 = Theme.TextSecondary
 	Label.TextXAlignment = Enum.TextXAlignment.Left
 	Label.TextTruncate = Enum.TextTruncate.AtEnd
 	Label.Parent = Row
 
 	local Badge = Instance.new("TextLabel")
-	Badge.Size = UDim2.new(0, 32, 0, 16)
-	Badge.Position = UDim2.new(1, -38, 0.5, -8)
+	Badge.Size = UDim2.new(0, badgeW, 0, badgeH)
+	Badge.Position = UDim2.new(1, -(badgeW + 6), 0.5, -math.floor(badgeH / 2))
 	Badge.Font = Enum.Font.GothamBold
-	Badge.TextSize = 9
+	Badge.TextSize = uiPx(9)
 	Badge.Parent = Row
 	Instance.new("UICorner", Badge).CornerRadius = UDim.new(0, 4)
 
@@ -688,11 +718,11 @@ local function AddParagraph(parent, titleText, descText, accentColor)
 	Layout.Padding = UDim.new(0, 3)
 
 	local TitleLbl = Instance.new("TextLabel")
-	TitleLbl.Size = UDim2.new(1, 0, 0, 16)
+	TitleLbl.Size = UDim2.new(1, 0, 0, uiPx(16))
 	TitleLbl.BackgroundTransparency = 1
 	TitleLbl.Text = titleText
 	TitleLbl.Font = Enum.Font.GothamSemibold
-	TitleLbl.TextSize = 11
+	TitleLbl.TextSize = uiPx(11)
 	TitleLbl.TextColor3 = accentColor or Theme.TextPrimary
 	TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
 	TitleLbl.LayoutOrder = 1
@@ -704,7 +734,7 @@ local function AddParagraph(parent, titleText, descText, accentColor)
 	DescLbl.BackgroundTransparency = 1
 	DescLbl.Text = descText
 	DescLbl.Font = Enum.Font.GothamMedium
-	DescLbl.TextSize = 10
+	DescLbl.TextSize = uiPx(10)
 	DescLbl.TextColor3 = Theme.TextSecondary
 	DescLbl.TextXAlignment = Enum.TextXAlignment.Left
 	DescLbl.TextWrapped = true
@@ -743,7 +773,7 @@ local function AddStatusReadout(parent)
 	StatusLbl.BackgroundTransparency = 1
 	StatusLbl.Text = "Idle"
 	StatusLbl.Font = Enum.Font.GothamSemibold
-	StatusLbl.TextSize = 11
+	StatusLbl.TextSize = uiPx(11)
 	StatusLbl.TextColor3 = Theme.TextSecondary
 	StatusLbl.TextXAlignment = Enum.TextXAlignment.Left
 	StatusLbl.TextWrapped = true
@@ -756,7 +786,7 @@ local function AddStatusReadout(parent)
 	HistoryLbl.BackgroundTransparency = 1
 	HistoryLbl.Text = ""
 	HistoryLbl.Font = Enum.Font.GothamMedium
-	HistoryLbl.TextSize = 10
+	HistoryLbl.TextSize = uiPx(10)
 	HistoryLbl.TextColor3 = Theme.TextMuted
 	HistoryLbl.TextXAlignment = Enum.TextXAlignment.Left
 	HistoryLbl.TextWrapped = true
@@ -787,28 +817,33 @@ local function AddStatusReadout(parent)
 end
 
 local function AddKeybind(parent, labelText, defaultKeyName, callback)
+	local rowH = uiPx(28)
+	local bindW = uiPx(96)
+	local bindH = uiPx(24)
+	local lblW = uiPx(44)
+
 	local Row = Instance.new("Frame")
-	Row.Size = UDim2.new(1, -6, 0, 28)
+	Row.Size = UDim2.new(1, -6, 0, rowH)
 	Row.BackgroundTransparency = 1
 	Row.Parent = parent
 
 	local Label = Instance.new("TextLabel")
-	Label.Size = UDim2.new(0, 42, 1, 0)
+	Label.Size = UDim2.new(0, lblW, 1, 0)
 	Label.BackgroundTransparency = 1
 	Label.Text = labelText
 	Label.Font = Enum.Font.GothamMedium
-	Label.TextSize = 12
+	Label.TextSize = uiPx(12)
 	Label.TextColor3 = Theme.TextSecondary
 	Label.TextXAlignment = Enum.TextXAlignment.Left
 	Label.Parent = Row
 
 	local BindBtn = Instance.new("TextButton")
-	BindBtn.Size = UDim2.new(0, 96, 0, 24)
-	BindBtn.Position = UDim2.new(0, 44, 0.5, -12)
+	BindBtn.Size = UDim2.new(0, bindW, 0, bindH)
+	BindBtn.Position = UDim2.new(0, lblW + 2, 0.5, -math.floor(bindH / 2))
 	BindBtn.BackgroundColor3 = Theme.ElementBg
 	BindBtn.Text = defaultKeyName
 	BindBtn.Font = Enum.Font.GothamMedium
-	BindBtn.TextSize = 11
+	BindBtn.TextSize = uiPx(11)
 	BindBtn.TextColor3 = Theme.TextPrimary
 	BindBtn.AutoButtonColor = false
 	BindBtn.Parent = Row
@@ -848,15 +883,21 @@ end
 
 local function AddSlider(parent, labelText, minVal, maxVal, defaultVal, decimals, callback)
 	local Value = math.clamp(defaultVal, minVal, maxVal)
+	local rowH = uiPx(28)
+	local trackW = uiPx(148)
+	local trackH = uiPx(24)
+	local thumbW = uiPx(7)
+	local thumbH = uiPx(16)
+	local gap = uiPx(10)
 
 	local Row = Instance.new("Frame")
-	Row.Size = UDim2.new(1, -6, 0, 28)
+	Row.Size = UDim2.new(1, -6, 0, rowH)
 	Row.BackgroundTransparency = 1
 	Row.Parent = parent
 
 	local Track = Instance.new("TextButton")
-	Track.Size = UDim2.new(0, 148, 0, 24)
-	Track.Position = UDim2.new(0, 0, 0.5, -12)
+	Track.Size = UDim2.new(0, trackW, 0, trackH)
+	Track.Position = UDim2.new(0, 0, 0.5, -math.floor(trackH / 2))
 	Track.BackgroundColor3 = Theme.ElementBg
 	Track.Text = ""
 	Track.AutoButtonColor = false
@@ -868,7 +909,7 @@ local function AddSlider(parent, labelText, minVal, maxVal, defaultVal, decimals
 	TrackStroke.Thickness = 1
 
 	local Thumb = Instance.new("Frame")
-	Thumb.Size = UDim2.new(0, 7, 0, 16)
+	Thumb.Size = UDim2.new(0, thumbW, 0, thumbH)
 	Thumb.BackgroundColor3 = Theme.Accent
 	Thumb.BorderSizePixel = 0
 	Thumb.ZIndex = 2
@@ -880,18 +921,18 @@ local function AddSlider(parent, labelText, minVal, maxVal, defaultVal, decimals
 	ValueLabel.Size = UDim2.new(1, 0, 1, 0)
 	ValueLabel.BackgroundTransparency = 1
 	ValueLabel.Font = Enum.Font.GothamMedium
-	ValueLabel.TextSize = 11
+	ValueLabel.TextSize = uiPx(11)
 	ValueLabel.TextColor3 = Theme.TextPrimary
 	ValueLabel.ZIndex = 3
 	ValueLabel.Parent = Track
 
 	local RightLabel = Instance.new("TextLabel")
-	RightLabel.Size = UDim2.new(1, -158, 1, 0)
-	RightLabel.Position = UDim2.new(0, 158, 0, 0)
+	RightLabel.Size = UDim2.new(1, -(trackW + gap), 1, 0)
+	RightLabel.Position = UDim2.new(0, trackW + gap, 0, 0)
 	RightLabel.BackgroundTransparency = 1
 	RightLabel.Text = labelText
 	RightLabel.Font = Enum.Font.GothamMedium
-	RightLabel.TextSize = 12
+	RightLabel.TextSize = uiPx(12)
 	RightLabel.TextColor3 = Theme.TextSecondary
 	RightLabel.TextXAlignment = Enum.TextXAlignment.Left
 	RightLabel.TextTruncate = Enum.TextTruncate.AtEnd
@@ -900,8 +941,8 @@ local function AddSlider(parent, labelText, minVal, maxVal, defaultVal, decimals
 	local function UpdateVisual(val)
 		Value = math.clamp(val, minVal, maxVal)
 		local alpha = (Value - minVal) / (maxVal - minVal)
-		local maxOffset = 148 - 11
-		Thumb.Position = UDim2.new(0, 2 + (alpha * maxOffset), 0.5, -8)
+		local maxOffset = math.max(0, trackW - thumbW - 4)
+		Thumb.Position = UDim2.new(0, 2 + (alpha * maxOffset), 0.5, -math.floor(thumbH / 2))
 		if decimals and decimals > 0 then
 			ValueLabel.Text = string.format("%." .. decimals .. "f", Value)
 		else
@@ -956,15 +997,20 @@ end
 local function AddDropdown(parent, labelText, options, defaultOption, callback)
 	local Selected = defaultOption or options[1]
 	local Open = false
+	local rowH = uiPx(28)
+	local boxW = uiPx(148)
+	local boxH = uiPx(24)
+	local optH = uiPx(24)
+	local gap = uiPx(10)
 
 	local Wrapper = Instance.new("Frame")
-	Wrapper.Size = UDim2.new(1, -6, 0, 28)
+	Wrapper.Size = UDim2.new(1, -6, 0, rowH)
 	Wrapper.BackgroundTransparency = 1
 	Wrapper.ClipsDescendants = true
 	Wrapper.Parent = parent
 
 	local Box = Instance.new("TextButton")
-	Box.Size = UDim2.new(0, 148, 0, 24)
+	Box.Size = UDim2.new(0, boxW, 0, boxH)
 	Box.Position = UDim2.new(0, 0, 0, 2)
 	Box.BackgroundColor3 = Theme.ElementBg
 	Box.Text = ""
@@ -982,7 +1028,7 @@ local function AddDropdown(parent, labelText, options, defaultOption, callback)
 	SelectedText.BackgroundTransparency = 1
 	SelectedText.Text = Selected
 	SelectedText.Font = Enum.Font.GothamMedium
-	SelectedText.TextSize = 11
+	SelectedText.TextSize = uiPx(11)
 	SelectedText.TextColor3 = Theme.TextPrimary
 	SelectedText.TextXAlignment = Enum.TextXAlignment.Left
 	SelectedText.Parent = Box
@@ -993,24 +1039,25 @@ local function AddDropdown(parent, labelText, options, defaultOption, callback)
 	Arrow.BackgroundTransparency = 1
 	Arrow.Text = "▼"
 	Arrow.Font = Enum.Font.GothamBold
-	Arrow.TextSize = 9
+	Arrow.TextSize = uiPx(9)
 	Arrow.TextColor3 = Theme.TextPrimary
 	Arrow.Parent = Box
 
 	local RightLabel = Instance.new("TextLabel")
-	RightLabel.Size = UDim2.new(1, -158, 0, 28)
-	RightLabel.Position = UDim2.new(0, 158, 0, 0)
+	RightLabel.Size = UDim2.new(1, -(boxW + gap), 0, rowH)
+	RightLabel.Position = UDim2.new(0, boxW + gap, 0, 0)
 	RightLabel.BackgroundTransparency = 1
 	RightLabel.Text = labelText
 	RightLabel.Font = Enum.Font.GothamMedium
-	RightLabel.TextSize = 12
+	RightLabel.TextSize = uiPx(12)
 	RightLabel.TextColor3 = Theme.TextSecondary
 	RightLabel.TextXAlignment = Enum.TextXAlignment.Left
+	RightLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	RightLabel.Parent = Wrapper
 
 	local ListFrame = Instance.new("Frame")
-	ListFrame.Size = UDim2.new(0, 148, 0, #options * 24)
-	ListFrame.Position = UDim2.new(0, 0, 0, 28)
+	ListFrame.Size = UDim2.new(0, boxW, 0, #options * optH)
+	ListFrame.Position = UDim2.new(0, 0, 0, rowH)
 	ListFrame.BackgroundColor3 = Theme.ElementBg
 	ListFrame.BorderSizePixel = 0
 	ListFrame.Parent = Wrapper
@@ -1019,31 +1066,44 @@ local function AddDropdown(parent, labelText, options, defaultOption, callback)
 	local ListLayout = Instance.new("UIListLayout", ListFrame)
 	ListLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
+	local function setOption(opt, silent)
+		Selected = opt
+		SelectedText.Text = opt
+		Open = false
+		TweenService:Create(Wrapper, TweenInfo.new(0.16), { Size = UDim2.new(1, -6, 0, rowH) }):Play()
+		if not silent and callback then callback(opt) end
+	end
+
 	for _, opt in ipairs(options) do
 		local OptBtn = Instance.new("TextButton")
-		OptBtn.Size = UDim2.new(1, 0, 0, 24)
+		OptBtn.Size = UDim2.new(1, 0, 0, optH)
 		OptBtn.BackgroundTransparency = 1
 		OptBtn.Text = "   " .. opt
 		OptBtn.Font = Enum.Font.GothamMedium
-		OptBtn.TextSize = 11
+		OptBtn.TextSize = uiPx(11)
 		OptBtn.TextColor3 = Theme.TextSecondary
 		OptBtn.TextXAlignment = Enum.TextXAlignment.Left
 		OptBtn.Parent = ListFrame
 
 		OptBtn.MouseButton1Click:Connect(function()
-			Selected = opt
-			SelectedText.Text = opt
-			Open = false
-			TweenService:Create(Wrapper, TweenInfo.new(0.16), { Size = UDim2.new(1, -6, 0, 28) }):Play()
-			if callback then callback(opt) end
+			setOption(opt, false)
 		end)
 	end
 
 	Box.MouseButton1Click:Connect(function()
 		Open = not Open
-		local targetH = Open and (30 + (#options * 24)) or 28
+		local targetH = Open and (rowH + 2 + (#options * optH)) or rowH
 		TweenService:Create(Wrapper, TweenInfo.new(0.16), { Size = UDim2.new(1, -6, 0, targetH) }):Play()
 	end)
+
+	return {
+		Set = function(opt)
+			setOption(opt, true)
+		end,
+		Get = function()
+			return Selected
+		end,
+	}
 end
 
 local modules = {}
@@ -2530,12 +2590,56 @@ local panXPercent = 0
 local panYPercent = 0
 local lastCanvasSnapshot = nil
 
+local controlsRegistry = {}
+local renderPreviewFromUrl = nil
+local pendingUrl = ""
+local selectedPresetTitle = "None"
+local urlInputBox = nil
+
 local function log(msg, isWarn)
 	local text = string.format("[auto draw]: %s", msg)
 	if ui_log_updater then
 		ui_log_updater(msg, isWarn)
 	end
 	if isWarn then warn(text) else print(text) end
+end
+
+local function resetAllFeatures()
+	fitMode = "Stretch"
+	qualityMode = "Balanced"
+	safeDrawEnabled = false
+	chunkRowsPerFrame = 0
+	brightnessVal = 0
+	contrastVal = 0
+	grayscaleEnabled = false
+	invertEnabled = false
+	alphaCutoff = 0
+	flipHorizontal = false
+	flipVertical = false
+	rotationQuarterTurns = 0
+	zoomFactor = 1.0
+	panXPercent = 0
+	panYPercent = 0
+
+	if controlsRegistry.fitDropdown then controlsRegistry.fitDropdown.Set("Stretch") end
+	if controlsRegistry.qualityDropdown then controlsRegistry.qualityDropdown.Set("Balanced") end
+	if controlsRegistry.rowsSlider then controlsRegistry.rowsSlider.Set(0) end
+	if controlsRegistry.safeToggle then controlsRegistry.safeToggle.Set(false) end
+	if controlsRegistry.brightnessSlider then controlsRegistry.brightnessSlider.Set(0) end
+	if controlsRegistry.contrastSlider then controlsRegistry.contrastSlider.Set(0) end
+	if controlsRegistry.alphaSlider then controlsRegistry.alphaSlider.Set(0) end
+	if controlsRegistry.grayscaleToggle then controlsRegistry.grayscaleToggle.Set(false) end
+	if controlsRegistry.invertToggle then controlsRegistry.invertToggle.Set(false) end
+	if controlsRegistry.zoomSlider then controlsRegistry.zoomSlider.Set(1.0) end
+	if controlsRegistry.panXSlider then controlsRegistry.panXSlider.Set(0) end
+	if controlsRegistry.panYSlider then controlsRegistry.panYSlider.Set(0) end
+	if controlsRegistry.flipXToggle then controlsRegistry.flipXToggle.Set(false) end
+	if controlsRegistry.flipYToggle then controlsRegistry.flipYToggle.Set(false) end
+
+	log("reset all image & draw features to default", false)
+	if pendingUrl ~= "" and renderPreviewFromUrl then
+		renderPreviewFromUrl(pendingUrl, selectedPresetTitle)
+	end
 end
 
 local function fetchAndDecodeImage(url)
@@ -2843,10 +2947,6 @@ local function draw_from_url(url)
 	end
 end
 
-local pendingUrl = ""
-local selectedPresetTitle = "None"
-local urlInputBox = nil
-
 AddCategory("Main")
 local DrawPage = AddTab("draw", "bi-palette", "draw")
 local DrawLeft, DrawRight = CreatePageColumns(DrawPage)
@@ -2878,6 +2978,9 @@ AddButton(DrawLeft, "Upload", function()
 		draw_from_url(pendingUrl)
 	end)
 end)
+AddButton(DrawLeft, "Reset All", function()
+	resetAllFeatures()
+end)
 
 AddSectionHeader(DrawRight, "Status & Log")
 ui_log_updater = AddStatusReadout(DrawRight)
@@ -2891,7 +2994,7 @@ AddParagraph(
 )
 
 -- ==========================================
--- IMAGE TAB (LIVE PREVIEW + ADJUST + TRANSFORM + PRESETS)
+-- IMAGE TAB (LIVE PREVIEW + ADJUST + TRANSFORM + RESET + PRESETS)
 -- ==========================================
 local ImagePage = AddTab("image", "bi-file-earmark-image", "image")
 local ImageLeft, ImageRight = CreatePageColumns(ImagePage)
@@ -2926,7 +3029,7 @@ local function getTransformSignature()
 	}, "|")
 end
 
-local function renderPreviewFromUrl(url, labelText)
+renderPreviewFromUrl = function(url, labelText)
 	if not previewUpdater then return end
 	local cleanUrl = (type(url) == "string") and url:match("^%s*(.-)%s*$") or ""
 	if cleanUrl == "" then return end
@@ -3035,25 +3138,25 @@ AddDropdown(ImageLeft, "Filter", { "All", "Pinned", "Funny" }, "All", function(o
 end)
 
 AddSectionHeader(ImageLeft, "Draw Options")
-AddDropdown(ImageLeft, "Fit Mode", { "Stretch", "Fit", "Fill" }, "Stretch", function(opt)
+controlsRegistry.fitDropdown = AddDropdown(ImageLeft, "Fit Mode", { "Stretch", "Fit", "Fill" }, "Stretch", function(opt)
 	fitMode = opt
 	if pendingUrl ~= "" then
 		renderPreviewFromUrl(pendingUrl, selectedPresetTitle)
 	end
 end)
 
-AddDropdown(ImageLeft, "Quality", { "Fast", "Balanced", "High" }, "Balanced", function(opt)
+controlsRegistry.qualityDropdown = AddDropdown(ImageLeft, "Quality", { "Fast", "Balanced", "High" }, "Balanced", function(opt)
 	qualityMode = opt
 	if pendingUrl ~= "" then
 		renderPreviewFromUrl(pendingUrl, selectedPresetTitle)
 	end
 end)
 
-AddSlider(ImageLeft, "Rows / Frame", 0, 64, 0, 0, function(val)
+controlsRegistry.rowsSlider = AddSlider(ImageLeft, "Rows / Frame", 0, 64, 0, 0, function(val)
 	chunkRowsPerFrame = val
 end)
 
-AddToggle(ImageLeft, "Safe Draw", false, function(enabled)
+controlsRegistry.safeToggle = AddToggle(ImageLeft, "Safe Draw", false, function(enabled)
 	safeDrawEnabled = enabled
 end)
 
@@ -3061,45 +3164,49 @@ AddButton(ImageLeft, "Undo Last Draw", function()
 	undoCanvas()
 end)
 
+AddButton(ImageLeft, "Reset All", function()
+	resetAllFeatures()
+end)
+
 AddSectionHeader(ImageLeft, "Color & Image")
-AddSlider(ImageLeft, "Brightness", -100, 100, 0, 0, function(val)
+controlsRegistry.brightnessSlider = AddSlider(ImageLeft, "Brightness", -100, 100, 0, 0, function(val)
 	brightnessVal = val
 end)
 
-AddSlider(ImageLeft, "Contrast", -100, 100, 0, 0, function(val)
+controlsRegistry.contrastSlider = AddSlider(ImageLeft, "Contrast", -100, 100, 0, 0, function(val)
 	contrastVal = val
 end)
 
-AddSlider(ImageLeft, "Alpha Cutoff", 0, 255, 0, 0, function(val)
+controlsRegistry.alphaSlider = AddSlider(ImageLeft, "Alpha Cutoff", 0, 255, 0, 0, function(val)
 	alphaCutoff = val
 end)
 
-AddToggle(ImageLeft, "Grayscale", false, function(enabled)
+controlsRegistry.grayscaleToggle = AddToggle(ImageLeft, "Grayscale", false, function(enabled)
 	grayscaleEnabled = enabled
 end)
 
-AddToggle(ImageLeft, "Invert", false, function(enabled)
+controlsRegistry.invertToggle = AddToggle(ImageLeft, "Invert", false, function(enabled)
 	invertEnabled = enabled
 end)
 
 AddSectionHeader(ImageLeft, "Crop & Position")
-AddSlider(ImageLeft, "Zoom", 0.25, 4.0, 1.0, 2, function(val)
+controlsRegistry.zoomSlider = AddSlider(ImageLeft, "Zoom", 0.25, 4.0, 1.0, 2, function(val)
 	zoomFactor = val
 end)
 
-AddSlider(ImageLeft, "Pan X %", -100, 100, 0, 0, function(val)
+controlsRegistry.panXSlider = AddSlider(ImageLeft, "Pan X %", -100, 100, 0, 0, function(val)
 	panXPercent = val
 end)
 
-AddSlider(ImageLeft, "Pan Y %", -100, 100, 0, 0, function(val)
+controlsRegistry.panYSlider = AddSlider(ImageLeft, "Pan Y %", -100, 100, 0, 0, function(val)
 	panYPercent = val
 end)
 
-AddToggle(ImageLeft, "Flip Horizontal", false, function(enabled)
+controlsRegistry.flipXToggle = AddToggle(ImageLeft, "Flip Horizontal", false, function(enabled)
 	flipHorizontal = enabled
 end)
 
-AddToggle(ImageLeft, "Flip Vertical", false, function(enabled)
+controlsRegistry.flipYToggle = AddToggle(ImageLeft, "Flip Vertical", false, function(enabled)
 	flipVertical = enabled
 end)
 
@@ -3165,8 +3272,11 @@ end)
 
 AddSectionHeader(ImageRight, "live preview")
 
+local previewCardH = uiPx(128)
+local previewThumbSize = math.min(uiPx(96), previewCardH - 20)
+
 local PreviewCard = Instance.new("Frame")
-PreviewCard.Size = UDim2.new(1, -6, 0, 128)
+PreviewCard.Size = UDim2.new(1, -6, 0, previewCardH)
 PreviewCard.BackgroundColor3 = Theme.ElementBg
 PreviewCard.BorderSizePixel = 0
 PreviewCard.Parent = ImageRight
@@ -3176,8 +3286,8 @@ PreviewStroke.Color = Theme.Border
 PreviewStroke.Thickness = 1
 
 local PreviewBox = Instance.new("ImageLabel")
-PreviewBox.Size = UDim2.new(0, 96, 0, 96)
-PreviewBox.Position = UDim2.new(0, 10, 0.5, -48)
+PreviewBox.Size = UDim2.new(0, previewThumbSize, 0, previewThumbSize)
+PreviewBox.Position = UDim2.new(0, 10, 0.5, -math.floor(previewThumbSize / 2))
 PreviewBox.BackgroundColor3 = Theme.MainBg
 PreviewBox.BorderSizePixel = 0
 PreviewBox.ScaleType = Enum.ScaleType.Fit
@@ -3196,13 +3306,16 @@ if not useEditablePreview then
 	PreviewBox.Image = "rbxasset://textures/ui/GuiImagePlaceholder.png"
 end
 
+local previewTextLeft = previewThumbSize + 18
+local drawSelBtnH = uiPx(24)
+
 local PreviewInfo = Instance.new("TextLabel")
-PreviewInfo.Size = UDim2.new(1, -118, 0, 74)
-PreviewInfo.Position = UDim2.new(0, 114, 0, 12)
+PreviewInfo.Size = UDim2.new(1, -(previewTextLeft + 8), 0, math.max(54, previewCardH - drawSelBtnH - 22))
+PreviewInfo.Position = UDim2.new(0, previewTextLeft, 0, 10)
 PreviewInfo.BackgroundTransparency = 1
 PreviewInfo.Text = "Live preview ready\nWaiting for URL or preset..."
 PreviewInfo.Font = Enum.Font.GothamMedium
-PreviewInfo.TextSize = 10
+PreviewInfo.TextSize = uiPx(10)
 PreviewInfo.TextColor3 = Theme.TextSecondary
 PreviewInfo.TextXAlignment = Enum.TextXAlignment.Left
 PreviewInfo.TextYAlignment = Enum.TextYAlignment.Top
@@ -3210,12 +3323,12 @@ PreviewInfo.TextWrapped = true
 PreviewInfo.Parent = PreviewCard
 
 local DrawSelectedBtn = Instance.new("TextButton")
-DrawSelectedBtn.Size = UDim2.new(1, -124, 0, 24)
-DrawSelectedBtn.Position = UDim2.new(0, 114, 1, -34)
+DrawSelectedBtn.Size = UDim2.new(1, -(previewTextLeft + 10), 0, drawSelBtnH)
+DrawSelectedBtn.Position = UDim2.new(0, previewTextLeft, 1, -(drawSelBtnH + 10))
 DrawSelectedBtn.BackgroundColor3 = Theme.Accent
 DrawSelectedBtn.Text = "Draw Previewed"
 DrawSelectedBtn.Font = Enum.Font.GothamSemibold
-DrawSelectedBtn.TextSize = 10
+DrawSelectedBtn.TextSize = uiPx(10)
 DrawSelectedBtn.TextColor3 = Theme.TextPrimary
 DrawSelectedBtn.AutoButtonColor = false
 DrawSelectedBtn.Parent = PreviewCard
@@ -3315,7 +3428,7 @@ PresetListLayout.Padding = UDim.new(0, 5)
 
 rebuildPresetsFn = function()
 	for _, child in ipairs(PresetContainer:GetChildren()) do
-		if child:IsA("Frame") then
+		if child:IsA("Frame") or child:IsA("TextLabel") then
 			child:Destroy()
 		end
 	end
@@ -3331,6 +3444,14 @@ rebuildPresetsFn = function()
 		return a.idx < b.idx
 	end)
 
+	local presetRowH = uiPx(28)
+	local pinBtnW = uiPx(24)
+	local pinBtnH = uiPx(22)
+	local drawBtnW = uiPx(48)
+	local drawBtnH = uiPx(20)
+	local delBtnW = uiPx(20)
+	local delBtnH = uiPx(20)
+
 	local shownCount = 0
 	for _, entry in ipairs(ordered) do
 		local preset = entry.item
@@ -3343,10 +3464,10 @@ rebuildPresetsFn = function()
 		if titleMatch and catMatch then
 			shownCount = shownCount + 1
 			local hasDelete = preset.Custom == true
-			local rightButtonsWidth = hasDelete and 76 or 54
+			local rightButtonsWidth = hasDelete and (drawBtnW + delBtnW + 8) or (drawBtnW + 6)
 
 			local Row = Instance.new("Frame")
-			Row.Size = UDim2.new(1, 0, 0, 28)
+			Row.Size = UDim2.new(1, 0, 0, presetRowH)
 			Row.BackgroundColor3 = Theme.ElementBg
 			Row.BorderSizePixel = 0
 			Row.LayoutOrder = shownCount
@@ -3357,12 +3478,12 @@ rebuildPresetsFn = function()
 			RowStroke.Thickness = 1
 
 			local PinBtn = Instance.new("TextButton")
-			PinBtn.Size = UDim2.new(0, 24, 0, 22)
-			PinBtn.Position = UDim2.new(0, 3, 0.5, -11)
+			PinBtn.Size = UDim2.new(0, pinBtnW, 0, pinBtnH)
+			PinBtn.Position = UDim2.new(0, 3, 0.5, -math.floor(pinBtnH / 2))
 			PinBtn.BackgroundColor3 = Theme.SidebarBg
 			PinBtn.Text = preset.Pinned and "★" or "☆"
 			PinBtn.Font = Enum.Font.GothamBold
-			PinBtn.TextSize = 11
+			PinBtn.TextSize = uiPx(11)
 			PinBtn.TextColor3 = preset.Pinned and Theme.Accent or Theme.TextMuted
 			PinBtn.AutoButtonColor = false
 			PinBtn.Parent = Row
@@ -3374,13 +3495,14 @@ rebuildPresetsFn = function()
 				rebuildPresetsFn()
 			end)
 
+			local nameLeft = pinBtnW + 6
 			local NameBtn = Instance.new("TextButton")
-			NameBtn.Size = UDim2.new(1, -(32 + rightButtonsWidth), 1, 0)
-			NameBtn.Position = UDim2.new(0, 30, 0, 0)
+			NameBtn.Size = UDim2.new(1, -(nameLeft + rightButtonsWidth + 2), 1, 0)
+			NameBtn.Position = UDim2.new(0, nameLeft, 0, 0)
 			NameBtn.BackgroundTransparency = 1
 			NameBtn.Text = preset.Title
 			NameBtn.Font = Enum.Font.GothamMedium
-			NameBtn.TextSize = 11
+			NameBtn.TextSize = uiPx(11)
 			NameBtn.TextColor3 = Theme.TextPrimary
 			NameBtn.TextXAlignment = Enum.TextXAlignment.Left
 			NameBtn.TextTruncate = Enum.TextTruncate.AtEnd
@@ -3392,12 +3514,12 @@ rebuildPresetsFn = function()
 			end)
 
 			local DrawBtn = Instance.new("TextButton")
-			DrawBtn.Size = UDim2.new(0, 48, 0, 20)
-			DrawBtn.Position = UDim2.new(1, -rightButtonsWidth, 0.5, -10)
+			DrawBtn.Size = UDim2.new(0, drawBtnW, 0, drawBtnH)
+			DrawBtn.Position = UDim2.new(1, -rightButtonsWidth, 0.5, -math.floor(drawBtnH / 2))
 			DrawBtn.BackgroundColor3 = Theme.Accent
 			DrawBtn.Text = "Draw"
 			DrawBtn.Font = Enum.Font.GothamSemibold
-			DrawBtn.TextSize = 10
+			DrawBtn.TextSize = uiPx(10)
 			DrawBtn.TextColor3 = Theme.TextPrimary
 			DrawBtn.AutoButtonColor = false
 			DrawBtn.Parent = Row
@@ -3413,12 +3535,12 @@ rebuildPresetsFn = function()
 
 			if hasDelete then
 				local DelBtn = Instance.new("TextButton")
-				DelBtn.Size = UDim2.new(0, 20, 0, 20)
-				DelBtn.Position = UDim2.new(1, -24, 0.5, -10)
+				DelBtn.Size = UDim2.new(0, delBtnW, 0, delBtnH)
+				DelBtn.Position = UDim2.new(1, -(delBtnW + 4), 0.5, -math.floor(delBtnH / 2))
 				DelBtn.BackgroundColor3 = Color3.fromRGB(165, 42, 42)
 				DelBtn.Text = "✕"
 				DelBtn.Font = Enum.Font.GothamBold
-				DelBtn.TextSize = 10
+				DelBtn.TextSize = uiPx(10)
 				DelBtn.TextColor3 = Theme.TextPrimary
 				DelBtn.AutoButtonColor = false
 				DelBtn.Parent = Row
@@ -3444,11 +3566,11 @@ rebuildPresetsFn = function()
 
 	if shownCount == 0 then
 		local EmptyLbl = Instance.new("TextLabel")
-		EmptyLbl.Size = UDim2.new(1, 0, 0, 24)
+		EmptyLbl.Size = UDim2.new(1, 0, 0, uiPx(24))
 		EmptyLbl.BackgroundTransparency = 1
 		EmptyLbl.Text = "No matching presets"
 		EmptyLbl.Font = Enum.Font.GothamMedium
-		EmptyLbl.TextSize = 10
+		EmptyLbl.TextSize = uiPx(10)
 		EmptyLbl.TextColor3 = Theme.TextMuted
 		EmptyLbl.LayoutOrder = 1
 		EmptyLbl.Parent = PresetContainer
@@ -3458,7 +3580,7 @@ end
 rebuildPresetsFn()
 
 -- ==========================================
--- SETTING TAB (OPTIONS 1-5 REMOVED, SCALE + BIND WORKING)
+-- SETTING TAB (SCALE + BIND WORKING)
 -- ==========================================
 AddCategory("Other")
 local SettingPage = AddTab("Setting", "@", "Setting")
@@ -3466,7 +3588,8 @@ local SettingPage = AddTab("Setting", "@", "Setting")
 local SetLeft, SetRight = CreatePageColumns(SettingPage)
 
 AddSectionHeader(SetLeft, "Display")
-AddSlider(SetLeft, "Scale", 50, 150, 100, 0, function(val)
+AddSlider(SetLeft, "Scale", 50, 160, userScalePercent, 0, function(val)
+	userScalePercent = val
 	MainScale.Scale = val / 100
 end)
 
