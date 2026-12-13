@@ -737,7 +737,7 @@ local Config = {
 
 
 getgenv().library = {
-    directory = "boros_remastered",
+    directory = "Kerrhub_remastered",
     folders = {
         "/fonts",
         "/configs",
@@ -2938,7 +2938,7 @@ do
                 frame.Parent = getgenv().HideScreenGUI
             
                 local textLabel = Instance.new("TextLabel")
-                textLabel.Name = "\nhideuiboros"
+                textLabel.Name = "\nhideuikerrhub"
                 textLabel.Size = UDim2.new(0, 400, 0, 100)
                 textLabel.Font = Enum.Font.SourceSansBold
                 textLabel.RichText = true
