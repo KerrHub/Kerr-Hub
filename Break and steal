@@ -1,601 +1,3748 @@
--- KERR HUB - BLACK GUI + 7-DAY COUNTDOWN & UPDATE NOTICE
--- Toggle Menu: RightShift or "KH" button
+-- KERR HUB v35.2 (WindUI Interface + Full Feature Suite)
+-- RIGHT SHIFT / WINDUI BUTTON = Open / Close Menu
 
 local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
 local UserInputService = game:GetService("UserInputService")
+local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
+local GuiService = game:GetService("GuiService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local StarterGui = game:GetService("StarterGui")
+local Stats = game:GetService("Stats")
+local VirtualUser = game:GetService("VirtualUser")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
-local HUB_NAME = "KERR HUB"
-local VERSION_LABEL = "v1.0 • Black Edition"
-local SEVEN_DAYS_SECONDS = 7 * 24 * 60 * 60 -- 604,800 seconds
-local TIMER_FILE_NAME = "KerrHub_7Day_Timer.json"
+local SCRIPT_VERSION = "v35.2"
+local SAVE_FILE_NAME = "KerrHub_AutoSave_v35.json"
+local SCRIPT_SOURCE_URL = "https://raw.githubusercontent.com/KerrHub/KerrHub/main/main.lua"
 
-local UPDATE_NOTICE_DATA = {
-	Title = "KERR HUB — UPDATE NOTICE",
-	Subtitle = "7-Day Cycle Complete • New Build Ready",
-	Items = {
-		"Fresh Black UI theme with smooth tween animations and drag support.",
-		"Built-in 7-day countdown timer with automatic Update Notice trigger.",
-		"Safe error-handled Luau structure with zero missing references."
+local DEFAULT_BG_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/oha.jpeg"
+local DEFAULT_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
+local DEFAULT_TOGGLE_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
+
+-- ==========================================
+-- CHANGELOG DATA (WHAT'S NEW / WHAT'S FIXED)
+-- ==========================================
+local CHANGELOG = {
+	Version = SCRIPT_VERSION,
+	WhatsNew = {
+		"WindUI Interface: Migrated KERR HUB to WindUI with structured tabs, sections, themes, and built-in search.",
+		"Unique Feature ON/OFF Switches: Dual-state capsule switches with live ON/OFF labels and smooth spring thumb motion.",
+		"Unified Incremental World Scanner: Batched low-CPU world scanning with 500 FPS cap and full protection/utility guards."
+	},
+	WhatsFixed = {
+		"Replaced all legacy hub names, folders, and save files with clean Kerr Hub naming.",
+		"Fixed variable shadowing during saved-feature loading so toggles and sliders restore reliably.",
+		"Ensured clean state cleanup when toggling features off or unloading Kerr Hub."
 	}
 }
 
 -- ==========================================
--- 7-DAY TIMER PERSISTENCE (SAFE FALLBACK)
+-- STATE & CACHED REFERENCES
 -- ==========================================
-local function loadOrCreateCycleStart()
-	local now = os.time()
-	local cycleStart = now
+local State = {
+	Noclip = false,
+	NoclipBetaUltra = true,
+	WallMicroStep = true,
+	NoclipPhaseBoost = true,
+	AutoWallBypass = false,
+	AntiFallDamage = false,
+	VoidSafetyNet = true,
+	AntiRagdoll = false,
+	AntiKnockback = false,
+	AntiUnusualMovement = false,
+	SnapBackOnUnusual = true,
+	UnderMap = false,
+	UnderMapLockY = true,
+	UnderMapClearPlatform = false,
+	ShowFloatingUnderBtn = true,
+	ShowFloatingBaseBtn = true,
+	ShowFloatingKickBtn = true,
+	ShowStatsPill = true,
+	FloatingBtnWidth = 164,
+	SpeedEnabled = false,
+	JumpEnabled = false,
+	BoxESP = false,
+	PlayerInfoESP = true,
+	FullbrightEnabled = false,
+	AutoClaimIndex = false,
+	InstantInteract = false,
+	AutoLootAura = false,
+	AutoUnlockSafes = false,
+	AntiCarrySlowdown = false,
+	OptimizeMobileLag = true,
+	UltraMobileLag = true,
+	PotatoMapMode = false,
+	AntiAfkEnabled = true,
+	AutoReconnectEnabled = true,
+	FpsCapEnabled = true,
+	TargetFps = 120,
+	ServerHopLowPopMode = false,
+	AutoSaveEnabled = true,
+	AutoExecuteEnabled = true,
+	InstantKickEnabled = false,
+	NoclipStepPower = 1.25,
+	BypassScanDistance = 26,
+	UnderMapOffset = 12,
+	ExtraSpeed = 16,
+	JumpHeight = 14,
+	JumpPower = 75,
+	DefaultJumpHeight = 7.2,
+	DefaultJumpPower = 50,
+	LootAuraRange = 22,
+	MinCarrySpeed = 20,
+	MaxSafeFallSpeed = 38,
+	VoidRescueY = -160,
+	MaxSafeVelocity = 110,
+	MaxUnusualSpeed = 95,
+	MaxUnusualSnapDist = 35,
+	SavedCFrame = nil,
+	SavedBaseCFrame = nil,
+	SavedEscapeCFrame = nil,
+	UnderAnchorY = nil,
+	LastCleanCFrame = nil,
+	LastBypassTime = 0,
+	LastWallProbeTime = 0,
+	LastRagdollSweepTime = 0,
+	LastWorldScanTime = 0,
+	LastFpsApplyTime = 0,
+	LastFrameClock = 0,
+	LastRejoinAttempt = 0,
+	LastServerHopAttempt = 0,
+	LastBaseTpTime = 0,
+	LastEscapeTpTime = 0,
+	LastVoidRescueTime = 0,
+	LastKickAttempt = 0,
+	ServerHopBusy = false,
+	KickBusy = false,
+	TeleportQueued = false,
+	LastAutoSaveTime = 0,
+	IgnoreUnusualUntil = 0,
+	LoadingSaved = false,
+	SyncingToggle = false,
+	Unloaded = false
+}
 
-	local canRead = (typeof(isfile) == "function") and (typeof(readfile) == "function")
-	local canWrite = (typeof(writefile) == "function")
+local Cached = {
+	Char = nil,
+	Hum = nil,
+	Root = nil,
+	Parts = {},
+	Seats = {},
+	OrigProps = {},
+	OrigPromptHolds = {},
+	MobileOrigFX = {},
+	MobileOrigQuality = nil,
+	MobileOrigWaterWave = nil,
+	MobileOrigWaterRefl = nil,
+	PotatoOrigParts = {},
+	PotatoOrigShadows = nil,
+	PotatoOrigSpecScale = nil,
+	PotatoOrigDiffScale = nil,
+	FullbrightOrig = nil,
+	WorldDescendants = {},
+	WorldScanIndex = 1,
+	WorldCacheDirty = true,
+	LastWorldCacheRefresh = 0,
+	RecentPromptTriggers = {}
+}
 
-	if canRead then
-		local okExists, exists = pcall(isfile, TIMER_FILE_NAME)
-		if okExists and exists then
-			local okRead, raw = pcall(readfile, TIMER_FILE_NAME)
-			if okRead and typeof(raw) == "string" and raw ~= "" then
-				local okDecode, decoded = pcall(function()
-					return HttpService:JSONDecode(raw)
+local UIRefs = {}
+local VisitedServers = {}
+
+local sharedRayParams = RaycastParams.new()
+sharedRayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local sharedOverlapParams = OverlapParams.new()
+sharedOverlapParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function markMovementIntent(duration)
+	State.IgnoreUnusualUntil = math.max(State.IgnoreUnusualUntil, os.clock() + (duration or 0.45))
+end
+
+local function isValidVector3(v)
+	return typeof(v) == "Vector3" and v.X == v.X and v.Y == v.Y and v.Z == v.Z
+end
+
+local function isSafeVelocity(vel)
+	return isValidVector3(vel) and vel.Magnitude <= State.MaxSafeVelocity
+end
+
+local function disconnectList(list)
+	for _, conn in ipairs(list) do
+		if conn and conn.Connected then
+			conn:Disconnect()
+		end
+	end
+	table.clear(list)
+end
+
+local WindUI = nil
+local mainUiWindow = nil
+
+local function notifyCore(msg, duration)
+	if WindUI and typeof(WindUI.Notify) == "function" then
+		local ok = pcall(function()
+			WindUI:Notify({
+				Title = "KERR HUB",
+				Content = tostring(msg),
+				Duration = duration or 4
+			})
+		end)
+		if ok then return end
+	end
+	pcall(function()
+		StarterGui:SetCore("SendNotification", {
+			Title = "KERR HUB",
+			Text = tostring(msg),
+			Duration = duration or 4
+		})
+	end)
+end
+
+-- ==========================================
+-- FPS CAP (UP TO 500), CPU & MOBILE LAG OPTIMIZER
+-- ==========================================
+local function getSetFpsCapFn()
+	if typeof(setfpscap) == "function" then
+		return setfpscap
+	end
+	if typeof(set_fps_cap) == "function" then
+		return set_fps_cap
+	end
+	return nil
+end
+
+local function applyTargetFpsCap(forceNow)
+	if State.Unloaded then return end
+	local now = os.clock()
+	if not forceNow and (now - State.LastFpsApplyTime) < 2.0 then
+		return
+	end
+	State.LastFpsApplyTime = now
+
+	local capFn = getSetFpsCapFn()
+	if not capFn then return end
+
+	local target = State.FpsCapEnabled and math.clamp(math.floor(State.TargetFps or 120), 25, 500) or 0
+	pcall(capFn, target)
+end
+
+local function paceMobileFrame()
+	if State.Unloaded then
+		State.LastFrameClock = os.clock()
+		return
+	end
+	local targetFps = math.clamp(math.floor(State.TargetFps or 120), 25, 500)
+	if State.FpsCapEnabled and targetFps <= 60 then
+		local minFrameTime = 1 / targetFps
+		local now = os.clock()
+		local elapsed = now - (State.LastFrameClock > 0 and State.LastFrameClock or now)
+		if elapsed < minFrameTime then
+			local remaining = minFrameTime - elapsed
+			if remaining > 0.002 and remaining < 0.035 then
+				task.wait(remaining)
+			end
+		end
+	end
+	State.LastFrameClock = os.clock()
+end
+
+local function getUserGameSettingsSafe()
+	local ok, settings = pcall(function()
+		return UserSettings():GetService("UserGameSettings")
+	end)
+	if ok and settings then
+		return settings
+	end
+	return nil
+end
+
+local function restoreMobileLagOptimization()
+	for obj, saved in pairs(Cached.MobileOrigFX) do
+		if obj and obj.Parent and typeof(saved) == "table" then
+			pcall(function()
+				if saved.Class == "ParticleEmitter" then
+					obj.Enabled = saved.Enabled
+					obj.Rate = saved.Rate
+				else
+					obj.Enabled = saved.Enabled
+				end
+			end)
+		end
+	end
+	table.clear(Cached.MobileOrigFX)
+
+	local settings = getUserGameSettingsSafe()
+	if settings and Cached.MobileOrigQuality ~= nil then
+		pcall(function()
+			settings.SavedQualityLevel = Cached.MobileOrigQuality
+		end)
+		Cached.MobileOrigQuality = nil
+	end
+
+	local terrain = Workspace:FindFirstChildOfClass("Terrain")
+	if terrain then
+		if Cached.MobileOrigWaterWave ~= nil then
+			pcall(function()
+				terrain.WaterWaveSize = Cached.MobileOrigWaterWave
+			end)
+			Cached.MobileOrigWaterWave = nil
+		end
+		if Cached.MobileOrigWaterRefl ~= nil then
+			pcall(function()
+				terrain.WaterReflectance = Cached.MobileOrigWaterRefl
+			end)
+			Cached.MobileOrigWaterRefl = nil
+		end
+	end
+end
+
+local function setOptimizeMobileLag(enabled)
+	State.OptimizeMobileLag = enabled
+	if State.Unloaded or not enabled then
+		restoreMobileLagOptimization()
+		return
+	end
+
+	local settings = getUserGameSettingsSafe()
+	if settings then
+		if Cached.MobileOrigQuality == nil then
+			pcall(function()
+				Cached.MobileOrigQuality = settings.SavedQualityLevel
+			end)
+		end
+		pcall(function()
+			settings.SavedQualityLevel = Enum.SavedQualitySetting.QualityLevel1
+		end)
+	end
+
+	local terrain = Workspace:FindFirstChildOfClass("Terrain")
+	if terrain then
+		if Cached.MobileOrigWaterWave == nil then
+			pcall(function()
+				Cached.MobileOrigWaterWave = terrain.WaterWaveSize
+			end)
+		end
+		if Cached.MobileOrigWaterRefl == nil then
+			pcall(function()
+				Cached.MobileOrigWaterRefl = terrain.WaterReflectance
+			end)
+		end
+		pcall(function()
+			terrain.WaterWaveSize = 0
+			terrain.WaterReflectance = 0
+		end)
+	end
+
+	Cached.WorldCacheDirty = true
+	State.LastWorldScanTime = 0
+end
+
+local function restorePotatoMapMode()
+	for part, saved in pairs(Cached.PotatoOrigParts) do
+		if part and part.Parent and part:IsA("BasePart") and typeof(saved) == "table" then
+			part.Material = saved.Material
+			part.CastShadow = saved.CastShadow
+		end
+	end
+	table.clear(Cached.PotatoOrigParts)
+
+	if Cached.PotatoOrigShadows ~= nil and not State.FullbrightEnabled then
+		Lighting.GlobalShadows = Cached.PotatoOrigShadows
+	end
+	Cached.PotatoOrigShadows = nil
+
+	if Cached.PotatoOrigSpecScale ~= nil then
+		Lighting.EnvironmentSpecularScale = Cached.PotatoOrigSpecScale
+		Cached.PotatoOrigSpecScale = nil
+	end
+	if Cached.PotatoOrigDiffScale ~= nil then
+		Lighting.EnvironmentDiffuseScale = Cached.PotatoOrigDiffScale
+		Cached.PotatoOrigDiffScale = nil
+	end
+end
+
+local function setPotatoMapMode(enabled)
+	State.PotatoMapMode = enabled
+	if State.Unloaded or not enabled then
+		restorePotatoMapMode()
+		return
+	end
+
+	if Cached.PotatoOrigShadows == nil then
+		Cached.PotatoOrigShadows = Lighting.GlobalShadows
+	end
+	if Cached.PotatoOrigSpecScale == nil then
+		Cached.PotatoOrigSpecScale = Lighting.EnvironmentSpecularScale
+	end
+	if Cached.PotatoOrigDiffScale == nil then
+		Cached.PotatoOrigDiffScale = Lighting.EnvironmentDiffuseScale
+	end
+
+	Lighting.GlobalShadows = false
+	Lighting.EnvironmentSpecularScale = 0
+	Lighting.EnvironmentDiffuseScale = 0
+
+	Cached.WorldCacheDirty = true
+	State.LastWorldScanTime = 0
+end
+
+-- ==========================================
+-- FULLBRIGHT SYSTEM
+-- ==========================================
+local function restoreFullbright()
+	if typeof(Cached.FullbrightOrig) == "table" then
+		local orig = Cached.FullbrightOrig
+		Lighting.Brightness = orig.Brightness
+		Lighting.ClockTime = orig.ClockTime
+		Lighting.FogEnd = orig.FogEnd
+		Lighting.Ambient = orig.Ambient
+		Lighting.OutdoorAmbient = orig.OutdoorAmbient
+		if not State.PotatoMapMode then
+			Lighting.GlobalShadows = orig.GlobalShadows
+		end
+	end
+	Cached.FullbrightOrig = nil
+end
+
+local function applyFullbrightLighting()
+	if not State.FullbrightEnabled or State.Unloaded then return end
+	if Cached.FullbrightOrig == nil then
+		Cached.FullbrightOrig = {
+			Brightness = Lighting.Brightness,
+			ClockTime = Lighting.ClockTime,
+			FogEnd = Lighting.FogEnd,
+			Ambient = Lighting.Ambient,
+			OutdoorAmbient = Lighting.OutdoorAmbient,
+			GlobalShadows = Lighting.GlobalShadows
+		}
+	end
+	Lighting.Brightness = 2
+	Lighting.ClockTime = 14
+	Lighting.FogEnd = 100000
+	Lighting.GlobalShadows = false
+	Lighting.Ambient = Color3.fromRGB(190, 190, 190)
+	Lighting.OutdoorAmbient = Color3.fromRGB(190, 190, 190)
+end
+
+local function setFullbrightEnabled(enabled)
+	State.FullbrightEnabled = enabled
+	if enabled and not State.Unloaded then
+		applyFullbrightLighting()
+	else
+		restoreFullbright()
+	end
+end
+
+-- ==========================================
+-- UNIFIED INCREMENTAL WORLD SCANNER (LOW CPU)
+-- ==========================================
+local claimKeywords = { "claim", "index", "collect", "redeem", "unlock", "reward", "grab" }
+local lootKeywords = { "loot", "cash", "money", "bag", "gold", "gem", "item", "steal", "take", "pick", "collect", "grab" }
+local unlockKeywords = { "unlock", "open", "breach", "crack", "pick", "door", "safe", "vault", "gate", "hack" }
+
+local function matchesKeywordList(str, list)
+	if typeof(str) ~= "string" or str == "" then return false end
+	local lower = str:lower()
+	for _, kw in ipairs(list) do
+		if lower:find(kw, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function getPromptOrDetectorPosition(obj)
+	if not obj or not obj.Parent then return nil end
+	local parent = obj.Parent
+	if parent:IsA("BasePart") then
+		return parent.Position
+	end
+	if parent:IsA("Attachment") and parent.Parent and parent.Parent:IsA("BasePart") then
+		return parent.Parent.Position
+	end
+	if parent:IsA("Model") then
+		if parent.PrimaryPart then
+			return parent.PrimaryPart.Position
+		end
+		local part = parent:FindFirstChildWhichIsA("BasePart", true)
+		if part then
+			return part.Position
+		end
+	end
+	return nil
+end
+
+local function triggerPromptOrDetector(desc, now)
+	local clockNow = now or os.clock()
+	local lastFired = Cached.RecentPromptTriggers[desc]
+	if lastFired and (clockNow - lastFired) < 0.28 then
+		return false
+	end
+	Cached.RecentPromptTriggers[desc] = clockNow
+
+	if desc:IsA("ProximityPrompt") and desc.Enabled then
+		local fired = false
+		if typeof(fireproximityprompt) == "function" then
+			fired = pcall(fireproximityprompt, desc)
+		end
+		if not fired then
+			pcall(function()
+				desc:InputHoldBegin()
+				task.delay(0.04, function()
+					if desc and desc.Parent then
+						pcall(function()
+							desc:InputHoldEnd()
+						end)
+					end
 				end)
-				if okDecode and typeof(decoded) == "table" and typeof(decoded.cycleStart) == "number" then
-					cycleStart = decoded.cycleStart
-					return cycleStart
+			end)
+		end
+		return true
+	elseif desc:IsA("ClickDetector") then
+		if typeof(fireclickdetector) == "function" then
+			pcall(fireclickdetector, desc, 0)
+			return true
+		end
+	end
+	return false
+end
+
+local function restoreInstantInteract()
+	for prompt, origHold in pairs(Cached.OrigPromptHolds) do
+		if prompt and prompt.Parent and prompt:IsA("ProximityPrompt") then
+			prompt.HoldDuration = origHold
+		end
+	end
+	table.clear(Cached.OrigPromptHolds)
+end
+
+local function setInstantInteract(enabled)
+	State.InstantInteract = enabled
+	if enabled and not State.Unloaded then
+		Cached.WorldCacheDirty = true
+		State.LastWorldScanTime = 0
+	else
+		restoreInstantInteract()
+	end
+end
+
+local function hasAnyWorldScanFeature()
+	return State.AutoClaimIndex
+		or State.AutoLootAura
+		or State.AutoUnlockSafes
+		or State.InstantInteract
+		or State.OptimizeMobileLag
+		or State.PotatoMapMode
+end
+
+local function refreshWorldCacheIfNeeded(now)
+	if not Cached.WorldCacheDirty and (now - Cached.LastWorldCacheRefresh) < 6.0 then
+		return
+	end
+	Cached.WorldCacheDirty = false
+	Cached.LastWorldCacheRefresh = now
+	Cached.WorldDescendants = Workspace:GetDescendants()
+	Cached.WorldScanIndex = 1
+end
+
+local function runUnifiedWorldScanStep(now)
+	if State.Unloaded or not hasAnyWorldScanFeature() then return end
+
+	refreshWorldCacheIfNeeded(now)
+	local list = Cached.WorldDescendants
+	local total = #list
+	if total == 0 then return end
+
+	local batchSize = State.UltraMobileLag and 20 or 32
+	local root = Cached.Root
+	local hasRootPos = root and isValidVector3(root.Position)
+	local rootPos = hasRootPos and root.Position or nil
+	local lootMaxDist = math.clamp(State.LootAuraRange or 22, 10, 35)
+	local triggersFired = 0
+	local maxTriggers = State.UltraMobileLag and 4 or 6
+
+	local idx = Cached.WorldScanIndex
+	if idx < 1 or idx > total then
+		idx = 1
+	end
+
+	for _ = 1, batchSize do
+		local desc = list[idx]
+		idx += 1
+		if idx > total then
+			idx = 1
+		end
+
+		if desc and desc.Parent then
+			if desc:IsA("ProximityPrompt") then
+				if State.InstantInteract and desc.HoldDuration > 0 then
+					if Cached.OrigPromptHolds[desc] == nil then
+						Cached.OrigPromptHolds[desc] = desc.HoldDuration
+					end
+					desc.HoldDuration = 0
+				end
+
+				if hasRootPos and triggersFired < maxTriggers and desc.Enabled then
+					local pos = getPromptOrDetectorPosition(desc)
+					if pos then
+						local dist = (pos - rootPos).Magnitude
+						local parentName = desc.Parent.Name or ""
+						local actionText = desc.ActionText or ""
+						local objectText = desc.ObjectText or ""
+
+						if State.AutoClaimIndex and dist <= 24 and (
+							matchesKeywordList(actionText, claimKeywords)
+							or matchesKeywordList(objectText, claimKeywords)
+							or matchesKeywordList(desc.Name, claimKeywords)
+							or matchesKeywordList(parentName, claimKeywords)
+						) then
+							if triggerPromptOrDetector(desc, now) then
+								triggersFired += 1
+							end
+						elseif State.AutoLootAura and dist <= lootMaxDist and (
+							matchesKeywordList(actionText, lootKeywords)
+							or matchesKeywordList(objectText, lootKeywords)
+							or matchesKeywordList(desc.Name, lootKeywords)
+							or matchesKeywordList(parentName, lootKeywords)
+						) then
+							if triggerPromptOrDetector(desc, now) then
+								triggersFired += 1
+							end
+						elseif State.AutoUnlockSafes and dist <= 22 and (
+							matchesKeywordList(actionText, unlockKeywords)
+							or matchesKeywordList(objectText, unlockKeywords)
+							or matchesKeywordList(desc.Name, unlockKeywords)
+							or matchesKeywordList(parentName, unlockKeywords)
+						) then
+							if triggerPromptOrDetector(desc, now) then
+								triggersFired += 1
+							end
+						end
+					end
+				end
+			elseif desc:IsA("ClickDetector") and hasRootPos and triggersFired < maxTriggers then
+				local pos = getPromptOrDetectorPosition(desc)
+				if pos then
+					local dist = (pos - rootPos).Magnitude
+					local parentName = desc.Parent.Name or ""
+					if State.AutoClaimIndex and dist <= 24 and (
+						matchesKeywordList(desc.Name, claimKeywords)
+						or matchesKeywordList(parentName, claimKeywords)
+					) then
+						if triggerPromptOrDetector(desc, now) then
+							triggersFired += 1
+						end
+					elseif State.AutoLootAura and dist <= lootMaxDist and (
+						matchesKeywordList(desc.Name, lootKeywords)
+						or matchesKeywordList(parentName, lootKeywords)
+					) then
+						if triggerPromptOrDetector(desc, now) then
+							triggersFired += 1
+						end
+					elseif State.AutoUnlockSafes and dist <= 22 and (
+						matchesKeywordList(desc.Name, unlockKeywords)
+						or matchesKeywordList(parentName, unlockKeywords)
+					) then
+						if triggerPromptOrDetector(desc, now) then
+							triggersFired += 1
+						end
+					end
+				end
+			elseif desc:IsA("BasePart") then
+				if State.PotatoMapMode and desc.Name ~= "KerrHub_UnderPlatform" and Cached.PotatoOrigParts[desc] == nil then
+					Cached.PotatoOrigParts[desc] = {
+						Material = desc.Material,
+						CastShadow = desc.CastShadow
+					}
+					desc.Material = Enum.Material.SmoothPlastic
+					desc.CastShadow = false
+				end
+			elseif State.OptimizeMobileLag and Cached.MobileOrigFX[desc] == nil then
+				if desc:IsA("ParticleEmitter") then
+					Cached.MobileOrigFX[desc] = {
+						Class = "ParticleEmitter",
+						Enabled = desc.Enabled,
+						Rate = desc.Rate
+					}
+					desc.Enabled = false
+					desc.Rate = 0
+				elseif desc:IsA("Trail") or desc:IsA("Beam") or desc:IsA("Fire") or desc:IsA("Smoke") or desc:IsA("Sparkles") then
+					Cached.MobileOrigFX[desc] = {
+						Class = desc.ClassName,
+						Enabled = desc.Enabled
+					}
+					desc.Enabled = false
 				end
 			end
 		end
 	end
 
-	if canWrite then
-		local okEncode, encoded = pcall(function()
-			return HttpService:JSONEncode({ cycleStart = cycleStart })
+	Cached.WorldScanIndex = idx
+end
+
+-- ==========================================
+-- AUTO-EXECUTE & AUTO-SAVE SYSTEM
+-- ==========================================
+local function getQueueTeleportFn()
+	if typeof(queue_on_teleport) == "function" then
+		return queue_on_teleport
+	end
+	if typeof(queueonteleport) == "function" then
+		return queueonteleport
+	end
+	if syn and typeof(syn.queue_on_teleport) == "function" then
+		return syn.queue_on_teleport
+	end
+	return nil
+end
+
+local function armAutoExecuteForTeleport()
+	if State.Unloaded or not State.AutoExecuteEnabled or State.TeleportQueued then return end
+	local queueFn = getQueueTeleportFn()
+	if not queueFn then return end
+
+	local payload = string.format(
+		'if not game:IsLoaded() then game.Loaded:Wait() end; pcall(function() loadstring(game:HttpGet("%s"))() end)',
+		SCRIPT_SOURCE_URL
+	)
+	local ok = pcall(queueFn, payload)
+	if ok then
+		State.TeleportQueued = true
+	end
+end
+
+local function hasFileIO()
+	return (typeof(writefile) == "function") and (typeof(readfile) == "function")
+end
+
+local function buildSavePayload()
+	return {
+		LastSeenVersion = SCRIPT_VERSION,
+		AutoSaveEnabled = State.AutoSaveEnabled,
+		AutoExecuteEnabled = State.AutoExecuteEnabled,
+		Features = {
+			Noclip = State.Noclip,
+			NoclipBetaUltra = State.NoclipBetaUltra,
+			WallMicroStep = State.WallMicroStep,
+			NoclipPhaseBoost = State.NoclipPhaseBoost,
+			NoclipStepPower = State.NoclipStepPower,
+			AutoWallBypass = State.AutoWallBypass,
+			BypassScanDistance = State.BypassScanDistance,
+			UnderMapOffset = State.UnderMapOffset,
+			UnderMapLockY = State.UnderMapLockY,
+			UnderMapClearPlatform = State.UnderMapClearPlatform,
+			ShowFloatingUnderBtn = State.ShowFloatingUnderBtn,
+			ShowFloatingBaseBtn = State.ShowFloatingBaseBtn,
+			ShowFloatingKickBtn = State.ShowFloatingKickBtn,
+			ShowStatsPill = State.ShowStatsPill,
+			FloatingBtnWidth = State.FloatingBtnWidth,
+			SpeedEnabled = State.SpeedEnabled,
+			ExtraSpeed = State.ExtraSpeed,
+			JumpEnabled = State.JumpEnabled,
+			JumpHeight = State.JumpHeight,
+			AutoClaimIndex = State.AutoClaimIndex,
+			InstantInteract = State.InstantInteract,
+			AutoLootAura = State.AutoLootAura,
+			LootAuraRange = State.LootAuraRange,
+			AutoUnlockSafes = State.AutoUnlockSafes,
+			AntiCarrySlowdown = State.AntiCarrySlowdown,
+			MinCarrySpeed = State.MinCarrySpeed,
+			OptimizeMobileLag = State.OptimizeMobileLag,
+			UltraMobileLag = State.UltraMobileLag,
+			PotatoMapMode = State.PotatoMapMode,
+			AntiAfkEnabled = State.AntiAfkEnabled,
+			AutoReconnectEnabled = State.AutoReconnectEnabled,
+			FpsCapEnabled = State.FpsCapEnabled,
+			TargetFps = State.TargetFps,
+			AntiFallDamage = State.AntiFallDamage,
+			MaxSafeFallSpeed = State.MaxSafeFallSpeed,
+			VoidSafetyNet = State.VoidSafetyNet,
+			AntiUnusualMovement = State.AntiUnusualMovement,
+			SnapBackOnUnusual = State.SnapBackOnUnusual,
+			AntiRagdoll = State.AntiRagdoll,
+			AntiKnockback = State.AntiKnockback,
+			BoxESP = State.BoxESP,
+			PlayerInfoESP = State.PlayerInfoESP,
+			FullbrightEnabled = State.FullbrightEnabled,
+			ServerHopLowPopMode = State.ServerHopLowPopMode
+		}
+	}
+end
+
+local function persistSaveNow()
+	if State.Unloaded or State.LoadingSaved then return end
+	if not State.AutoSaveEnabled or not hasFileIO() then return end
+
+	local okEncoded, encoded = pcall(function()
+		return HttpService:JSONEncode(buildSavePayload())
+	end)
+	if okEncoded and typeof(encoded) == "string" then
+		pcall(writefile, SAVE_FILE_NAME, encoded)
+	end
+end
+
+local function markFeatureUsed()
+	if State.Unloaded or State.LoadingSaved or not State.AutoSaveEnabled then return end
+	State.LastAutoSaveTime = os.clock()
+	persistSaveNow()
+end
+
+local function loadSavedData()
+	if not hasFileIO() then
+		return nil, true
+	end
+
+	local exists = true
+	if typeof(isfile) == "function" then
+		local okExists, isFile = pcall(isfile, SAVE_FILE_NAME)
+		if okExists then
+			exists = isFile
+		end
+	end
+
+	if not exists then
+		return nil, true
+	end
+
+	local okRead, raw = pcall(readfile, SAVE_FILE_NAME)
+	if not okRead or typeof(raw) ~= "string" or raw == "" then
+		return nil, true
+	end
+
+	local okDecode, decoded = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	if not okDecode or typeof(decoded) ~= "table" then
+		return nil, true
+	end
+
+	local shouldShowChangelog = (decoded.LastSeenVersion ~= SCRIPT_VERSION)
+	return decoded, shouldShowChangelog
+end
+
+local function setControlValueSafe(key, val)
+	local ctrl = UIRefs[key]
+	if ctrl and typeof(ctrl.Set) == "function" then
+		pcall(function()
+			ctrl:Set(val)
 		end)
-		if okEncode and typeof(encoded) == "string" then
-			pcall(writefile, TIMER_FILE_NAME, encoded)
-		end
 	end
-
-	return cycleStart
 end
 
-local cycleStartTime = loadOrCreateCycleStart()
+local function resetSavedFeatures()
+	State.LoadingSaved = true
+	State.NoclipStepPower = 1.25
+	State.BypassScanDistance = 26
+	State.UnderMapOffset = 12
+	State.ExtraSpeed = 16
+	State.JumpHeight = 14
+	State.JumpPower = 70
+	State.LootAuraRange = 22
+	State.MinCarrySpeed = 20
+	State.MaxSafeFallSpeed = 38
+	State.TargetFps = 120
+	State.FloatingBtnWidth = 164
 
-local function getRemainingSeconds()
-	local elapsed = math.max(0, os.time() - cycleStartTime)
-	return math.max(0, SEVEN_DAYS_SECONDS - elapsed)
-end
-
-local function formatCountdown(totalSec)
-	local sec = math.max(0, math.floor(totalSec))
-	local days = math.floor(sec / 86400)
-	sec = sec % 86400
-	local hours = math.floor(sec / 3600)
-	sec = sec % 3600
-	local minutes = math.floor(sec / 60)
-	local seconds = sec % 60
-	return string.format("%dd %02dh %02dm %02ds", days, hours, minutes, seconds)
-end
-
--- ==========================================
--- UI BUILDER HELPERS
--- ==========================================
-local function createInstance(className, props, parent)
-	local inst = Instance.new(className)
-	for prop, val in pairs(props or {}) do
-		inst[prop] = val
-	end
-	if parent then
-		inst.Parent = parent
-	end
-	return inst
-end
-
-local function addCorner(inst, radiusPx)
-	createInstance("UICorner", {
-		CornerRadius = UDim.new(0, radiusPx or 10)
-	}, inst)
-end
-
-local function addStroke(inst, color, thickness)
-	return createInstance("UIStroke", {
-		Color = color or Color3.fromRGB(48, 48, 56),
-		Thickness = thickness or 1,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	}, inst)
-end
-
-local function getGuiContainer()
-	if typeof(gethui) == "function" then
-		local ok, hui = pcall(gethui)
-		if ok and hui then
-			return hui
-		end
-	end
-	local okCore, coreGui = pcall(function()
-		return game:GetService("CoreGui")
-	end)
-	if okCore and coreGui then
-		return coreGui
-	end
-	return PlayerGui
-end
-
--- ==========================================
--- BUILD BLACK GUI + UPDATE NOTICE MODAL
--- ==========================================
-local function buildBlackGui()
-	local container = getGuiContainer()
-
-	pcall(function()
-		local existing = container:FindFirstChild("KerrHub_BlackGUI")
-		if existing then
-			existing:Destroy()
-		end
-	end)
-
-	local screenGui = createInstance("ScreenGui", {
-		Name = "KerrHub_BlackGUI",
-		ResetOnSpawn = false,
-		DisplayOrder = 950,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	}, container)
-
-	-- Palette: Pure Black & Dark Charcoal
-	local C = {
-		BlackBg = Color3.fromRGB(8, 8, 10),
-		Panel = Color3.fromRGB(16, 16, 20),
-		Card = Color3.fromRGB(24, 24, 30),
-		Border = Color3.fromRGB(52, 52, 62),
-		Accent = Color3.fromRGB(235, 235, 245),
-		Muted = Color3.fromRGB(150, 150, 165),
-		Highlight = Color3.fromRGB(90, 165, 255),
-		Success = Color3.fromRGB(95, 225, 150)
+	local defaults = {
+		Noclip = false,
+		NoclipBetaUltra = true,
+		WallMicroStep = true,
+		NoclipPhaseBoost = true,
+		NoclipStepPower = 1.25,
+		AutoWallBypass = false,
+		BypassScanDistance = 26,
+		UnderMapOffset = 12,
+		UnderMapLockY = true,
+		UnderMapClearPlatform = false,
+		ShowFloatingUnderBtn = true,
+		ShowFloatingBaseBtn = true,
+		ShowFloatingKickBtn = true,
+		ShowStatsPill = true,
+		FloatingBtnWidth = 164,
+		SpeedEnabled = false,
+		ExtraSpeed = 16,
+		JumpEnabled = false,
+		JumpHeight = 14,
+		AutoClaimIndex = false,
+		InstantInteract = false,
+		AutoLootAura = false,
+		LootAuraRange = 22,
+		AutoUnlockSafes = false,
+		AntiCarrySlowdown = false,
+		MinCarrySpeed = 20,
+		OptimizeMobileLag = true,
+		UltraMobileLag = true,
+		PotatoMapMode = false,
+		AntiAfkEnabled = true,
+		AutoReconnectEnabled = true,
+		FpsCapEnabled = true,
+		TargetFps = 120,
+		AntiFallDamage = false,
+		MaxSafeFallSpeed = 38,
+		VoidSafetyNet = true,
+		AntiUnusualMovement = false,
+		SnapBackOnUnusual = true,
+		AntiRagdoll = false,
+		AntiKnockback = false,
+		BoxESP = false,
+		PlayerInfoESP = true,
+		FullbrightEnabled = false,
+		ServerHopLowPopMode = false
 	}
 
-	-- Main Black Window
-	local mainWindow = createInstance("Frame", {
-		Name = "MainWindow",
-		Size = UDim2.fromOffset(440, 290),
-		Position = UDim2.fromScale(0.5, 0.5),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = C.BlackBg,
-		BorderSizePixel = 0,
-		ClipsDescendants = true
-	}, screenGui)
-	addCorner(mainWindow, 14)
-	addStroke(mainWindow, C.Border, 1.4)
-
-	-- Top Header Bar
-	local header = createInstance("Frame", {
-		Name = "Header",
-		Size = UDim2.new(1, 0, 0, 48),
-		BackgroundColor3 = C.Panel,
-		BorderSizePixel = 0
-	}, mainWindow)
-	addCorner(header, 14)
-
-	createInstance("Frame", {
-		Size = UDim2.new(1, 0, 0, 14),
-		Position = UDim2.new(0, 0, 1, -14),
-		BackgroundColor3 = C.Panel,
-		BorderSizePixel = 0
-	}, header)
-
-	createInstance("TextLabel", {
-		Size = UDim2.new(1, -110, 0, 20),
-		Position = UDim2.fromOffset(16, 6),
-		BackgroundTransparency = 1,
-		Text = HUB_NAME,
-		Font = Enum.Font.GothamBlack,
-		TextSize = 15,
-		TextColor3 = C.Accent,
-		TextXAlignment = Enum.TextXAlignment.Left
-	}, header)
-
-	createInstance("TextLabel", {
-		Size = UDim2.new(1, -110, 0, 14),
-		Position = UDim2.fromOffset(16, 26),
-		BackgroundTransparency = 1,
-		Text = VERSION_LABEL,
-		Font = Enum.Font.Gotham,
-		TextSize = 11,
-		TextColor3 = C.Muted,
-		TextXAlignment = Enum.TextXAlignment.Left
-	}, header)
-
-	local function makeHeaderBtn(label, xOffset)
-		local btn = createInstance("TextButton", {
-			Size = UDim2.fromOffset(28, 28),
-			Position = UDim2.new(1, xOffset, 0.5, -14),
-			BackgroundColor3 = C.Card,
-			Text = label,
-			Font = Enum.Font.GothamBold,
-			TextSize = 13,
-			TextColor3 = C.Accent,
-			AutoButtonColor = true,
-			BorderSizePixel = 0
-		}, header)
-		addCorner(btn, 7)
-		addStroke(btn, C.Border, 1)
-		return btn
+	for key, val in pairs(defaults) do
+		setControlValueSafe(key, val)
 	end
 
-	local minBtn = makeHeaderBtn("-", -70)
-	local closeBtn = makeHeaderBtn("X", -38)
+	State.LoadingSaved = false
+	applyTargetFpsCap(true)
+	persistSaveNow()
+end
 
-	-- Body Content
-	local body = createInstance("Frame", {
-		Name = "Body",
-		Size = UDim2.new(1, -28, 1, -64),
-		Position = UDim2.fromOffset(14, 56),
-		BackgroundTransparency = 1
-	}, mainWindow)
+-- ==========================================
+-- BIG FRONT AUTOMATIC WHAT'S NEW / WHAT'S FIXED SCREEN
+-- ==========================================
+local changelogGui = nil
 
-	-- 7-Day Countdown Card
-	local timerCard = createInstance("Frame", {
-		Name = "SevenDayCard",
-		Size = UDim2.new(1, 0, 0, 96),
-		BackgroundColor3 = C.Card,
-		BorderSizePixel = 0
-	}, body)
-	addCorner(timerCard, 11)
-	addStroke(timerCard, C.Border, 1)
-
-	createInstance("TextLabel", {
-		Size = UDim2.new(1, -24, 0, 18),
-		Position = UDim2.fromOffset(14, 10),
-		BackgroundTransparency = 1,
-		Text = "UPDATE COUNTDOWN (7 DAYS)",
-		Font = Enum.Font.GothamBold,
-		TextSize = 11,
-		TextColor3 = C.Highlight,
-		TextXAlignment = Enum.TextXAlignment.Left
-	}, timerCard)
-
-	local countdownLabel = createInstance("TextLabel", {
-		Name = "CountdownValue",
-		Size = UDim2.new(1, -24, 0, 34),
-		Position = UDim2.fromOffset(14, 30),
-		BackgroundTransparency = 1,
-		Text = formatCountdown(getRemainingSeconds()),
-		Font = Enum.Font.GothamBlack,
-		TextSize = 24,
-		TextColor3 = C.Accent,
-		TextXAlignment = Enum.TextXAlignment.Left
-	}, timerCard)
-
-	local timerStatusLabel = createInstance("TextLabel", {
-		Name = "TimerStatus",
-		Size = UDim2.new(1, -24, 0, 16),
-		Position = UDim2.fromOffset(14, 68),
-		BackgroundTransparency = 1,
-		Text = "Update Notice unlocks automatically after 7 days.",
-		Font = Enum.Font.Gotham,
-		TextSize = 11,
-		TextColor3 = C.Muted,
-		TextXAlignment = Enum.TextXAlignment.Left
-	}, timerCard)
-
-	-- Action Buttons Row
-	local openNoticeBtn = createInstance("TextButton", {
-		Name = "OpenUpdateNoticeBtn",
-		Size = UDim2.new(0.5, -6, 0, 42),
-		Position = UDim2.new(0, 0, 0, 110),
-		BackgroundColor3 = C.Card,
-		Text = "View Update Notice",
-		Font = Enum.Font.GothamBold,
-		TextSize = 12,
-		TextColor3 = C.Accent,
-		AutoButtonColor = true,
-		BorderSizePixel = 0
-	}, body)
-	addCorner(openNoticeBtn, 10)
-	addStroke(openNoticeBtn, C.Border, 1)
-
-	local resetCycleBtn = createInstance("TextButton", {
-		Name = "Reset7DayBtn",
-		Size = UDim2.new(0.5, -6, 0, 42),
-		Position = UDim2.new(0.5, 6, 0, 110),
-		BackgroundColor3 = C.Card,
-		Text = "Restart 7-Day Timer",
-		Font = Enum.Font.GothamBold,
-		TextSize = 12,
-		TextColor3 = C.Muted,
-		AutoButtonColor = true,
-		BorderSizePixel = 0
-	}, body)
-	addCorner(resetCycleBtn, 10)
-	addStroke(resetCycleBtn, C.Border, 1)
-
-	-- Footer Note
-	createInstance("TextLabel", {
-		Size = UDim2.new(1, 0, 0, 36),
-		Position = UDim2.new(0, 0, 1, -36),
-		BackgroundTransparency = 1,
-		Text = "Black GUI active • Drag header to move • Press RightShift or 'KH' to toggle",
-		Font = Enum.Font.Gotham,
-		TextSize = 11,
-		TextColor3 = C.Muted,
-		TextWrapped = true,
-		TextXAlignment = Enum.TextXAlignment.Left
-	}, body)
-
-	-- ==========================================
-	-- UPDATE NOTICE OVERLAY MODAL
-	-- ==========================================
-	local noticeOverlay = createInstance("Frame", {
-		Name = "UpdateNoticeOverlay",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.fromRGB(0, 0, 0),
-		BackgroundTransparency = 0.45,
-		BorderSizePixel = 0,
-		Visible = false,
-		ZIndex = 20
-	}, screenGui)
-
-	local noticeCard = createInstance("Frame", {
-		Name = "UpdateNoticeCard",
-		Size = UDim2.fromOffset(420, 275),
-		Position = UDim2.fromScale(0.5, 0.5),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = C.BlackBg,
-		BorderSizePixel = 0,
-		ZIndex = 21
-	}, noticeOverlay)
-	addCorner(noticeCard, 14)
-	addStroke(noticeCard, C.Highlight, 1.5)
-
-	createInstance("TextLabel", {
-		Size = UDim2.new(1, -32, 0, 24),
-		Position = UDim2.fromOffset(16, 16),
-		BackgroundTransparency = 1,
-		Text = UPDATE_NOTICE_DATA.Title,
-		Font = Enum.Font.GothamBlack,
-		TextSize = 15,
-		TextColor3 = C.Accent,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		ZIndex = 22
-	}, noticeCard)
-
-	createInstance("TextLabel", {
-		Size = UDim2.new(1, -32, 0, 18),
-		Position = UDim2.fromOffset(16, 40),
-		BackgroundTransparency = 1,
-		Text = UPDATE_NOTICE_DATA.Subtitle,
-		Font = Enum.Font.GothamBold,
-		TextSize = 11,
-		TextColor3 = C.Success,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		ZIndex = 22
-	}, noticeCard)
-
-	local notesListFrame = createInstance("Frame", {
-		Size = UDim2.new(1, -32, 0, 135),
-		Position = UDim2.fromOffset(16, 66),
-		BackgroundColor3 = C.Card,
-		BorderSizePixel = 0,
-		ZIndex = 22
-	}, noticeCard)
-	addCorner(notesListFrame, 10)
-	addStroke(notesListFrame, C.Border, 1)
-
-	local notesText = "• " .. table.concat(UPDATE_NOTICE_DATA.Items, "\n• ")
-	createInstance("TextLabel", {
-		Size = UDim2.new(1, -20, 1, -16),
-		Position = UDim2.fromOffset(10, 8),
-		BackgroundTransparency = 1,
-		Text = notesText,
-		Font = Enum.Font.Gotham,
-		TextSize = 12,
-		TextColor3 = C.Accent,
-		TextWrapped = true,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextYAlignment = Enum.TextYAlignment.Top,
-		ZIndex = 23
-	}, notesListFrame)
-
-	local dismissNoticeBtn = createInstance("TextButton", {
-		Name = "DismissNoticeBtn",
-		Size = UDim2.new(1, -32, 0, 40),
-		Position = UDim2.new(0, 16, 1, -54),
-		BackgroundColor3 = C.Panel,
-		Text = "Got It",
-		Font = Enum.Font.GothamBold,
-		TextSize = 13,
-		TextColor3 = C.Accent,
-		AutoButtonColor = true,
-		BorderSizePixel = 0,
-		ZIndex = 22
-	}, noticeCard)
-	addCorner(dismissNoticeBtn, 10)
-	addStroke(dismissNoticeBtn, C.Border, 1)
-
-	local noticeShownForCycle = false
-	local function openUpdateNotice()
-		if noticeOverlay and noticeOverlay.Parent then
-			noticeOverlay.Visible = true
-		end
+local function buildChangelogText()
+	local lines = {}
+	table.insert(lines, "WHAT'S NEW (" .. CHANGELOG.Version .. ")")
+	for _, item in ipairs(CHANGELOG.WhatsNew) do
+		table.insert(lines, "  • " .. item)
 	end
-
-	local function closeUpdateNotice()
-		if noticeOverlay and noticeOverlay.Parent then
-			noticeOverlay.Visible = false
-		end
+	table.insert(lines, "")
+	table.insert(lines, "WHAT'S FIXED")
+	for _, item in ipairs(CHANGELOG.WhatsFixed) do
+		table.insert(lines, "  • " .. item)
 	end
+	return table.concat(lines, "\n")
+end
 
-	openNoticeBtn.MouseButton1Click:Connect(openUpdateNotice)
-	dismissNoticeBtn.MouseButton1Click:Connect(closeUpdateNotice)
-
-	resetCycleBtn.MouseButton1Click:Connect(function()
-		cycleStartTime = os.time()
-		noticeShownForCycle = false
-		if typeof(writefile) == "function" then
-			local okEncode, encoded = pcall(function()
-				return HttpService:JSONEncode({ cycleStart = cycleStartTime })
-			end)
-			if okEncode and typeof(encoded) == "string" then
-				pcall(writefile, TIMER_FILE_NAME, encoded)
-			end
-		end
-		countdownLabel.Text = formatCountdown(getRemainingSeconds())
-		timerStatusLabel.Text = "7-day timer restarted."
-		timerStatusLabel.TextColor3 = C.Success
-	end)
-
-	-- ==========================================
-	-- FLOATING TOGGLE BUTTON ("KH") + DRAG
-	-- ==========================================
-	local toggleBtn = createInstance("TextButton", {
-		Name = "ToggleKH",
-		Size = UDim2.fromOffset(52, 52),
-		Position = UDim2.new(0, 18, 0.5, -26),
-		BackgroundColor3 = C.BlackBg,
-		Text = "KH",
-		Font = Enum.Font.GothamBlack,
-		TextSize = 15,
-		TextColor3 = C.Accent,
-		AutoButtonColor = true,
-		BorderSizePixel = 0,
-		ZIndex = 15
-	}, screenGui)
-	addCorner(toggleBtn, 12)
-	addStroke(toggleBtn, C.Border, 1.3)
-
-	local isOpen = true
-	local isMinimized = false
-
-	local function setWindowOpen(state)
-		isOpen = state and true or false
-		if not mainWindow or not mainWindow.Parent then return end
-		if isOpen then
-			mainWindow.Visible = true
-			mainWindow.Size = isMinimized and UDim2.fromOffset(440, 48) or UDim2.fromOffset(440, 290)
-		else
-			mainWindow.Visible = false
-		end
+local function closeChangelogScreen()
+	if changelogGui then
+		pcall(function()
+			changelogGui:Destroy()
+		end)
+		changelogGui = nil
 	end
+end
 
-	minBtn.MouseButton1Click:Connect(function()
-		isMinimized = not isMinimized
-		body.Visible = not isMinimized
-		local targetSize = isMinimized and UDim2.fromOffset(440, 48) or UDim2.fromOffset(440, 290)
-		TweenService:Create(
-			mainWindow,
-			TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Size = targetSize }
-		):Play()
-	end)
+local function showChangelogScreen()
+	if State.Unloaded then return end
+	closeChangelogScreen()
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "KerrHub_ChangelogScreen"
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+	gui.DisplayOrder = 1005
+	gui.Parent = PlayerGui
+	changelogGui = gui
+
+	local backdrop = Instance.new("Frame")
+	backdrop.Name = "Backdrop"
+	backdrop.Size = UDim2.fromScale(1, 1)
+	backdrop.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	backdrop.BackgroundTransparency = 0.45
+	backdrop.BorderSizePixel = 0
+	backdrop.ZIndex = 990
+	backdrop.Parent = gui
+
+	local card = Instance.new("Frame")
+	card.Name = "ChangelogCard"
+	card.Size = UDim2.new(0.95, 0, 0.90, 0)
+	card.Position = UDim2.fromScale(0.5, 0.5)
+	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.BackgroundColor3 = Color3.fromRGB(15, 17, 27)
+	card.BorderSizePixel = 0
+	card.ZIndex = 995
+	card.Parent = gui
+
+	local sizeConstraint = Instance.new("UISizeConstraint")
+	sizeConstraint.MinSize = Vector2.new(360, 360)
+	sizeConstraint.MaxSize = Vector2.new(860, 680)
+	sizeConstraint.Parent = card
+
+	local cardCorner = Instance.new("UICner")
+	cardCorner.CornerRadius = UDim.new(0, 22)
+	cardCorner.Parent = card
+
+	local cardStroke = Instance.new("UIStroke")
+	cardStroke.Color = Color3.fromRGB(125, 140, 255)
+	cardStroke.Thickness = 2.5
+	cardStroke.Parent = card
+
+	local header = Instance.new("TextLabel")
+	header.Name = "Header"
+	header.Size = UDim2.new(1, -36, 0, 54)
+	header.Position = UDim2.fromOffset(18, 16)
+	header.BackgroundTransparency = 1
+	header.Text = "KERR HUB  •  " .. CHANGELOG.Version
+	header.TextColor3 = Color3.fromRGB(245, 248, 255)
+	header.Font = Enum.Font.GothamBold
+	header.TextSize = 24
+	header.TextXAlignment = Enum.TextXAlignment.Left
+	header.ZIndex = 996
+	header.Parent = card
+
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Name = "ContentScroll"
+	scroll.Size = UDim2.new(1, -36, 1, -154)
+	scroll.Position = UDim2.fromOffset(18, 76)
+	scroll.BackgroundColor3 = Color3.fromRGB(23, 26, 40)
+	scroll.BorderSizePixel = 0
+	scroll.ScrollBarThickness = 7
+	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroll.ZIndex = 996
+	scroll.Parent = card
+
+	local scrollCorner = Instance.new("UICorner")
+	scrollCorner.CornerRadius = UDim.new(0, 16)
+	scrollCorner.Parent = scroll
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 16)
+	pad.PaddingBottom = UDim.new(0, 16)
+	pad.PaddingLeft = UDim.new(0, 18)
+	pad.PaddingRight = UDim.new(0, 18)
+	pad.Parent = scroll
+
+	local bodyLabel = Instance.new("TextLabel")
+	bodyLabel.Name = "BodyText"
+	bodyLabel.Size = UDim2.new(1, 0, 0, 0)
+	bodyLabel.AutomaticSize = Enum.AutomaticSize.Y
+	bodyLabel.BackgroundTransparency = 1
+	bodyLabel.Text = buildChangelogText()
+	bodyLabel.TextColor3 = Color3.fromRGB(230, 236, 252)
+	bodyLabel.Font = Enum.Font.Gotham
+	bodyLabel.TextSize = 17
+	bodyLabel.LineHeight = 1.25
+	bodyLabel.TextWrapped = true
+	bodyLabel.TextXAlignment = Enum.TextXAlignment.Left
+	bodyLabel.TextYAlignment = Enum.TextYAlignment.Top
+	bodyLabel.ZIndex = 997
+	bodyLabel.Parent = scroll
+
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Name = "CloseButton"
+	closeBtn.Size = UDim2.new(1, -36, 0, 54)
+	closeBtn.Position = UDim2.new(0, 18, 1, -68)
+	closeBtn.BackgroundColor3 = Color3.fromRGB(95, 110, 255)
+	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	closeBtn.Text = "Got It"
+	closeBtn.Font = Enum.Font.GothamBold
+	closeBtn.TextSize = 18
+	closeBtn.AutoButtonColor = true
+	closeBtn.ZIndex = 998
+	closeBtn.Parent = card
+
+	local btnCorner = Instance.new("UICorner")
+	btnCorner.CornerRadius = UDim.new(0, 14)
+	btnCorner.Parent = closeBtn
 
 	closeBtn.MouseButton1Click:Connect(function()
-		setWindowOpen(false)
+		persistSaveNow()
+		closeChangelogScreen()
 	end)
+end
 
-	-- Dragging helper for Header & Toggle Button
-	local function makeDraggable(dragHandle, targetFrame, onClickCallback)
-		local dragging = false
-		local dragInput = nil
-		local dragOrigin = Vector2.zero
-		local frameOrigin = UDim2.new()
-		local didMove = false
+-- ==========================================
+-- CHARACTER CACHE HELPERS
+-- ==========================================
+local function cacheOriginalPartProps(part)
+	if Cached.OrigProps[part] == nil then
+		Cached.OrigProps[part] = {
+			CanCollide = part.CanCollide,
+			CanTouch = part.CanTouch,
+			CanQuery = part.CanQuery
+		}
+	end
+end
 
-		dragHandle.InputBegan:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				dragging = true
-				dragInput = input
-				dragOrigin = Vector2.new(input.Position.X, input.Position.Y)
-				frameOrigin = targetFrame.Position
-				didMove = false
-			end
+local function rebuildCharacterCache(char)
+	table.clear(Cached.Parts)
+	table.clear(Cached.Seats)
+
+	Cached.Char = char
+	Cached.Hum = char and char:FindFirstChildOfClass("Humanoid") or nil
+	Cached.Root = char and (
+		char:FindFirstChild("HumanoidRootPart")
+		or char:FindFirstChild("Torso")
+		or char:FindFirstChild("UpperTorso")
+	) or nil
+
+	sharedRayParams.FilterDescendantsInstances = char and { char } or {}
+	sharedOverlapParams.FilterDescendantsInstances = char and { char } or {}
+
+	if not char then return end
+
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			table.insert(Cached.Parts, desc)
+			cacheOriginalPartProps(desc)
+		elseif desc:IsA("Seat") or desc:IsA("VehicleSeat") then
+			table.insert(Cached.Seats, desc)
+		end
+	end
+end
+
+local function registerDescendant(desc)
+	if desc:IsA("BasePart") then
+		table.insert(Cached.Parts, desc)
+		cacheOriginalPartProps(desc)
+		if State.Noclip and not State.Unloaded then
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+		end
+	elseif desc:IsA("Seat") or desc:IsA("VehicleSeat") then
+		table.insert(Cached.Seats, desc)
+		if State.Noclip and not State.Unloaded then
+			desc.Disabled = true
+		end
+	end
+end
+
+local function getMoveDirectionFlat()
+	local hum = Cached.Hum
+	local root = Cached.Root
+	if hum and hum.MoveDirection.Magnitude > 0.05 then
+		local flatMove = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
+		if flatMove.Magnitude > 0.001 then
+			return flatMove.Unit
+		end
+	end
+	if root then
+		local lookFlat = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+		if lookFlat.Magnitude > 0.001 then
+			return lookFlat.Unit
+		end
+	end
+	return Vector3.new(0, 0, -1)
+end
+
+local function isPositionClear(pos)
+	local parts = Workspace:GetPartBoundsInRadius(pos, 1.55, sharedOverlapParams)
+	for _, part in ipairs(parts) do
+		if part:IsA("BasePart") and part.CanCollide and part.Transparency < 0.98 then
+			return false
+		end
+	end
+	return true
+end
+
+-- ==========================================
+-- SHARED UNDER MAP & WAYPOINT REFERENCES
+-- ==========================================
+local underPlatform = Instance.new("Part")
+underPlatform.Name = "KerrHub_UnderPlatform"
+underPlatform.Size = Vector3.new(36, 1, 36)
+underPlatform.Anchored = true
+underPlatform.CanCollide = true
+underPlatform.CanTouch = false
+underPlatform.Transparency = 0.72
+underPlatform.Material = Enum.Material.SmoothPlastic
+underPlatform.Parent = nil
+
+local underMapToggleRef = nil
+local refreshFloatingButtonVisual = nil
+
+local function getPlatformTransparency()
+	return State.UnderMapClearPlatform and 0.92 or 0.72
+end
+
+local function syncUnderMapToggleUI(value)
+	if underMapToggleRef and typeof(underMapToggleRef.Set) == "function" then
+		State.SyncingToggle = true
+		pcall(function()
+			underMapToggleRef:Set(value)
 		end)
+		State.SyncingToggle = false
+	end
+	if refreshFloatingButtonVisual then
+		refreshFloatingButtonVisual()
+	end
+end
 
-		dragHandle.InputChanged:Connect(function(input)
-			if input == dragInput and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-				local delta = Vector2.new(input.Position.X, input.Position.Y) - dragOrigin
-				if delta.Magnitude > 6 then
-					didMove = true
-				end
-				if dragging and didMove then
-					targetFrame.Position = UDim2.new(
-						frameOrigin.X.Scale,
-						frameOrigin.X.Offset + delta.X,
-						frameOrigin.Y.Scale,
-						frameOrigin.Y.Offset + delta.Y
-					)
-				end
-			end
-		end)
+local function computeSafeGroundCFrame(targetPos, lookVec)
+	local flatLook = lookVec and Vector3.new(lookVec.X, 0, lookVec.Z) or Vector3.zero
+	local finalPos = targetPos + Vector3.new(0, 2.5, 0)
 
-		dragHandle.InputEnded:Connect(function(input)
-			if input == dragInput then
-				local tapped = not didMove
-				dragging = false
-				dragInput = nil
-				if tapped and onClickCallback then
-					onClickCallback()
-				end
-			end
-		end)
-
-		UserInputService.InputEnded:Connect(function(input)
-			if input == dragInput then
-				dragging = false
-				dragInput = nil
-			end
-		end)
+	local downHit = Workspace:Raycast(targetPos + Vector3.new(0, 3.0, 0), Vector3.new(0, -10.0, 0), sharedRayParams)
+	if downHit and isValidVector3(downHit.Position) then
+		local candidateY = math.max(targetPos.Y + 1.5, downHit.Position.Y + 3.0)
+		finalPos = Vector3.new(targetPos.X, candidateY, targetPos.Z)
 	end
 
-	makeDraggable(header, mainWindow, nil)
-	makeDraggable(toggleBtn, toggleBtn, function()
-		setWindowOpen(not isOpen)
-	end)
+	if flatLook.Magnitude > 0.001 then
+		return CFrame.new(finalPos, finalPos + flatLook.Unit)
+	end
+	return CFrame.new(finalPos)
+end
 
-	local keyConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if gameProcessed then return end
-		if input.KeyCode == Enum.KeyCode.RightShift then
-			setWindowOpen(not isOpen)
+local function applyTeleportCFrame(char, hum, root, destCF)
+	if hum then
+		hum.Sit = false
+		hum:ChangeState(Enum.HumanoidStateType.Running)
+	end
+
+	if isValidVector3(root.AssemblyLinearVelocity) then
+		root.AssemblyLinearVelocity = Vector3.zero
+	end
+	if isValidVector3(root.AssemblyAngularVelocity) then
+		root.AssemblyAngularVelocity = Vector3.zero
+	end
+
+	local moved = false
+	if char then
+		moved = pcall(char.PivotTo, char, destCF)
+	end
+	if not moved then
+		root.CFrame = destCF
+	end
+end
+
+local function teleportToSavedCFrame(targetCFrame, debounceField)
+	if State.Unloaded then return false end
+	local now = os.clock()
+	local lastTime = State[debounceField] or 0
+	if (now - lastTime) < 0.25 then
+		return false
+	end
+
+	local char = Cached.Char
+	local hum = Cached.Hum
+	local root = Cached.Root
+	if not char or not root or not targetCFrame then
+		return false
+	end
+
+	State[debounceField] = now
+
+	if State.UnderMap then
+		State.UnderMap = false
+		State.UnderAnchorY = nil
+		if underPlatform then
+			underPlatform.Parent = nil
+		end
+		syncUnderMapToggleUI(false)
+	end
+
+	local destCF = computeSafeGroundCFrame(targetCFrame.Position, targetCFrame.LookVector)
+	State.LastCleanCFrame = destCF
+	markMovementIntent(1.4)
+
+	applyTeleportCFrame(char, hum, root, destCF)
+
+	task.delay(0.08, function()
+		if State.Unloaded then return end
+		local curChar = Cached.Char
+		local curHum = Cached.Hum
+		local curRoot = Cached.Root
+		if curChar and curRoot and (curRoot.Position - destCF.Position).Magnitude > 2.5 then
+			markMovementIntent(1.2)
+			applyTeleportCFrame(curChar, curHum, curRoot, destCF)
 		end
 	end)
 
-	-- ==========================================
-	-- LIVE 7-DAY LOOP
-	-- ==========================================
-	task.spawn(function()
-		while screenGui and screenGui.Parent do
-			local rem = getRemainingSeconds()
-			if countdownLabel and countdownLabel.Parent then
-				countdownLabel.Text = formatCountdown(rem)
-			end
+	return true
+end
 
-			if rem <= 0 then
-				if timerStatusLabel and timerStatusLabel.Parent then
-					timerStatusLabel.Text = "7 days complete! Update Notice ready."
-					timerStatusLabel.TextColor3 = C.Success
+local function saveCurrentBaseSpot()
+	local root = Cached.Root
+	if not root or not isValidVector3(root.Position) then return false end
+	State.SavedBaseCFrame = root.CFrame
+	State.LastCleanCFrame = root.CFrame
+	return true
+end
+
+local function saveCurrentEscapeSpot()
+	local root = Cached.Root
+	if not root or not isValidVector3(root.Position) then return false end
+	State.SavedEscapeCFrame = root.CFrame
+	State.LastCleanCFrame = root.CFrame
+	return true
+end
+
+local function teleportToSavedBase()
+	return teleportToSavedCFrame(State.SavedBaseCFrame, "LastBaseTpTime")
+end
+
+local function teleportToSavedEscape()
+	return teleportToSavedCFrame(State.SavedEscapeCFrame, "LastEscapeTpTime")
+end
+
+-- ==========================================
+-- NOCLIP & HARD WALL BYPASS
+-- ==========================================
+local charDescendantConn = nil
+
+local function hasWallAhead(origin, dir, distance)
+	local offsets = { -1.35, 0.0, 1.35 }
+	for _, yOff in ipairs(offsets) do
+		local ray = Workspace:Raycast(origin + Vector3.new(0, yOff, 0), dir * distance, sharedRayParams)
+		if ray and ray.Instance and ray.Instance:IsA("BasePart") and ray.Instance.CanCollide then
+			return true
+		end
+	end
+	return false
+end
+
+local function isCharacterInsideSolid(origin)
+	local parts = Workspace:GetPartBoundsInRadius(origin, 1.35, sharedOverlapParams)
+	for _, part in ipairs(parts) do
+		if part:IsA("BasePart") and part.CanCollide and part.Transparency < 0.98 then
+			return true
+		end
+	end
+	return false
+end
+
+local function getBetaSlideVector(rootPos, flatDir, stepDist)
+	local testPos = rootPos + (flatDir * stepDist)
+	if isPositionClear(testPos) then
+		return flatDir
+	end
+
+	if State.NoclipBetaUltra then
+		local angles = {
+			math.rad(20), math.rad(-20),
+			math.rad(40), math.rad(-40),
+			math.rad(65), math.rad(-65)
+		}
+		for _, angle in ipairs(angles) do
+			local rotated = (CFrame.Angles(0, angle, 0) * flatDir)
+			local candidate = rootPos + (rotated * stepDist)
+			if isPositionClear(candidate) then
+				return rotated.Unit
+			end
+		end
+	end
+
+	return flatDir
+end
+
+local function applyStrongNoclipFrame(now)
+	if not State.Noclip or State.Unloaded then return end
+	local char = Cached.Char
+	local hum = Cached.Hum
+	local root = Cached.Root
+	if not char then return end
+
+	if hum and hum.Sit then
+		hum.Sit = false
+	end
+
+	for i = #Cached.Parts, 1, -1 do
+		local part = Cached.Parts[i]
+		if part and part.Parent then
+			part.CanCollide = false
+			part.CanTouch = false
+			part.CanQuery = false
+		else
+			table.remove(Cached.Parts, i)
+		end
+	end
+
+	for i = #Cached.Seats, 1, -1 do
+		local seat = Cached.Seats[i]
+		if seat and seat.Parent then
+			seat.Disabled = true
+		else
+			table.remove(Cached.Seats, i)
+		end
+	end
+
+	if State.WallMicroStep and hum and root and hum.MoveDirection.Magnitude > 0.06 then
+		local probeInterval = State.UltraMobileLag and 0.045 or (State.NoclipBetaUltra and 0.022 or 0.028)
+		if (now - State.LastWallProbeTime) >= probeInterval then
+			State.LastWallProbeTime = now
+			local flatDir = getMoveDirectionFlat()
+			local checkDist = State.NoclipBetaUltra and 3.1 or 2.5
+			local wallDetected = hasWallAhead(root.Position, flatDir, checkDist)
+			local insideWall = State.NoclipPhaseBoost and isCharacterInsideSolid(root.Position)
+
+			if wallDetected or insideWall then
+				local stepScale = insideWall and (State.NoclipStepPower * 1.25) or State.NoclipStepPower
+				local pushDir = insideWall and flatDir or getBetaSlideVector(root.Position, flatDir, stepScale)
+				markMovementIntent(0.35)
+
+				local destCF = root.CFrame + (pushDir * stepScale)
+				root.CFrame = destCF
+				if not State.UnderMap then
+					State.LastCleanCFrame = destCF
 				end
-				if not noticeShownForCycle then
-					noticeShownForCycle = true
-					openUpdateNotice()
+
+				local v = root.AssemblyLinearVelocity
+				if isValidVector3(v) then
+					local boostXY = State.NoclipBetaUltra and 22 or 18
+					root.AssemblyLinearVelocity = Vector3.new(pushDir.X * boostXY, math.max(v.Y, 0), pushDir.Z * boostXY)
+				end
+			end
+		end
+	end
+end
+
+local function restoreNoclipProps()
+	for part, props in pairs(Cached.OrigProps) do
+		if part and part.Parent and part:IsA("BasePart") then
+			part.CanCollide = props.CanCollide
+			part.CanTouch = props.CanTouch
+			part.CanQuery = props.CanQuery
+		end
+	end
+	table.clear(Cached.OrigProps)
+end
+
+local function setNoclip(enabled)
+	State.Noclip = enabled
+
+	if charDescendantConn then
+		charDescendantConn:Disconnect()
+		charDescendantConn = nil
+	end
+
+	if enabled and not State.Unloaded then
+		if Cached.Char then
+			charDescendantConn = Cached.Char.DescendantAdded:Connect(registerDescendant)
+		end
+		applyStrongNoclipFrame(os.clock())
+	else
+		restoreNoclipProps()
+	end
+end
+
+local function executeHardWallBypass(forceScan)
+	local char = Cached.Char
+	local root = Cached.Root
+	if not char or not root then return false end
+
+	local flatDir = getMoveDirectionFlat()
+	if not forceScan and not hasWallAhead(root.Position, flatDir, 4.2) then
+		return false
+	end
+
+	local maxDist = math.max(5, State.BypassScanDistance)
+	local chosenPos = nil
+
+	for dist = 2, maxDist do
+		local probePos = root.Position + (flatDir * dist)
+		if not hasWallAhead(probePos, flatDir, 1.0) and isPositionClear(probePos) then
+			local floorHit = Workspace:Raycast(probePos + Vector3.new(0, 2, 0), Vector3.new(0, -10, 0), sharedRayParams)
+			if floorHit then
+				local groundedPos = Vector3.new(probePos.X, floorHit.Position.Y + 3.0, probePos.Z)
+				if isPositionClear(groundedPos) then
+					chosenPos = groundedPos
+					break
 				end
 			else
-				if timerStatusLabel and timerStatusLabel.Parent then
-					timerStatusLabel.Text = "Update Notice unlocks automatically after 7 days."
-					timerStatusLabel.TextColor3 = C.Muted
+				chosenPos = probePos
+				break
+			end
+		end
+	end
+
+	if not chosenPos then
+		chosenPos = root.Position + (flatDir * math.min(maxDist, 14))
+	end
+
+	markMovementIntent(0.55)
+	local curY = isValidVector3(root.AssemblyLinearVelocity) and math.max(root.AssemblyLinearVelocity.Y, 0) or 0
+	root.AssemblyLinearVelocity = Vector3.new(0, curY, 0)
+	root.AssemblyAngularVelocity = Vector3.zero
+	root.CFrame = CFrame.new(chosenPos, chosenPos + flatDir)
+	State.LastCleanCFrame = root.CFrame
+	State.LastBypassTime = os.clock()
+	return true
+end
+
+-- ==========================================
+-- UNDER MAP & RETURN SYSTEM
+-- ==========================================
+local function computeSafeUnderY(rootPos)
+	local desiredY = rootPos.Y - math.clamp(State.UnderMapOffset, 5, 40)
+	local downRay = Workspace:Raycast(rootPos, Vector3.new(0, -(State.UnderMapOffset + 12), 0), sharedRayParams)
+	if downRay and isValidVector3(downRay.Position) then
+		local floorY = downRay.Position.Y
+		if (rootPos.Y - floorY) > 3.5 then
+			desiredY = math.max(desiredY, floorY - 4.2)
+		end
+	end
+	return math.max(desiredY, -220)
+end
+
+local function updateUnderMapLoop(root)
+	if not State.UnderMap or not root then return end
+	markMovementIntent(0.25)
+
+	local targetY = State.UnderMapLockY and State.UnderAnchorY or root.Position.Y
+	if not targetY then
+		targetY = computeSafeUnderY(root.Position)
+		State.UnderAnchorY = targetY
+	end
+
+	local v = root.AssemblyLinearVelocity
+	if isValidVector3(v) and v.Y < 0 then
+		root.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z)
+	end
+
+	if math.abs(root.Position.Y - targetY) > 1.25 then
+		local look = root.CFrame.LookVector
+		local flatLook = Vector3.new(look.X, 0, look.Z)
+		local targetPos = Vector3.new(root.Position.X, targetY, root.Position.Z)
+		if flatLook.Magnitude > 0.001 then
+			root.CFrame = CFrame.new(targetPos, targetPos + flatLook.Unit)
+		else
+			root.CFrame = CFrame.new(targetPos)
+		end
+		if isValidVector3(root.AssemblyLinearVelocity) then
+			root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+		end
+	end
+
+	if underPlatform then
+		underPlatform.Transparency = getPlatformTransparency()
+		underPlatform.Parent = Workspace
+		underPlatform.CFrame = CFrame.new(root.Position.X, targetY - 3.5, root.Position.Z)
+	end
+end
+
+local function returnFromUnderMap()
+	local root = Cached.Root
+	State.UnderMap = false
+	State.UnderAnchorY = nil
+	if underPlatform then
+		underPlatform.Parent = nil
+	end
+	markMovementIntent(0.95)
+
+	if root then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+
+		if State.SavedCFrame then
+			local returnPos = State.SavedCFrame.Position + Vector3.new(0, 2.5, 0)
+			local look = State.SavedCFrame.LookVector
+			local flatLook = Vector3.new(look.X, 0, look.Z)
+			if flatLook.Magnitude > 0.001 then
+				root.CFrame = CFrame.new(returnPos, returnPos + flatLook.Unit)
+			else
+				root.CFrame = CFrame.new(returnPos)
+			end
+			State.LastCleanCFrame = root.CFrame
+			State.SavedCFrame = nil
+		else
+			local upHit = Workspace:Raycast(root.Position, Vector3.new(0, 140, 0), sharedRayParams)
+			if upHit then
+				root.CFrame = CFrame.new(upHit.Position + Vector3.new(0, 4.5, 0))
+			else
+				local topDownHit = Workspace:Raycast(root.Position + Vector3.new(0, 240, 0), Vector3.new(0, -340, 0), sharedRayParams)
+				if topDownHit then
+					root.CFrame = CFrame.new(topDownHit.Position + Vector3.new(0, 4.0, 0))
+				else
+					root.CFrame = root.CFrame + Vector3.new(0, State.UnderMapOffset + 6, 0)
 				end
 			end
+			State.LastCleanCFrame = root.CFrame
+		end
+	end
 
-			task.wait(1)
+	syncUnderMapToggleUI(false)
+end
+
+local function setUnderMap(enabled)
+	if State.SyncingToggle then return end
+	local root = Cached.Root
+
+	if enabled and not State.Unloaded then
+		if not root or not isValidVector3(root.Position) then
+			syncUnderMapToggleUI(false)
+			return
 		end
 
-		if keyConn and keyConn.Connected then
-			keyConn:Disconnect()
+		if not State.UnderMap then
+			State.SavedCFrame = root.CFrame
+		end
+
+		State.UnderMap = true
+		markMovementIntent(0.95)
+
+		local look = root.CFrame.LookVector
+		local flatLook = Vector3.new(look.X, 0, look.Z)
+		local safeY = computeSafeUnderY(root.Position)
+		State.UnderAnchorY = safeY
+		local targetPos = Vector3.new(root.Position.X, safeY, root.Position.Z)
+
+		if underPlatform then
+			underPlatform.Transparency = getPlatformTransparency()
+			underPlatform.Parent = Workspace
+			underPlatform.CFrame = CFrame.new(targetPos.X, safeY - 3.5, targetPos.Z)
+		end
+
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		if flatLook.Magnitude > 0.001 then
+			root.CFrame = CFrame.new(targetPos, targetPos + flatLook.Unit)
+		else
+			root.CFrame = CFrame.new(targetPos)
+		end
+
+		if refreshFloatingButtonVisual then
+			refreshFloatingButtonVisual()
+		end
+	else
+		returnFromUnderMap()
+	end
+end
+
+local function triggerPanicEscape()
+	if State.Unloaded then return false end
+	if not State.UnderMap then
+		setUnderMap(true)
+		syncUnderMapToggleUI(true)
+		return true
+	end
+	if State.SavedEscapeCFrame then
+		return teleportToSavedEscape()
+	end
+	if State.SavedBaseCFrame then
+		return teleportToSavedBase()
+	end
+	return false
+end
+
+-- ==========================================
+-- FRONT BIG FLOATING MOBILE BUTTONS & LIVE FPS/PING PILL
+-- ==========================================
+local floatGui = Instance.new("ScreenGui")
+floatGui.Name = "KerrHub_FloatingGui"
+floatGui.ResetOnSpawn = false
+floatGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+floatGui.DisplayOrder = 250
+floatGui.Parent = PlayerGui
+
+local function getFloatingBtnDimensions(widthPx)
+	local w = math.clamp(math.floor(widthPx or 164), 120, 220)
+	local h = math.clamp(math.floor(w * 0.35), 46, 78)
+	local textSize = math.clamp(math.floor(h * 0.29), 14, 20)
+	return w, h, textSize
+end
+
+local initW, initH, initTextSize = getFloatingBtnDimensions(State.FloatingBtnWidth)
+
+local function createFloatingButton(name, text, pos, bgColor, strokeColor)
+	local btn = Instance.new("TextButton")
+	btn.Name = name
+	btn.Size = UDim2.fromOffset(initW, initH)
+	btn.Position = pos
+	btn.BackgroundColor3 = bgColor
+	btn.TextColor3 = Color3.fromRGB(235, 240, 255)
+	btn.Text = text
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = initTextSize
+	btn.AutoButtonColor = true
+	btn.Active = true
+	btn.ZIndex = 255
+	btn.Parent = floatGui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 14)
+	corner.Parent = btn
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = strokeColor
+	stroke.Thickness = 1.6
+	stroke.Parent = btn
+
+	return btn, stroke
+end
+
+local floatBtn, floatStroke = createFloatingButton(
+	"UnderMapFloatButton",
+	"Under Map",
+	UDim2.new(1, -(initW + 18), 0.50, 0),
+	Color3.fromRGB(22, 24, 34),
+	Color3.fromRGB(115, 130, 255)
+)
+floatBtn.Visible = State.ShowFloatingUnderBtn
+
+local baseFloatBtn = createFloatingButton(
+	"TpBaseFloatButton",
+	"TP Base",
+	UDim2.new(1, -(initW + 18), 0.50, initH + 10),
+	Color3.fromRGB(22, 34, 38),
+	Color3.fromRGB(70, 220, 200)
+)
+baseFloatBtn.Visible = State.ShowFloatingBaseBtn
+
+local kickFloatBtn, kickStroke = createFloatingButton(
+	"InstantKickFloatButton",
+	"Kick: OFF",
+	UDim2.new(1, -(initW + 18), 0.50, (initH + 10) * 2),
+	Color3.fromRGB(40, 20, 28),
+	Color3.fromRGB(255, 85, 115)
+)
+kickFloatBtn.Visible = State.ShowFloatingKickBtn
+
+local statsPill = Instance.new("TextButton")
+statsPill.Name = "StatsPillButton"
+statsPill.Size = UDim2.fromOffset(154, 34)
+statsPill.Position = UDim2.new(0.5, -77, 0, 10)
+statsPill.BackgroundColor3 = Color3.fromRGB(18, 20, 30)
+statsPill.BackgroundTransparency = 0.12
+statsPill.TextColor3 = Color3.fromRGB(225, 236, 255)
+statsPill.Text = "FPS: --  |  -- ms"
+statsPill.Font = Enum.Font.GothamBold
+statsPill.TextSize = 13
+statsPill.AutoButtonColor = false
+statsPill.Active = true
+statsPill.ZIndex = 255
+statsPill.Visible = State.ShowStatsPill
+statsPill.Parent = floatGui
+
+local statsCorner = Instance.new("UICorner")
+statsCorner.CornerRadius = UDim.new(1, 0)
+statsCorner.Parent = statsPill
+
+local statsStroke = Instance.new("UIStroke")
+statsStroke.Color = Color3.fromRGB(105, 125, 255)
+statsStroke.Thickness = 1.4
+statsStroke.Parent = statsPill
+
+local function resetFloatingButtonPositions()
+	local w, h = getFloatingBtnDimensions(State.FloatingBtnWidth)
+	if floatBtn and floatBtn.Parent then
+		floatBtn.Position = UDim2.new(1, -(w + 18), 0.50, 0)
+	end
+	if baseFloatBtn and baseFloatBtn.Parent then
+		baseFloatBtn.Position = UDim2.new(1, -(w + 18), 0.50, h + 10)
+	end
+	if kickFloatBtn and kickFloatBtn.Parent then
+		kickFloatBtn.Position = UDim2.new(1, -(w + 18), 0.50, (h + 10) * 2)
+	end
+	if statsPill and statsPill.Parent then
+		statsPill.Position = UDim2.new(0.5, -77, 0, 10)
+	end
+end
+
+local function applyFloatingButtonSize(widthPx)
+	State.FloatingBtnWidth = widthPx
+	local w, h, textSize = getFloatingBtnDimensions(widthPx)
+	if floatBtn and floatBtn.Parent then
+		floatBtn.Size = UDim2.fromOffset(w, h)
+		floatBtn.TextSize = textSize
+	end
+	if baseFloatBtn and baseFloatBtn.Parent then
+		baseFloatBtn.Size = UDim2.fromOffset(w, h)
+		baseFloatBtn.TextSize = textSize
+	end
+	if kickFloatBtn and kickFloatBtn.Parent then
+		kickFloatBtn.Size = UDim2.fromOffset(w, h)
+		kickFloatBtn.TextSize = textSize
+	end
+end
+
+refreshFloatingButtonVisual = function()
+	if not State.Unloaded then
+		applyFloatingButtonSize(State.FloatingBtnWidth)
+	end
+	if floatBtn and floatBtn.Parent then
+		floatBtn.Visible = State.ShowFloatingUnderBtn and (not State.Unloaded)
+		if State.UnderMap then
+			floatBtn.Text = "Return Surface"
+			floatBtn.BackgroundColor3 = Color3.fromRGB(48, 28, 66)
+			floatStroke.Color = Color3.fromRGB(255, 110, 165)
+		else
+			floatBtn.Text = "Under Map"
+			floatBtn.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
+			floatStroke.Color = Color3.fromRGB(115, 130, 255)
+		end
+	end
+	if baseFloatBtn and baseFloatBtn.Parent then
+		baseFloatBtn.Visible = State.ShowFloatingBaseBtn and (not State.Unloaded)
+	end
+	if kickFloatBtn and kickFloatBtn.Parent then
+		kickFloatBtn.Visible = State.ShowFloatingKickBtn and (not State.Unloaded)
+		if State.InstantKickEnabled then
+			kickFloatBtn.Text = "Kick: ON"
+			kickFloatBtn.BackgroundColor3 = Color3.fromRGB(115, 22, 42)
+			kickStroke.Color = Color3.fromRGB(255, 130, 150)
+		else
+			kickFloatBtn.Text = "Kick: OFF"
+			kickFloatBtn.BackgroundColor3 = Color3.fromRGB(40, 20, 28)
+			kickStroke.Color = Color3.fromRGB(255, 85, 115)
+		end
+	end
+	if statsPill and statsPill.Parent then
+		statsPill.Visible = State.ShowStatsPill and (not State.Unloaded)
+	end
+end
+
+local function bindDraggableButton(btn, onTap)
+	local dragging = false
+	local dragInput = nil
+	local dragStart = Vector2.zero
+	local startPos = UDim2.new()
+	local movedEnough = false
+
+	btn.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragInput = input
+			dragStart = Vector2.new(input.Position.X, input.Position.Y)
+			startPos = btn.Position
+			movedEnough = false
+		end
+	end)
+
+	btn.InputChanged:Connect(function(input)
+		if input == dragInput and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+			if delta.Magnitude > 6 then
+				movedEnough = true
+			end
+			if dragging and movedEnough then
+				btn.Position = UDim2.new(
+					startPos.X.Scale,
+					startPos.X.Offset + delta.X,
+					startPos.Y.Scale,
+					startPos.Y.Offset + delta.Y
+				)
+			end
+		end
+	end)
+
+	btn.InputEnded:Connect(function(input)
+		if input == dragInput then
+			local wasTap = not movedEnough
+			dragging = false
+			dragInput = nil
+			if wasTap and not State.Unloaded and onTap then
+				onTap()
+			end
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input == dragInput then
+			dragging = false
+			dragInput = nil
 		end
 	end)
 end
 
-local ok, err = pcall(buildBlackGui)
-if not ok then
-	warn("[KERR HUB] Error loading Black GUI: " .. tostring(err))
+bindDraggableButton(statsPill, nil)
+
+bindDraggableButton(floatBtn, function()
+	if State.UnderMap then
+		returnFromUnderMap()
+	else
+		setUnderMap(true)
+		syncUnderMapToggleUI(true)
+	end
+end)
+
+bindDraggableButton(baseFloatBtn, function()
+	if not State.SavedBaseCFrame then
+		saveCurrentBaseSpot()
+	end
+	teleportToSavedBase()
+	if refreshFloatingButtonVisual then
+		refreshFloatingButtonVisual()
+	end
+end)
+
+-- ==========================================
+-- ANTI-FALL DAMAGE, VOID NET, UNUSUAL MOVEMENT, RAGDOLL & KNOCKBACK
+-- ==========================================
+local ragdollStateConn = nil
+local fallStateConn = nil
+
+local function syncFallingStateLocks(hum)
+	if not hum then return end
+	local blockFall = (State.AntiFallDamage or State.AntiRagdoll) and (not State.Unloaded)
+	pcall(function()
+		hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, not blockFall)
+	end)
+end
+
+local function applyAntiFallDamageFrame(hum, root)
+	if not State.AntiFallDamage or State.Unloaded or not hum or not root then return end
+
+	local v = root.AssemblyLinearVelocity
+	if isValidVector3(v) and v.Y < -State.MaxSafeFallSpeed then
+		markMovementIntent(0.25)
+		root.AssemblyLinearVelocity = Vector3.new(v.X, -State.MaxSafeFallSpeed, v.Z)
+	end
+
+	local hState = hum:GetState()
+	if hState == Enum.HumanoidStateType.FallingDown then
+		pcall(function()
+			hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+		end)
+		task.defer(function()
+			if hum and hum.Parent and not State.Unloaded then
+				pcall(function()
+					hum:ChangeState(Enum.HumanoidStateType.Running)
+				end)
+			end
+		end)
+	end
+end
+
+local function applyVoidSafetyNet(char, hum, root, now)
+	if not State.VoidSafetyNet or State.UnderMap or State.Unloaded or not char or not hum or not root then
+		return
+	end
+	if (now - State.LastVoidRescueTime) < 0.8 then return end
+	if not isValidVector3(root.Position) or root.Position.Y > State.VoidRescueY then return end
+
+	State.LastVoidRescueTime = now
+	local fallbackCF = State.LastCleanCFrame or State.SavedBaseCFrame
+	if fallbackCF then
+		local destCF = computeSafeGroundCFrame(fallbackCF.Position, fallbackCF.LookVector)
+		State.LastCleanCFrame = destCF
+		markMovementIntent(1.2)
+		applyTeleportCFrame(char, hum, root, destCF)
+	end
+end
+
+local function bindFallWatcher(char)
+	if fallStateConn then
+		fallStateConn:Disconnect()
+		fallStateConn = nil
+	end
+
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+
+	if State.AntiFallDamage and not State.Unloaded then
+		syncFallingStateLocks(hum)
+		fallStateConn = hum.StateChanged:Connect(function(_, newState)
+			if not State.AntiFallDamage or State.Unloaded then return end
+			if newState == Enum.HumanoidStateType.FallingDown then
+				applyAntiFallDamageFrame(hum, Cached.Root)
+			elseif newState == Enum.HumanoidStateType.Landed and Cached.Root then
+				local v = Cached.Root.AssemblyLinearVelocity
+				if isValidVector3(v) and v.Y < -12 then
+					markMovementIntent(0.25)
+					Cached.Root.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z)
+				end
+			end
+		end)
+	end
+end
+
+local function setAntiFallDamage(enabled)
+	State.AntiFallDamage = enabled
+	if enabled and not State.Unloaded then
+		bindFallWatcher(Cached.Char)
+		applyAntiFallDamageFrame(Cached.Hum, Cached.Root)
+	else
+		if fallStateConn then
+			fallStateConn:Disconnect()
+			fallStateConn = nil
+		end
+		syncFallingStateLocks(Cached.Hum)
+	end
+end
+
+local function lockHumanoidStates(hum)
+	if not hum then return end
+	local blockedStates = {
+		Enum.HumanoidStateType.Ragdoll,
+		Enum.HumanoidStateType.FallingDown,
+		Enum.HumanoidStateType.Physics
+	}
+	for _, stateType in ipairs(blockedStates) do
+		pcall(function()
+			hum:SetStateEnabled(stateType, false)
+		end)
+	end
+end
+
+local function unlockHumanoidStates(hum)
+	if not hum then return end
+	local states = {
+		Enum.HumanoidStateType.Ragdoll,
+		Enum.HumanoidStateType.FallingDown,
+		Enum.HumanoidStateType.Physics
+	}
+	for _, stateType in ipairs(states) do
+		local keepBlocked = (stateType == Enum.HumanoidStateType.FallingDown) and State.AntiFallDamage
+		pcall(function()
+			hum:SetStateEnabled(stateType, not keepBlocked)
+		end)
+	end
+end
+
+local function sanitizeRagdollAndJoints(char, hum, root, fullSweep)
+	if not char or not hum then return end
+
+	local curState = hum:GetState()
+	if curState == Enum.HumanoidStateType.Ragdoll
+		or curState == Enum.HumanoidStateType.FallingDown
+		or curState == Enum.HumanoidStateType.Physics then
+		pcall(function()
+			hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+		end)
+		task.defer(function()
+			if hum and hum.Parent and not State.Unloaded then
+				pcall(function()
+					hum:ChangeState(Enum.HumanoidStateType.Running)
+				end)
+			end
+		end)
+	end
+
+	if fullSweep then
+		for _, desc in ipairs(char:GetDescendants()) do
+			if desc:IsA("Motor6D") then
+				desc.Enabled = true
+			elseif desc:IsA("BallSocketConstraint") or desc:IsA("HingeConstraint") then
+				if desc.Name:lower():find("ragdoll") or (desc.Parent and desc.Parent.Name:lower():find("ragdoll")) then
+					desc:Destroy()
+				end
+			elseif State.AntiKnockback
+				and (desc:IsA("BodyVelocity") or desc:IsA("BodyGyro") or desc:IsA("LinearVelocity") or desc:IsA("AngularVelocity")) then
+				desc:Destroy()
+			end
+		end
+	end
+
+	if root and not isSafeVelocity(root.AssemblyLinearVelocity) then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+	end
+end
+
+local function applyAntiUnusualMovement(hum, root, dt, now)
+	if not State.AntiUnusualMovement or State.Unloaded or not hum or not root then return end
+
+	local v = root.AssemblyLinearVelocity
+	local ang = root.AssemblyAngularVelocity
+
+	if not isValidVector3(v) or not isValidVector3(ang) then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		if State.LastCleanCFrame then
+			root.CFrame = State.LastCleanCFrame
+		end
+		return
+	end
+
+	local allowedSpeed = State.MaxUnusualSpeed + (State.SpeedEnabled and State.ExtraSpeed or 0)
+	if v.Magnitude > allowedSpeed then
+		local dir = v.Magnitude > 0.001 and v.Unit or Vector3.zero
+		root.AssemblyLinearVelocity = dir * allowedSpeed
+	end
+
+	if ang.Magnitude > 25 then
+		root.AssemblyAngularVelocity = Vector3.zero
+	end
+
+	local hState = hum:GetState()
+	if hState == Enum.HumanoidStateType.PlatformStanding
+		or (hState == Enum.HumanoidStateType.Seated and hum.MoveDirection.Magnitude > 0.1) then
+		hum.Sit = false
+		pcall(function()
+			hum:ChangeState(Enum.HumanoidStateType.Running)
+		end)
+	end
+
+	local skipSnapCheck = State.UnderMap or (now < State.IgnoreUnusualUntil)
+	if not skipSnapCheck and State.LastCleanCFrame then
+		local expectedMaxStep = math.max(State.MaxUnusualSnapDist, ((hum.WalkSpeed + (State.SpeedEnabled and State.ExtraSpeed or 0)) * dt) + 18)
+		local distMoved = (root.Position - State.LastCleanCFrame.Position).Magnitude
+		if distMoved > expectedMaxStep then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			if State.SnapBackOnUnusual then
+				root.CFrame = State.LastCleanCFrame
+			end
+			return
+		end
+	end
+
+	if not State.UnderMap then
+		State.LastCleanCFrame = root.CFrame
+	end
+end
+
+local function bindRagdollWatcher(char)
+	if ragdollStateConn then
+		ragdollStateConn:Disconnect()
+		ragdollStateConn = nil
+	end
+
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+
+	if State.AntiRagdoll and not State.Unloaded then
+		lockHumanoidStates(hum)
+		ragdollStateConn = hum.StateChanged:Connect(function(_, newState)
+			if not State.AntiRagdoll or State.Unloaded then return end
+			if newState == Enum.HumanoidStateType.Ragdoll
+				or newState == Enum.HumanoidStateType.FallingDown
+				or newState == Enum.HumanoidStateType.Physics then
+				sanitizeRagdollAndJoints(Cached.Char, Cached.Hum, Cached.Root, true)
+			end
+		end)
+	end
+end
+
+local function setAntiRagdoll(enabled)
+	State.AntiRagdoll = enabled
+	if enabled and not State.Unloaded then
+		lockHumanoidStates(Cached.Hum)
+		bindRagdollWatcher(Cached.Char)
+		sanitizeRagdollAndJoints(Cached.Char, Cached.Hum, Cached.Root, true)
+	else
+		if ragdollStateConn then
+			ragdollStateConn:Disconnect()
+			ragdollStateConn = nil
+		end
+		unlockHumanoidStates(Cached.Hum)
+	end
+end
+
+-- ==========================================
+-- JUMP BOOST
+-- ==========================================
+local function applyJumpBoost(enabled)
+	State.JumpEnabled = enabled
+	local hum = Cached.Hum
+	if not hum then return end
+
+	if enabled and not State.Unloaded then
+		if hum.UseJumpPower then
+			hum.JumpPower = State.JumpPower
+		else
+			hum.JumpHeight = State.JumpHeight
+		end
+	else
+		if hum.UseJumpPower then
+			hum.JumpPower = State.DefaultJumpPower
+		else
+			hum.JumpHeight = State.DefaultJumpHeight
+		end
+	end
+end
+
+-- ==========================================
+-- BOX ESP & PLAYER TAGS (DRAWING API)
+-- ==========================================
+local espBoxes = {}
+local espPlayerLabels = {}
+local drawingAvailable = (typeof(Drawing) == "table" and typeof(Drawing.new) == "function")
+
+local function safeNewDrawing(kind)
+	if not drawingAvailable then return nil end
+	local ok, obj = pcall(Drawing.new, kind)
+	if ok and obj then
+		return obj
+	end
+	return nil
+end
+
+local function createBox(color, thickness, filled)
+	local box = safeNewDrawing("Square")
+	if not box then return nil end
+	box.Visible = false
+	box.Color = color or Color3.fromRGB(255, 85, 85)
+	box.Thickness = thickness or 1.5
+	box.Filled = filled or false
+	box.Transparency = 1
+	return box
+end
+
+local function createLabel(color, size)
+	local lbl = safeNewDrawing("Text")
+	if not lbl then return nil end
+	lbl.Visible = false
+	lbl.Color = color or Color3.fromRGB(255, 210, 210)
+	lbl.Size = size or 13
+	lbl.Center = true
+	lbl.Outline = true
+	lbl.Transparency = 1
+	return lbl
+end
+
+local function hideAllBoxes()
+	for _, box in pairs(espBoxes) do
+		if box then
+			box.Visible = false
+		end
+	end
+	for _, lbl in pairs(espPlayerLabels) do
+		if lbl then
+			lbl.Visible = false
+		end
+	end
+end
+
+local function removePlayerESP(player)
+	local box = espBoxes[player]
+	if box then
+		pcall(box.Remove, box)
+		espBoxes[player] = nil
+	end
+	local lbl = espPlayerLabels[player]
+	if lbl then
+		pcall(lbl.Remove, lbl)
+		espPlayerLabels[player] = nil
+	end
+end
+
+local function updateESPFrame()
+	if State.Unloaded or not drawingAvailable or not State.BoxESP then
+		hideAllBoxes()
+		return
+	end
+
+	local activeCam = Workspace.CurrentCamera
+	if not activeCam then
+		hideAllBoxes()
+		return
+	end
+
+	for player in pairs(espBoxes) do
+		if not player or not player.Parent then
+			removePlayerESP(player)
+		end
+	end
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer then
+			local char = player.Character
+			local root = char and (
+				char:FindFirstChild("HumanoidRootPart")
+				or char:FindFirstChild("Torso")
+				or char:FindFirstChild("UpperTorso")
+			)
+			local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+
+			if root and humanoid and humanoid.Health > 0 then
+				local box = espBoxes[player]
+				if not box then
+					box = createBox(Color3.fromRGB(255, 85, 85), 1.5, false)
+					espBoxes[player] = box
+				end
+
+				local lbl = nil
+				if State.PlayerInfoESP then
+					lbl = espPlayerLabels[player]
+					if not lbl then
+						lbl = createLabel(Color3.fromRGB(255, 210, 210), 13)
+						espPlayerLabels[player] = lbl
+					end
+				elseif espPlayerLabels[player] then
+					espPlayerLabels[player].Visible = false
+				end
+
+				if box then
+					local rootPos, onScreen = activeCam:WorldToViewportPoint(root.Position)
+					if onScreen and rootPos.Z > 0 then
+						local topPos = activeCam:WorldToViewportPoint((root.CFrame * CFrame.new(0, 2.6, 0)).Position)
+						local bottomPos = activeCam:WorldToViewportPoint((root.CFrame * CFrame.new(0, -3.1, 0)).Position)
+
+						local height = math.abs(topPos.Y - bottomPos.Y)
+						local width = math.clamp(height * 0.6, 12, 250)
+
+						box.Size = Vector2.new(width, math.clamp(height, 18, 400))
+						box.Position = Vector2.new(rootPos.X - box.Size.X / 2, topPos.Y)
+						box.Visible = true
+
+						if lbl then
+							local dist = Cached.Root and math.floor((Cached.Root.Position - root.Position).Magnitude) or 0
+							lbl.Text = string.format("%s [%dm]", player.Name, dist)
+							lbl.Position = Vector2.new(rootPos.X, topPos.Y - 16)
+							lbl.Visible = true
+						end
+					else
+						box.Visible = false
+						if lbl then
+							lbl.Visible = false
+						end
+					end
+				end
+			else
+				if espBoxes[player] then
+					espBoxes[player].Visible = false
+				end
+				if espPlayerLabels[player] then
+					espPlayerLabels[player].Visible = false
+				end
+			end
+		end
+	end
+end
+
+-- ==========================================
+-- INSTANT KICK, REJOIN & SERVER HOP SYSTEM
+-- ==========================================
+if game.JobId and game.JobId ~= "" then
+	VisitedServers[game.JobId] = true
+end
+
+local function setInstantKickToggleUI(value)
+	setControlValueSafe("InstantKickEnabled", value)
+	if refreshFloatingButtonVisual then
+		refreshFloatingButtonVisual()
+	end
+end
+
+local function triggerInstantKickServer(reasonText)
+	if State.Unloaded or State.KickBusy then return end
+	local now = os.clock()
+	if (now - State.LastKickAttempt) < 1.0 then return end
+	State.LastKickAttempt = now
+	State.KickBusy = true
+
+	persistSaveNow()
+	if State.AutoExecuteEnabled then
+		armAutoExecuteForTeleport()
+	end
+	closeChangelogScreen()
+	if floatGui then
+		pcall(function()
+			floatGui:Destroy()
+		end)
+		floatGui = nil
+	end
+
+	local kickMsg = (typeof(reasonText) == "string" and reasonText ~= "")
+		and reasonText
+		or "KERR HUB: Instant Server Kick"
+
+	local kicked = pcall(LocalPlayer.Kick, LocalPlayer, kickMsg)
+
+	if not kicked then
+		State.KickBusy = false
+		State.InstantKickEnabled = false
+		setInstantKickToggleUI(false)
+	end
+end
+
+local function setInstantKickEnabled(enabled)
+	if State.SyncingToggle then return end
+	State.InstantKickEnabled = enabled
+	if refreshFloatingButtonVisual then
+		refreshFloatingButtonVisual()
+	end
+	if enabled and not State.Unloaded then
+		triggerInstantKickServer("KERR HUB: Instant Server Kick")
+	end
+end
+
+bindDraggableButton(kickFloatBtn, function()
+	local nextState = not State.InstantKickEnabled
+	setInstantKickEnabled(nextState)
+	State.SyncingToggle = true
+	setControlValueSafe("InstantKickEnabled", nextState)
+	State.SyncingToggle = false
+end)
+
+local function copyCurrentJobId()
+	local jobStr = (game.JobId and game.JobId ~= "") and tostring(game.JobId) or tostring(game.PlaceId)
+	if typeof(setclipboard) == "function" then
+		pcall(setclipboard, jobStr)
+	elseif typeof(toclipboard) == "function" then
+		pcall(toclipboard, jobStr)
+	end
+end
+
+local function rejoinCurrentServer()
+	local now = os.clock()
+	if (now - State.LastRejoinAttempt) < 2.0 then
+		return
+	end
+	State.LastRejoinAttempt = now
+
+	local placeId = game.PlaceId
+	local jobId = game.JobId
+	if not placeId or placeId <= 0 then
+		return
+	end
+
+	persistSaveNow()
+	armAutoExecuteForTeleport()
+
+	local ok = pcall(function()
+		if jobId and jobId ~= "" then
+			TeleportService:TeleportToPlaceInstance(placeId, jobId, LocalPlayer)
+		else
+			TeleportService:Teleport(placeId, LocalPlayer)
+		end
+	end)
+
+	if not ok then
+		pcall(function()
+			TeleportService:Teleport(placeId, LocalPlayer)
+		end)
+	end
+end
+
+local function scoreServerCandidate(srv)
+	local playing = tonumber(srv.playing) or 0
+	local maxPlayers = math.max(1, tonumber(srv.maxPlayers) or 12)
+	local ping = tonumber(srv.ping) or 160
+	local fps = tonumber(srv.fps) or 55
+
+	if State.ServerHopLowPopMode then
+		local lowPopScore = math.max(0, maxPlayers - playing) * 18
+		local pingBonus = math.max(0, 300 - ping) * 0.8
+		return lowPopScore + pingBonus
+	end
+
+	local pingScore = math.max(0, 300 - ping) * 2.2
+	local fpsScore = math.clamp(fps, 10, 60) * 3.0
+	local freeSlots = math.max(0, maxPlayers - playing)
+	local ratio = playing / maxPlayers
+	local popScore = (ratio >= 0.2 and ratio <= 0.75) and 65 or (freeSlots * 4)
+
+	return pingScore + fpsScore + popScore
+end
+
+local function fetchBestServers(placeId)
+	local ranked = {}
+	local cursor = ""
+
+	for _ = 1, 4 do
+		local url = string.format(
+			"https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100%s",
+			placeId,
+			cursor ~= "" and ("&cursor=" .. HttpService:UrlEncode(cursor)) or ""
+		)
+
+		local okGet, raw = pcall(function()
+			return game:HttpGet(url)
+		end)
+		if not okGet or typeof(raw) ~= "string" or raw == "" then
+			break
+		end
+
+		local okDecode, decoded = pcall(function()
+			return HttpService:JSONDecode(raw)
+		end)
+		if not okDecode or typeof(decoded) ~= "table" or typeof(decoded.data) ~= "table" then
+			break
+		end
+
+		for _, srv in ipairs(decoded.data) do
+			if typeof(srv) == "table" and typeof(srv.id) == "string" and srv.id ~= "" then
+				local playing = tonumber(srv.playing) or 0
+				local maxPlayers = tonumber(srv.maxPlayers) or 0
+				local minPlayers = State.ServerHopLowPopMode and 0 or 1
+				if srv.id ~= game.JobId and not VisitedServers[srv.id] and playing >= minPlayers and (maxPlayers <= 0 or playing < maxPlayers) then
+					table.insert(ranked, {
+						id = srv.id,
+						score = scoreServerCandidate(srv)
+					})
+				end
+			end
+		end
+
+		if typeof(decoded.nextPageCursor) == "string" and decoded.nextPageCursor ~= "" then
+			cursor = decoded.nextPageCursor
+		else
+			break
+		end
+	end
+
+	table.sort(ranked, function(a, b)
+		return a.score > b.score
+	end)
+
+	return ranked
+end
+
+local function joinBestServer()
+	if State.Unloaded or State.ServerHopBusy then return end
+	local now = os.clock()
+	if (now - State.LastServerHopAttempt) < 2.5 then return end
+	State.LastServerHopAttempt = now
+
+	local placeId = game.PlaceId
+	if not placeId or placeId <= 0 then return end
+
+	State.ServerHopBusy = true
+	persistSaveNow()
+	armAutoExecuteForTeleport()
+
+	task.spawn(function()
+		local candidates = fetchBestServers(placeId)
+		local attempts = math.min(#candidates, 5)
+
+		for i = 1, attempts do
+			if State.Unloaded then break end
+			local jobId = candidates[i].id
+			VisitedServers[jobId] = true
+			local ok = pcall(function()
+				TeleportService:TeleportToPlaceInstance(placeId, jobId, LocalPlayer)
+			end)
+			if ok then
+				task.wait(2.5)
+			end
+		end
+
+		if not State.Unloaded then
+			pcall(function()
+				TeleportService:Teleport(placeId, LocalPlayer)
+			end)
+		end
+
+		task.wait(2.0)
+		State.ServerHopBusy = false
+	end)
+end
+
+-- ==========================================
+-- LIFECYCLE, ANTI-AFK, AUTO-RECONNECT & LOOPS
+-- ==========================================
+local lifecycleConnections = {}
+local mainUiGui = nil
+local frameCounter = 0
+local lastStatsUpdateClock = os.clock()
+local lastPingVal = nil
+local lastPingSampleClock = 0
+
+local function getPingMsSafe(now)
+	if (now - lastPingSampleClock) < 1.5 then
+		return lastPingVal
+	end
+	lastPingSampleClock = now
+	local ok, pingVal = pcall(function()
+		return math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
+	end)
+	if ok and typeof(pingVal) == "number" then
+		lastPingVal = math.max(0, pingVal)
+	end
+	return lastPingVal
+end
+
+if LocalPlayer.Character then
+	rebuildCharacterCache(LocalPlayer.Character)
+end
+
+local function unloadAll()
+	if State.Unloaded then return end
+	State.Unloaded = true
+
+	persistSaveNow()
+	closeChangelogScreen()
+
+	State.AutoWallBypass = false
+	State.AntiFallDamage = false
+	State.VoidSafetyNet = false
+	State.AntiUnusualMovement = false
+	State.AntiKnockback = false
+	State.SpeedEnabled = false
+	State.BoxESP = false
+	State.FullbrightEnabled = false
+	State.AutoClaimIndex = false
+	State.InstantInteract = false
+	State.AutoLootAura = false
+	State.AutoUnlockSafes = false
+	State.AntiCarrySlowdown = false
+	State.OptimizeMobileLag = false
+	State.UltraMobileLag = false
+	State.PotatoMapMode = false
+	State.AntiAfkEnabled = false
+	State.AutoReconnectEnabled = false
+
+	restoreFullbright()
+	restoreInstantInteract()
+	restorePotatoMapMode()
+	restoreMobileLagOptimization()
+	table.clear(Cached.WorldDescendants)
+	table.clear(Cached.RecentPromptTriggers)
+
+	local capFn = getSetFpsCapFn()
+	if capFn then
+		pcall(capFn, 0)
+	end
+
+	if fallStateConn then
+		fallStateConn:Disconnect()
+		fallStateConn = nil
+	end
+	setNoclip(false)
+	setAntiRagdoll(false)
+	applyJumpBoost(false)
+
+	if State.UnderMap then
+		returnFromUnderMap()
+	elseif underPlatform then
+		underPlatform.Parent = nil
+	end
+
+	for player in pairs(espBoxes) do
+		removePlayerESP(player)
+	end
+	for player in pairs(espPlayerLabels) do
+		removePlayerESP(player)
+	end
+
+	disconnectList(lifecycleConnections)
+
+	if underPlatform then
+		pcall(function()
+			underPlatform:Destroy()
+		end)
+		underPlatform = nil
+	end
+
+	if floatGui then
+		pcall(function()
+			floatGui:Destroy()
+		end)
+		floatGui = nil
+	end
+
+	if mainUiWindow then
+		pcall(function()
+			if typeof(mainUiWindow.Destroy) == "function" then
+				mainUiWindow:Destroy()
+			end
+		end)
+		mainUiWindow = nil
+	end
+
+	if mainUiGui then
+		pcall(function()
+			mainUiGui:Destroy()
+		end)
+		mainUiGui = nil
+	end
+end
+
+table.insert(lifecycleConnections, Workspace.DescendantAdded:Connect(function()
+	Cached.WorldCacheDirty = true
+end))
+
+table.insert(lifecycleConnections, LocalPlayer.Idled:Connect(function()
+	if State.Unloaded or not State.AntiAfkEnabled then return end
+	pcall(function()
+		VirtualUser:CaptureController()
+		VirtualUser:ClickButton2(Vector2.new())
+	end)
+end))
+
+table.insert(lifecycleConnections, GuiService.ErrorMessageChanged:Connect(function(errMsg)
+	if State.Unloaded or not State.AutoReconnectEnabled then return end
+	if typeof(errMsg) == "string" and errMsg ~= "" then
+		task.delay(1.5, function()
+			if not State.Unloaded and State.AutoReconnectEnabled then
+				rejoinCurrentServer()
+			end
+		end)
+	end
+end))
+
+table.insert(lifecycleConnections, LocalPlayer.OnTeleport:Connect(function()
+	if not State.Unloaded then
+		persistSaveNow()
+		armAutoExecuteForTeleport()
+	end
+end))
+
+table.insert(lifecycleConnections, RunService.Heartbeat:Connect(function(dt)
+	if State.Unloaded then return end
+	local now = os.clock()
+
+	if State.FpsCapEnabled and (now - State.LastFpsApplyTime) >= 2.0 then
+		applyTargetFpsCap(false)
+	end
+
+	local scanInterval = State.UltraMobileLag and 0.16 or 0.08
+	if (now - State.LastWorldScanTime) >= scanInterval then
+		State.LastWorldScanTime = now
+		runUnifiedWorldScanStep(now)
+	end
+
+	local char = Cached.Char
+	local hum = Cached.Hum
+	local root = Cached.Root
+	if not char or not hum or not root or hum.Health <= 0 then return end
+
+	local clampedDt = dt < 0.05 and dt or 0.05
+
+	if State.Noclip then
+		applyStrongNoclipFrame(now)
+	end
+
+	if State.AntiCarrySlowdown and hum.WalkSpeed < State.MinCarrySpeed then
+		hum.WalkSpeed = State.MinCarrySpeed
+	end
+
+	applyVoidSafetyNet(char, hum, root, now)
+
+	if State.AutoWallBypass and hum.MoveDirection.Magnitude > 0.1 and (now - State.LastBypassTime) > 0.24 then
+		executeHardWallBypass(false)
+	end
+
+	if State.AntiFallDamage then
+		applyAntiFallDamageFrame(hum, root)
+	end
+
+	if State.AntiRagdoll then
+		local doFullSweep = (now - State.LastRagdollSweepTime) >= (State.UltraMobileLag and 0.40 or 0.22)
+		if doFullSweep then
+			State.LastRagdollSweepTime = now
+		end
+		sanitizeRagdollAndJoints(char, hum, root, doFullSweep)
+	end
+
+	if State.AntiKnockback then
+		local v = root.AssemblyLinearVelocity
+		if isValidVector3(v) and v.Magnitude > State.MaxSafeVelocity then
+			local dir = v.Magnitude > 0.001 and v.Unit or Vector3.zero
+			root.AssemblyLinearVelocity = dir * State.MaxSafeVelocity
+		end
+		if isValidVector3(root.AssemblyAngularVelocity) and root.AssemblyAngularVelocity.Magnitude > 35 then
+			root.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+
+	if State.SpeedEnabled then
+		local moveDir = hum.MoveDirection
+		if moveDir.Magnitude > 0.01 then
+			local flatDir = Vector3.new(moveDir.X, 0, moveDir.Z)
+			if flatDir.Magnitude > 0 then
+				flatDir = flatDir.Unit
+				markMovementIntent(0.1)
+				root.CFrame = root.CFrame + (flatDir * State.ExtraSpeed * clampedDt)
+			end
+		end
+	end
+
+	if State.UnderMap then
+		updateUnderMapLoop(root)
+	end
+
+	if State.JumpEnabled then
+		if hum.UseJumpPower then
+			if hum.JumpPower ~= State.JumpPower then
+				hum.JumpPower = State.JumpPower
+			end
+		else
+			if hum.JumpHeight ~= State.JumpHeight then
+				hum.JumpHeight = State.JumpHeight
+			end
+		end
+	end
+
+	applyAntiUnusualMovement(hum, root, clampedDt, now)
+end))
+
+table.insert(lifecycleConnections, RunService.RenderStepped:Connect(function()
+	if State.Unloaded then return end
+
+	if State.ShowStatsPill and statsPill and statsPill.Parent then
+		frameCounter += 1
+		local now = os.clock()
+		local elapsed = now - lastStatsUpdateClock
+		if elapsed >= 0.65 then
+			local fps = math.floor((frameCounter / elapsed) + 0.5)
+			frameCounter = 0
+			lastStatsUpdateClock = now
+			local ping = getPingMsSafe(now)
+			statsPill.Text = ping and string.format("FPS: %d  |  %d ms", fps, ping) or string.format("FPS: %d", fps)
+		end
+	end
+
+	if State.BoxESP then
+		updateESPFrame()
+	end
+	paceMobileFrame()
+end))
+
+table.insert(lifecycleConnections, Players.PlayerRemoving:Connect(removePlayerESP))
+
+table.insert(lifecycleConnections, LocalPlayer.CharacterAdded:Connect(function(char)
+	if State.Unloaded then return end
+	table.clear(Cached.OrigProps)
+	State.UnderMap = false
+	State.UnderAnchorY = nil
+	State.SavedCFrame = nil
+	State.LastCleanCFrame = nil
+	if underPlatform then
+		underPlatform.Parent = nil
+	end
+	syncUnderMapToggleUI(false)
+
+	rebuildCharacterCache(char)
+	if not Cached.Hum or not Cached.Root then
+		char:WaitForChild("Humanoid", 5)
+		char:WaitForChild("HumanoidRootPart", 5)
+		rebuildCharacterCache(char)
+	end
+
+	task.wait(0.15)
+	if State.Unloaded then return end
+
+	if Cached.Root then
+		State.LastCleanCFrame = Cached.Root.CFrame
+	end
+	if State.FpsCapEnabled then
+		applyTargetFpsCap(true)
+	end
+	if State.Noclip then
+		setNoclip(true)
+	end
+	if State.AntiFallDamage then
+		bindFallWatcher(char)
+		applyAntiFallDamageFrame(Cached.Hum, Cached.Root)
+	end
+	if State.AntiRagdoll then
+		lockHumanoidStates(Cached.Hum)
+		bindRagdollWatcher(char)
+		sanitizeRagdollAndJoints(char, Cached.Hum, Cached.Root, true)
+	end
+	if Cached.Hum and State.JumpEnabled then
+		applyJumpBoost(true)
+	end
+end))
+
+-- ==========================================
+-- WINDUI INTERFACE + FULL FEATURES
+-- ==========================================
+local function buildKerrHubUI()
+	notifyCore("Loading KERR HUB WindUI...", 4)
+
+	WindUI = loadstring(game:HttpGet("https://cdn.rblxscripts.net/ui-libraries/windui/125b5dc3e5f02baf.lua"))()
+
+	local function getUiParent()
+		local ok, hui = pcall(function()
+			return gethui and gethui()
+		end)
+		if ok and hui then return hui end
+		return game:GetService("CoreGui")
+	end
+
+	local parent = getUiParent()
+	if WindUI and typeof(WindUI.SetParent) == "function" then
+		pcall(function()
+			WindUI:SetParent(parent)
+		end)
+	end
+
+	local isOpen = true
+
+	local Window = WindUI:CreateWindow({
+		Title = "KERR HUB",
+		Icon = "door-open",
+		Author = SCRIPT_VERSION .. " · WindUI · " .. game.Name,
+		Folder = "KerrHub",
+		Size = UDim2.fromOffset(740, 500),
+		Transparent = true,
+		Theme = "Dark",
+		Resizable = true,
+		SideBarWidth = 185,
+		Background = DEFAULT_BG_IMAGE,
+		BackgroundImageTransparency = 0.45,
+		User = {
+			Enabled = true,
+			Anonymous = false,
+			Callback = function()
+				notifyCore("@" .. LocalPlayer.Name .. " (" .. LocalPlayer.DisplayName .. ")", 3)
+			end
+		}
+	})
+	mainUiWindow = Window
+
+	task.spawn(function()
+		local ok, info = pcall(function()
+			return MarketplaceService:GetProductInfo(game.PlaceId)
+		end)
+		if ok and info and info.Name and Window and typeof(Window.SetSubTitle) == "function" then
+			pcall(function()
+				Window:SetSubTitle(SCRIPT_VERSION .. " · WindUI · " .. info.Name)
+			end)
+		end
+	end)
+
+	local function setStatus(txt, col)
+		notifyCore(txt, 3)
+	end
+
+	local function bindToggle(container, opts)
+		local guard = false
+		local elem = container:Toggle({
+			Title = opts.Title,
+			Desc = opts.Desc,
+			Value = opts.Default and true or false,
+			Callback = function(value)
+				if guard then return end
+				if opts.Callback then
+					opts.Callback(value)
+				end
+			end
+		})
+		return {
+			Set = function(_, val)
+				guard = true
+				if elem and typeof(elem.Set) == "function" then
+					elem:Set(val)
+				elseif elem and typeof(elem.SetValue) == "function" then
+					elem:SetValue(val)
+				end
+				guard = false
+			end,
+			Get = function()
+				if elem and typeof(elem.Get) == "function" then
+					return elem:Get()
+				end
+				return nil
+			end
+		}
+	end
+
+	local function bindSlider(container, opts)
+		local guard = false
+		local elem = container:Slider({
+			Title = opts.Title,
+			Step = opts.Step or 1,
+			Value = {
+				Min = opts.Min,
+				Max = opts.Max,
+				Default = opts.Default
+			},
+			Callback = function(value)
+				if guard then return end
+				if opts.Callback then
+					opts.Callback(value)
+				end
+			end
+		})
+		return {
+			Set = function(_, val)
+				guard = true
+				if elem and typeof(elem.Set) == "function" then
+					elem:Set(val)
+				elseif elem and typeof(elem.SetValue) == "function" then
+					elem:SetValue(val)
+				end
+				guard = false
+			end
+		}
+	end
+
+	local function bindButton(container, title, callback)
+		return container:Button({
+			Title = title,
+			Callback = callback
+		})
+	end
+
+	-- ==========================================
+	-- MOVEMENT TAB
+	-- ==========================================
+	local movementTab = Window:Tab({ Title = "Movement", Icon = "zap" })
+	local moveLeft = movementTab:Section({ Title = "Noclip & Wall Bypass", Opened = true })
+	local moveRight = movementTab:Section({ Title = "Under Map, Speed & Jump", Opened = true })
+
+	UIRefs.Noclip = bindToggle(moveLeft, {
+		Title = "Noclip (Ultra)",
+		Desc = "Multi-loop CanCollide/CanTouch/CanQuery lock + seat disable",
+		Default = false,
+		Callback = function(value)
+			setNoclip(value)
+			markFeatureUsed()
+			setStatus(value and "NOCLIP ENABLED" or "NOCLIP DISABLED")
+		end
+	})
+
+	UIRefs.NoclipBetaUltra = bindToggle(moveLeft, {
+		Title = "Noclip Ultra Edge-Slide",
+		Desc = "6-angle slide vectors + 3-height wall check so corners never snag",
+		Default = true,
+		Callback = function(value)
+			State.NoclipBetaUltra = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.WallMicroStep = bindToggle(moveLeft, {
+		Title = "Wall Micro-Step Push",
+		Desc = "Smoothly advances through wall faces while noclipping",
+		Default = true,
+		Callback = function(value)
+			State.WallMicroStep = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.NoclipPhaseBoost = bindToggle(moveLeft, {
+		Title = "Thick-Wall Phase Boost",
+		Desc = "Extra penetration drive when moving inside thick solid parts",
+		Default = true,
+		Callback = function(value)
+			State.NoclipPhaseBoost = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.NoclipStepPower = bindSlider(moveLeft, {
+		Title = "Noclip Step Power",
+		Min = 0.2,
+		Max = 2.8,
+		Step = 0.05,
+		Default = 1.25,
+		Callback = function(value)
+			State.NoclipStepPower = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.AutoWallBypass = bindToggle(moveLeft, {
+		Title = "Auto Hard Wall Bypass",
+		Desc = "Automatically scans & jumps past solid barriers on contact",
+		Default = false,
+		Callback = function(value)
+			State.AutoWallBypass = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.BypassScanDistance = bindSlider(moveLeft, {
+		Title = "Bypass Scan Distance",
+		Min = 5,
+		Max = 45,
+		Step = 1,
+		Default = 26,
+		Callback = function(value)
+			State.BypassScanDistance = value
+			markFeatureUsed()
+		end
+	})
+
+	bindButton(moveLeft, "HARD BYPASS WALL NOW", function()
+		local okBypass = executeHardWallBypass(true)
+		setStatus(okBypass and "HARD WALL BYPASS TRIGGERED" or "NO ROOT / SCAN COMPLETE")
+	end)
+
+	underMapToggleRef = bindToggle(moveRight, {
+		Title = "Under Map",
+		Desc = "Drop below the map onto a wide 36x36 safety platform",
+		Default = false,
+		Callback = function(value)
+			setUnderMap(value)
+			setStatus(value and "UNDER MAP ACTIVE" or "RETURNED TO SURFACE")
+		end
+	})
+
+	bindButton(moveRight, "RETURN TO SURFACE", function()
+		returnFromUnderMap()
+		setStatus("RETURNED TO SURFACE")
+	end)
+
+	UIRefs.UnderMapOffset = bindSlider(moveRight, {
+		Title = "Under Map Depth",
+		Min = 5,
+		Max = 40,
+		Step = 1,
+		Default = 12,
+		Callback = function(value)
+			State.UnderMapOffset = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.UnderMapLockY = bindToggle(moveRight, {
+		Title = "Lock Under Map Height",
+		Desc = "Keeps a steady Y level underground to prevent sinking/bouncing",
+		Default = true,
+		Callback = function(value)
+			State.UnderMapLockY = value
+			if value and State.UnderMap and Cached.Root then
+				State.UnderAnchorY = Cached.Root.Position.Y
+			end
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.UnderMapClearPlatform = bindToggle(moveRight, {
+		Title = "Stealth Platform Opacity",
+		Desc = "Makes the underground safety platform more transparent (0.92)",
+		Default = false,
+		Callback = function(value)
+			State.UnderMapClearPlatform = value
+			if underPlatform then
+				underPlatform.Transparency = getPlatformTransparency()
+			end
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.SpeedEnabled = bindToggle(moveRight, {
+		Title = "Speed Boost",
+		Desc = "Smooth step movement boost while walking",
+		Default = false,
+		Callback = function(value)
+			State.SpeedEnabled = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.ExtraSpeed = bindSlider(moveRight, {
+		Title = "Bonus Speed",
+		Min = 4,
+		Max = 60,
+		Step = 1,
+		Default = 16,
+		Callback = function(value)
+			State.ExtraSpeed = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.JumpEnabled = bindToggle(moveRight, {
+		Title = "Jump Boost",
+		Desc = "Adjust character jump height/power",
+		Default = false,
+		Callback = function(value)
+			applyJumpBoost(value)
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.JumpHeight = bindSlider(moveRight, {
+		Title = "Jump Boost Amount",
+		Min = 8,
+		Max = 50,
+		Step = 1,
+		Default = 14,
+		Callback = function(value)
+			State.JumpHeight = value
+			State.JumpPower = value * 5
+			if State.JumpEnabled then
+				applyJumpBoost(true)
+			end
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.ShowFloatingUnderBtn = bindToggle(moveRight, {
+		Title = "Floating Under Map Button",
+		Desc = "Show draggable big Under Map / Return button on screen",
+		Default = true,
+		Callback = function(value)
+			State.ShowFloatingUnderBtn = value
+			if refreshFloatingButtonVisual then
+				refreshFloatingButtonVisual()
+			end
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.ShowFloatingBaseBtn = bindToggle(moveRight, {
+		Title = "Floating TP Base Button",
+		Desc = "Show draggable big TP Base button on screen",
+		Default = true,
+		Callback = function(value)
+			State.ShowFloatingBaseBtn = value
+			if refreshFloatingButtonVisual then
+				refreshFloatingButtonVisual()
+			end
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.ShowFloatingKickBtn = bindToggle(moveRight, {
+		Title = "Floating Instant Kick Toggle",
+		Desc = "Show draggable Instant Kick toggle button on screen",
+		Default = true,
+		Callback = function(value)
+			State.ShowFloatingKickBtn = value
+			if refreshFloatingButtonVisual then
+				refreshFloatingButtonVisual()
+			end
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.FloatingBtnWidth = bindSlider(moveRight, {
+		Title = "Floating Button Size",
+		Min = 120,
+		Max = 220,
+		Step = 4,
+		Default = 164,
+		Callback = function(value)
+			applyFloatingButtonSize(value)
+			markFeatureUsed()
+		end
+	})
+
+	bindButton(moveRight, "RESET FLOATING BUTTON POSITIONS", function()
+		resetFloatingButtonPositions()
+		setStatus("FLOATING BUTTONS RESET")
+	end)
+
+	-- ==========================================
+	-- BREAK & STEAL TAB
+	-- ==========================================
+	local heistTab = Window:Tab({ Title = "Break & Steal", Icon = "shield-alert" })
+	local heistLeft = heistTab:Section({ Title = "Base & Escape Waypoints", Opened = true })
+	local heistRight = heistTab:Section({ Title = "Loot, Safes & Interact", Opened = true })
+
+	bindButton(heistLeft, "SAVE BASE POSITION", function()
+		local okSave = saveCurrentBaseSpot()
+		setStatus(okSave and "BASE POSITION SAVED" or "NO CHARACTER ROOT")
+	end)
+
+	bindButton(heistLeft, "TELEPORT TO BASE", function()
+		local okTp = teleportToSavedBase()
+		setStatus(okTp and "TELEPORTED TO BASE" or "SAVE BASE FIRST")
+	end)
+
+	bindButton(heistLeft, "SAVE ESCAPE SPOT", function()
+		local okSave = saveCurrentEscapeSpot()
+		setStatus(okSave and "ESCAPE SPOT SAVED" or "NO CHARACTER ROOT")
+	end)
+
+	bindButton(heistLeft, "TELEPORT TO ESCAPE", function()
+		local okTp = teleportToSavedEscape()
+		setStatus(okTp and "TELEPORTED TO ESCAPE" or "SAVE ESCAPE FIRST")
+	end)
+
+	bindButton(heistLeft, "PANIC ESCAPE (UNDER / BASE)", function()
+		local okEsc = triggerPanicEscape()
+		setStatus(okEsc and "PANIC ESCAPE EXECUTED" or "NO WAYPOINT SET")
+	end)
+
+	bindButton(heistLeft, "UPGRADE BASE", function()
+		if not State.SavedBaseCFrame then
+			saveCurrentBaseSpot()
+		end
+		local okTp = teleportToSavedBase()
+		setStatus(okTp and "WARPED TO BASE / UPGRADE" or "NO CHARACTER ROOT")
+	end)
+
+	UIRefs.AutoLootAura = bindToggle(heistRight, {
+		Title = "Auto Collect / Loot Aura",
+		Desc = "Automatically grabs nearby loot, cash, & drops within range",
+		Default = false,
+		Callback = function(value)
+			State.AutoLootAura = value
+			if value then
+				Cached.WorldCacheDirty = true
+				State.LastWorldScanTime = 0
+			end
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.LootAuraRange = bindSlider(heistRight, {
+		Title = "Loot Aura Radius",
+		Min = 10,
+		Max = 35,
+		Step = 1,
+		Default = 22,
+		Callback = function(value)
+			State.LootAuraRange = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.AutoUnlockSafes = bindToggle(heistRight, {
+		Title = "Auto Unlock Doors & Safes",
+		Desc = "Triggers nearby unlock, open, breach, & safe prompts/detectors",
+		Default = false,
+		Callback = function(value)
+			State.AutoUnlockSafes = value
+			if value then
+				Cached.WorldCacheDirty = true
+				State.LastWorldScanTime = 0
+			end
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.AntiCarrySlowdown = bindToggle(heistRight, {
+		Title = "Carry Speed Guard",
+		Desc = "Prevents WalkSpeed drops while carrying loot or heavy items",
+		Default = false,
+		Callback = function(value)
+			State.AntiCarrySlowdown = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.MinCarrySpeed = bindSlider(heistRight, {
+		Title = "Minimum Carry WalkSpeed",
+		Min = 12,
+		Max = 45,
+		Step = 1,
+		Default = 20,
+		Callback = function(value)
+			State.MinCarrySpeed = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.InstantInteract = bindToggle(heistRight, {
+		Title = "Instant ProximityPrompt (0s Hold)",
+		Desc = "Sets HoldDuration = 0 on prompts for instant tap interactions",
+		Default = false,
+		Callback = function(value)
+			setInstantInteract(value)
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.AutoClaimIndex = bindToggle(heistRight, {
+		Title = "Auto Claim Index",
+		Desc = "Automatically triggers nearby claim, index, collect, & unlock prompts",
+		Default = false,
+		Callback = function(value)
+			State.AutoClaimIndex = value
+			if value then
+				Cached.WorldCacheDirty = true
+				State.LastWorldScanTime = 0
+			end
+			markFeatureUsed()
+		end
+	})
+
+	-- ==========================================
+	-- PROTECTION TAB
+	-- ==========================================
+	local protectionTab = Window:Tab({ Title = "Protection", Icon = "shield" })
+	local protLeft = protectionTab:Section({ Title = "Fall & Void Safety", Opened = true })
+	local protRight = protectionTab:Section({ Title = "Ragdoll, Knockback & Snap", Opened = true })
+
+	UIRefs.AntiFallDamage = bindToggle(protLeft, {
+		Title = "Anti Fall Damage",
+		Desc = "Clamps high fall velocity, blocks FallingDown state, & smooths landings",
+		Default = false,
+		Callback = function(value)
+			setAntiFallDamage(value)
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.MaxSafeFallSpeed = bindSlider(protLeft, {
+		Title = "Max Safe Fall Speed",
+		Min = 20,
+		Max = 75,
+		Step = 2,
+		Default = 38,
+		Callback = function(value)
+			State.MaxSafeFallSpeed = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.VoidSafetyNet = bindToggle(protLeft, {
+		Title = "Void Safety Rescue",
+		Desc = "Pulls you back to last clean spot if you fall deep into void",
+		Default = true,
+		Callback = function(value)
+			State.VoidSafetyNet = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.AntiRagdoll = bindToggle(protRight, {
+		Title = "Anti-Ragdoll",
+		Desc = "Blocks Ragdoll/FallingDown states & restores joints",
+		Default = false,
+		Callback = function(value)
+			setAntiRagdoll(value)
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.AntiKnockback = bindToggle(protRight, {
+		Title = "Anti-Knockback / Fling Guard",
+		Desc = "Clamps extreme velocity & angular spin spikes",
+		Default = false,
+		Callback = function(value)
+			State.AntiKnockback = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.AntiUnusualMovement = bindToggle(protRight, {
+		Title = "Anti-Unusual Movement",
+		Desc = "Stops abnormal velocity/spin bursts & odd movement states",
+		Default = false,
+		Callback = function(value)
+			State.AntiUnusualMovement = value
+			if value and Cached.Root and not State.UnderMap then
+				State.LastCleanCFrame = Cached.Root.CFrame
+			end
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.SnapBackOnUnusual = bindToggle(protRight, {
+		Title = "Snap Back on Position Jump",
+		Desc = "Restores last clean position if unexpectedly displaced",
+		Default = true,
+		Callback = function(value)
+			State.SnapBackOnUnusual = value
+			markFeatureUsed()
+		end
+	})
+
+	-- ==========================================
+	-- VISUALS TAB
+	-- ==========================================
+	local visualsTab = Window:Tab({ Title = "Visuals", Icon = "eye" })
+	local visLeft = visualsTab:Section({ Title = "Lighting & World", Opened = true })
+	local visRight = visualsTab:Section({ Title = "Player ESP", Opened = true })
+
+	UIRefs.FullbrightEnabled = bindToggle(visLeft, {
+		Title = "Fullbright & No Fog",
+		Desc = "Removes dark shadows and thick fog for clear visibility",
+		Default = false,
+		Callback = function(value)
+			setFullbrightEnabled(value)
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.BoxESP = bindToggle(visRight, {
+		Title = "Box ESP",
+		Desc = "2D boxes around other players",
+		Default = false,
+		Callback = function(value)
+			State.BoxESP = value
+			if not value then
+				hideAllBoxes()
+			end
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.PlayerInfoESP = bindToggle(visRight, {
+		Title = "Player Name & Distance",
+		Desc = "Show player name and stud distance above Box ESP",
+		Default = true,
+		Callback = function(value)
+			State.PlayerInfoESP = value
+			if not value then
+				for _, lbl in pairs(espPlayerLabels) do
+					if lbl then
+						lbl.Visible = false
+					end
+				end
+			end
+			markFeatureUsed()
+		end
+	})
+
+	-- ==========================================
+	-- UTILITY TAB
+	-- ==========================================
+	local utilityTab = Window:Tab({ Title = "Utility", Icon = "wrench" })
+	local utilLeft = utilityTab:Section({ Title = "FPS, Mobile Lag & Save", Opened = true })
+	local utilRight = utilityTab:Section({ Title = "Server, AFK & Unload", Opened = true })
+
+	UIRefs.ShowStatsPill = bindToggle(utilLeft, {
+		Title = "Live FPS & Ping Pill",
+		Desc = "Shows draggable live FPS & Ping (ms) badge at top of screen",
+		Default = true,
+		Callback = function(value)
+			State.ShowStatsPill = value
+			if refreshFloatingButtonVisual then
+				refreshFloatingButtonVisual()
+			end
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.FpsCapEnabled = bindToggle(utilLeft, {
+		Title = "FPS Cap Controller (Up to 500)",
+		Desc = "Applies your target FPS cap (25–500 FPS) cleanly",
+		Default = true,
+		Callback = function(value)
+			State.FpsCapEnabled = value
+			applyTargetFpsCap(true)
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.TargetFps = bindSlider(utilLeft, {
+		Title = "Target FPS Cap",
+		Min = 25,
+		Max = 500,
+		Step = 5,
+		Default = 120,
+		Callback = function(value)
+			State.TargetFps = value
+			applyTargetFpsCap(true)
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.OptimizeMobileLag = bindToggle(utilLeft, {
+		Title = "Optimize Mobile Lag",
+		Desc = "Lowers graphics quality & trims heavy FX with low CPU load",
+		Default = true,
+		Callback = function(value)
+			setOptimizeMobileLag(value)
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.UltraMobileLag = bindToggle(utilLeft, {
+		Title = "Ultra CPU & Lag Boost",
+		Desc = "Throttles background scans & keeps loops light on CPU/mobile",
+		Default = true,
+		Callback = function(value)
+			State.UltraMobileLag = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.PotatoMapMode = bindToggle(utilLeft, {
+		Title = "Potato / Low-Detail Map",
+		Desc = "Disables shadows & simplifies part materials to ease lag",
+		Default = false,
+		Callback = function(value)
+			setPotatoMapMode(value)
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.AutoSaveEnabled = bindToggle(utilLeft, {
+		Title = "Auto-Save Used Features",
+		Desc = "Automatically saves & restores toggles and sliders you use",
+		Default = true,
+		Callback = function(value)
+			State.AutoSaveEnabled = value
+			if value then
+				persistSaveNow()
+			end
+		end
+	})
+
+	UIRefs.AutoExecuteEnabled = bindToggle(utilLeft, {
+		Title = "Auto Execute on Teleport",
+		Desc = "Automatically queues script after server hops & rejoins",
+		Default = true,
+		Callback = function(value)
+			State.AutoExecuteEnabled = value
+			if value then
+				armAutoExecuteForTeleport()
+			else
+				State.TeleportQueued = false
+			end
+			persistSaveNow()
+		end
+	})
+
+	UIRefs.AntiAfkEnabled = bindToggle(utilRight, {
+		Title = "Anti-AFK (Zero CPU)",
+		Desc = "Prevents getting kicked for idling",
+		Default = true,
+		Callback = function(value)
+			State.AntiAfkEnabled = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.AutoReconnectEnabled = bindToggle(utilRight, {
+		Title = "Auto Reconnect on Disconnect",
+		Desc = "Automatically rejoins if your connection drops",
+		Default = true,
+		Callback = function(value)
+			State.AutoReconnectEnabled = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.ServerHopLowPopMode = bindToggle(utilRight, {
+		Title = "Low-Player Server Hop Mode",
+		Desc = "Prefer quieter/low-player servers instead of best ping/FPS",
+		Default = false,
+		Callback = function(value)
+			State.ServerHopLowPopMode = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.InstantKickEnabled = bindToggle(utilRight, {
+		Title = "Instant Kick Server",
+		Desc = "Immediately disconnect/kick yourself from the current server",
+		Default = false,
+		Callback = function(value)
+			setInstantKickEnabled(value)
+		end
+	})
+
+	bindButton(utilRight, "SERVER HOP (JOIN BEST SERVER)", function()
+		setStatus("SEARCHING SERVERS...")
+		joinBestServer()
+	end)
+
+	bindButton(utilRight, "COPY CURRENT SERVER JOBID", function()
+		copyCurrentJobId()
+		setStatus("JOBID COPIED")
+	end)
+
+	bindButton(utilRight, "REJOIN SERVER", function()
+		setStatus("REJOINING SERVER...")
+		rejoinCurrentServer()
+	end)
+
+	bindButton(utilRight, "RESET SAVED FEATURES", function()
+		resetSavedFeatures()
+		setStatus("SAVED FEATURES RESET")
+	end)
+
+	bindButton(utilRight, "WHAT'S NEW & FIXED", function()
+		showChangelogScreen()
+	end)
+
+	bindButton(utilRight, "UNLOAD SCRIPT", function()
+		unloadAll()
+	end)
+
+	-- ==========================================
+	-- SETTINGS TAB (WINDUI THEME & CONTROLS)
+	-- ==========================================
+	local settingsTab = Window:Tab({ Title = "Settings", Icon = "settings" })
+	local settingsTheme = settingsTab:Section({ Title = "Theme & Appearance", Opened = true })
+	local settingsActions = settingsTab:Section({ Title = "Window & Script Actions", Opened = true })
+
+	settingsTheme:Dropdown({
+		Title = "UI Theme",
+		Values = { "Dark", "Light", "Midnight", "Rose", "Emerald" },
+		Value = "Dark",
+		Callback = function(themeName)
+			if WindUI and typeof(WindUI.SetTheme) == "function" then
+				pcall(function()
+					WindUI:SetTheme(themeName)
+				end)
+			elseif Window and typeof(Window.SetTheme) == "function" then
+				pcall(function()
+					Window:SetTheme(themeName)
+				end)
+			end
+			setStatus("THEME SET TO " .. tostring(themeName):upper())
+		end
+	})
+
+	bindSlider(settingsTheme, {
+		Title = "Background Image Opacity",
+		Min = 0,
+		Max = 100,
+		Step = 1,
+		Default = 55,
+		Callback = function(v)
+			if Window and typeof(Window.SetBackgroundImageTransparency) == "function" then
+				pcall(function()
+					Window:SetBackgroundImageTransparency(1 - (v / 100))
+				end)
+			end
+		end
+	})
+
+	bindButton(settingsActions, "TOGGLE WINDOW VISIBILITY", function()
+		isOpen = not isOpen
+		if Window and typeof(Window.Toggle) == "function" then
+			pcall(function()
+				Window:Toggle()
+			end)
+		end
+	end)
+
+	bindButton(settingsActions, "WHAT'S NEW & FIXED", function()
+		showChangelogScreen()
+	end)
+
+	bindButton(settingsActions, "UNLOAD SCRIPT", function()
+		unloadAll()
+	end)
+
+	table.insert(lifecycleConnections, UserInputService.InputBegan:Connect(function(input)
+		if State.Unloaded then return end
+		if input.KeyCode == Enum.KeyCode.RightShift then
+			isOpen = not isOpen
+			if Window and typeof(Window.Toggle) == "function" then
+				pcall(function()
+					Window:Toggle()
+				end)
+			end
+		end
+	end))
+
+	if movementTab and typeof(movementTab.Select) == "function" then
+		pcall(function()
+			movementTab:Select()
+		end)
+	end
+
+	setStatus("READY | WINDUI LOADED")
+	notifyCore("KERR HUB WindUI Loaded!", 4)
+end
+
+local okUi, errUi = pcall(buildKerrHubUI)
+if not okUi then
+	warn("[KERR HUB] Failed to build UI: " .. tostring(errUi))
+end
+
+-- ==========================================
+-- APPLY SAVED FEATURES, AUTO-EXEC & CHANGELOG
+-- ==========================================
+do
+	local saveData, shouldShowChangelog = loadSavedData()
+	State.LoadingSaved = true
+
+	if typeof(saveData) == "table" then
+		if typeof(saveData.AutoSaveEnabled) == "boolean" then
+			State.AutoSaveEnabled = saveData.AutoSaveEnabled
+			setControlValueSafe("AutoSaveEnabled", State.AutoSaveEnabled)
+		end
+
+		if typeof(saveData.AutoExecuteEnabled) == "boolean" then
+			State.AutoExecuteEnabled = saveData.AutoExecuteEnabled
+			setControlValueSafe("AutoExecuteEnabled", State.AutoExecuteEnabled)
+		end
+
+		if typeof(saveData.Features) == "table" then
+			for key, val in pairs(saveData.Features) do
+				if val ~= nil then
+					setControlValueSafe(key, val)
+				end
+			end
+		end
+	end
+
+	State.LoadingSaved = false
+	if State.OptimizeMobileLag then
+		setOptimizeMobileLag(true)
+	end
+	if State.PotatoMapMode then
+		setPotatoMapMode(true)
+	end
+	if State.FullbrightEnabled then
+		applyFullbrightLighting()
+	end
+	Cached.WorldCacheDirty = true
+	runUnifiedWorldScanStep(os.clock())
+	applyTargetFpsCap(true)
+
+	if State.AutoExecuteEnabled then
+		armAutoExecuteForTeleport()
+	end
+
+	if shouldShowChangelog then
+		task.defer(function()
+			showChangelogScreen()
+		end)
+	end
 end
