@@ -1,4 +1,4 @@
--- KERR HUB v35.2 (WindUI Interface + Full Feature Suite)
+-- KERR HUB v35.2 (WindUI Interface + Upgraded Noclip & Expanded Feature Suite)
 -- RIGHT SHIFT / WINDUI BUTTON = Open / Close Menu
 
 local Players = game:GetService("Players")
@@ -21,24 +21,20 @@ local SCRIPT_VERSION = "v35.2"
 local SAVE_FILE_NAME = "KerrHub_AutoSave_v35.json"
 local SCRIPT_SOURCE_URL = "https://raw.githubusercontent.com/KerrHub/KerrHub/main/main.lua"
 
-local DEFAULT_BG_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/oha.jpeg"
-local DEFAULT_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
-local DEFAULT_TOGGLE_LOGO_IMAGE = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg"
-
 -- ==========================================
 -- CHANGELOG DATA (WHAT'S NEW / WHAT'S FIXED)
 -- ==========================================
 local CHANGELOG = {
 	Version = SCRIPT_VERSION,
 	WhatsNew = {
-		"WindUI Interface: Migrated KERR HUB to WindUI with structured tabs, sections, themes, and built-in search.",
-		"Unique Feature ON/OFF Switches: Dual-state capsule switches with live ON/OFF labels and smooth spring thumb motion.",
-		"Unified Incremental World Scanner: Batched low-CPU world scanning with 500 FPS cap and full protection/utility guards."
+		"Upgraded Noclip Engine: Pre-physics Stepped collision clearing, SeatWeld unseating, edge-slide, micro-step, and thick-wall phase boost.",
+		"Expanded Movement & Visuals: Added Camera Fly, Infinite Jump, Custom WalkSpeed, Auto Unsit, ESP Team Check, Health ESP, and 2D Tracer ESP.",
+		"Expanded Utility & Heist: Added Auto Interact Nearby, Auto Base TP on Respawn, Quick Waypoint Slot, Fast Server Hop, and Visited Server Cache Reset."
 	},
 	WhatsFixed = {
-		"Replaced all legacy hub names, folders, and save files with clean Kerr Hub naming.",
-		"Fixed variable shadowing during saved-feature loading so toggles and sliders restore reliably.",
-		"Ensured clean state cleanup when toggling features off or unloading Kerr Hub."
+		"Fixed noclip getting blocked by active seats or self-snapped by movement checks during wall phase steps.",
+		"Removed feature descriptions and background images for a cleaner UI.",
+		"Cleaned redundant variables and ensured clean unload cleanup."
 	}
 }
 
@@ -50,7 +46,14 @@ local State = {
 	NoclipBetaUltra = true,
 	WallMicroStep = true,
 	NoclipPhaseBoost = true,
+	AutoUnseatOnNoclip = true,
 	AutoWallBypass = false,
+	FlyEnabled = false,
+	FlySpeed = 48,
+	InfiniteJump = false,
+	WalkSpeedOverride = false,
+	CustomWalkSpeed = 28,
+	AutoUnsit = true,
 	AntiFallDamage = false,
 	VoidSafetyNet = true,
 	AntiRagdoll = false,
@@ -69,12 +72,19 @@ local State = {
 	JumpEnabled = false,
 	BoxESP = false,
 	PlayerInfoESP = true,
+	ShowDistanceESP = true,
+	ShowHealthESP = false,
+	TracerESP = false,
+	TracerFromTop = false,
+	EspTeamCheck = false,
 	FullbrightEnabled = false,
 	AutoClaimIndex = false,
 	InstantInteract = false,
+	AutoInteractNearby = false,
 	AutoLootAura = false,
 	AutoUnlockSafes = false,
 	AntiCarrySlowdown = false,
+	AutoRespawnBaseTp = false,
 	OptimizeMobileLag = true,
 	UltraMobileLag = true,
 	PotatoMapMode = false,
@@ -83,10 +93,11 @@ local State = {
 	FpsCapEnabled = true,
 	TargetFps = 120,
 	ServerHopLowPopMode = false,
+	FastServerHop = false,
 	AutoSaveEnabled = true,
 	AutoExecuteEnabled = true,
 	InstantKickEnabled = false,
-	NoclipStepPower = 1.25,
+	NoclipStepPower = 1.35,
 	BypassScanDistance = 26,
 	UnderMapOffset = 12,
 	ExtraSpeed = 16,
@@ -94,6 +105,7 @@ local State = {
 	JumpPower = 75,
 	DefaultJumpHeight = 7.2,
 	DefaultJumpPower = 50,
+	DefaultWalkSpeed = 16,
 	LootAuraRange = 22,
 	MinCarrySpeed = 20,
 	MaxSafeFallSpeed = 38,
@@ -104,6 +116,7 @@ local State = {
 	SavedCFrame = nil,
 	SavedBaseCFrame = nil,
 	SavedEscapeCFrame = nil,
+	SavedQuickCFrame = nil,
 	UnderAnchorY = nil,
 	LastCleanCFrame = nil,
 	LastBypassTime = 0,
@@ -121,7 +134,6 @@ local State = {
 	ServerHopBusy = false,
 	KickBusy = false,
 	TeleportQueued = false,
-	LastAutoSaveTime = 0,
 	IgnoreUnusualUntil = 0,
 	LoadingSaved = false,
 	SyncingToggle = false,
@@ -133,7 +145,6 @@ local Cached = {
 	Hum = nil,
 	Root = nil,
 	Parts = {},
-	Seats = {},
 	OrigProps = {},
 	OrigPromptHolds = {},
 	MobileOrigFX = {},
@@ -162,7 +173,7 @@ local sharedOverlapParams = OverlapParams.new()
 sharedOverlapParams.FilterType = Enum.RaycastFilterType.Exclude
 
 local function markMovementIntent(duration)
-	State.IgnoreUnusualUntil = math.max(State.IgnoreUnusualUntil, os.clock() + (duration or 0.45))
+	State.IgnoreUnusualUntil = math.max(State.IgnoreUnusualUntil, os.clock() + (duration or 0.55))
 end
 
 local function isValidVector3(v)
@@ -537,6 +548,7 @@ local function hasAnyWorldScanFeature()
 	return State.AutoClaimIndex
 		or State.AutoLootAura
 		or State.AutoUnlockSafes
+		or State.AutoInteractNearby
 		or State.InstantInteract
 		or State.OptimizeMobileLag
 		or State.PotatoMapMode
@@ -624,6 +636,10 @@ local function runUnifiedWorldScanStep(now)
 							if triggerPromptOrDetector(desc, now) then
 								triggersFired += 1
 							end
+						elseif State.AutoInteractNearby and dist <= math.max(12, desc.MaxActivationDistance + 4) then
+							if triggerPromptOrDetector(desc, now) then
+								triggersFired += 1
+							end
 						end
 					end
 				end
@@ -650,6 +666,10 @@ local function runUnifiedWorldScanStep(now)
 						matchesKeywordList(desc.Name, unlockKeywords)
 						or matchesKeywordList(parentName, unlockKeywords)
 					) then
+						if triggerPromptOrDetector(desc, now) then
+							triggersFired += 1
+						end
+					elseif State.AutoInteractNearby and dist <= math.max(14, desc.MaxActivationDistance + 4) then
 						if triggerPromptOrDetector(desc, now) then
 							triggersFired += 1
 						end
@@ -732,9 +752,16 @@ local function buildSavePayload()
 			NoclipBetaUltra = State.NoclipBetaUltra,
 			WallMicroStep = State.WallMicroStep,
 			NoclipPhaseBoost = State.NoclipPhaseBoost,
+			AutoUnseatOnNoclip = State.AutoUnseatOnNoclip,
 			NoclipStepPower = State.NoclipStepPower,
 			AutoWallBypass = State.AutoWallBypass,
 			BypassScanDistance = State.BypassScanDistance,
+			FlyEnabled = State.FlyEnabled,
+			FlySpeed = State.FlySpeed,
+			InfiniteJump = State.InfiniteJump,
+			WalkSpeedOverride = State.WalkSpeedOverride,
+			CustomWalkSpeed = State.CustomWalkSpeed,
+			AutoUnsit = State.AutoUnsit,
 			UnderMapOffset = State.UnderMapOffset,
 			UnderMapLockY = State.UnderMapLockY,
 			UnderMapClearPlatform = State.UnderMapClearPlatform,
@@ -749,11 +776,13 @@ local function buildSavePayload()
 			JumpHeight = State.JumpHeight,
 			AutoClaimIndex = State.AutoClaimIndex,
 			InstantInteract = State.InstantInteract,
+			AutoInteractNearby = State.AutoInteractNearby,
 			AutoLootAura = State.AutoLootAura,
 			LootAuraRange = State.LootAuraRange,
 			AutoUnlockSafes = State.AutoUnlockSafes,
 			AntiCarrySlowdown = State.AntiCarrySlowdown,
 			MinCarrySpeed = State.MinCarrySpeed,
+			AutoRespawnBaseTp = State.AutoRespawnBaseTp,
 			OptimizeMobileLag = State.OptimizeMobileLag,
 			UltraMobileLag = State.UltraMobileLag,
 			PotatoMapMode = State.PotatoMapMode,
@@ -770,8 +799,14 @@ local function buildSavePayload()
 			AntiKnockback = State.AntiKnockback,
 			BoxESP = State.BoxESP,
 			PlayerInfoESP = State.PlayerInfoESP,
+			ShowDistanceESP = State.ShowDistanceESP,
+			ShowHealthESP = State.ShowHealthESP,
+			TracerESP = State.TracerESP,
+			TracerFromTop = State.TracerFromTop,
+			EspTeamCheck = State.EspTeamCheck,
 			FullbrightEnabled = State.FullbrightEnabled,
-			ServerHopLowPopMode = State.ServerHopLowPopMode
+			ServerHopLowPopMode = State.ServerHopLowPopMode,
+			FastServerHop = State.FastServerHop
 		}
 	}
 end
@@ -790,7 +825,6 @@ end
 
 local function markFeatureUsed()
 	if State.Unloaded or State.LoadingSaved or not State.AutoSaveEnabled then return end
-	State.LastAutoSaveTime = os.clock()
 	persistSaveNow()
 end
 
@@ -838,12 +872,14 @@ end
 
 local function resetSavedFeatures()
 	State.LoadingSaved = true
-	State.NoclipStepPower = 1.25
+	State.NoclipStepPower = 1.35
 	State.BypassScanDistance = 26
+	State.FlySpeed = 48
+	State.CustomWalkSpeed = 28
 	State.UnderMapOffset = 12
 	State.ExtraSpeed = 16
 	State.JumpHeight = 14
-	State.JumpPower = 70
+	State.JumpPower = 75
 	State.LootAuraRange = 22
 	State.MinCarrySpeed = 20
 	State.MaxSafeFallSpeed = 38
@@ -855,9 +891,16 @@ local function resetSavedFeatures()
 		NoclipBetaUltra = true,
 		WallMicroStep = true,
 		NoclipPhaseBoost = true,
-		NoclipStepPower = 1.25,
+		AutoUnseatOnNoclip = true,
+		NoclipStepPower = 1.35,
 		AutoWallBypass = false,
 		BypassScanDistance = 26,
+		FlyEnabled = false,
+		FlySpeed = 48,
+		InfiniteJump = false,
+		WalkSpeedOverride = false,
+		CustomWalkSpeed = 28,
+		AutoUnsit = true,
 		UnderMapOffset = 12,
 		UnderMapLockY = true,
 		UnderMapClearPlatform = false,
@@ -872,11 +915,13 @@ local function resetSavedFeatures()
 		JumpHeight = 14,
 		AutoClaimIndex = false,
 		InstantInteract = false,
+		AutoInteractNearby = false,
 		AutoLootAura = false,
 		LootAuraRange = 22,
 		AutoUnlockSafes = false,
 		AntiCarrySlowdown = false,
 		MinCarrySpeed = 20,
+		AutoRespawnBaseTp = false,
 		OptimizeMobileLag = true,
 		UltraMobileLag = true,
 		PotatoMapMode = false,
@@ -893,8 +938,14 @@ local function resetSavedFeatures()
 		AntiKnockback = false,
 		BoxESP = false,
 		PlayerInfoESP = true,
+		ShowDistanceESP = true,
+		ShowHealthESP = false,
+		TracerESP = false,
+		TracerFromTop = false,
+		EspTeamCheck = false,
 		FullbrightEnabled = false,
-		ServerHopLowPopMode = false
+		ServerHopLowPopMode = false,
+		FastServerHop = false
 	}
 
 	for key, val in pairs(defaults) do
@@ -970,7 +1021,7 @@ local function showChangelogScreen()
 	sizeConstraint.MaxSize = Vector2.new(860, 680)
 	sizeConstraint.Parent = card
 
-	local cardCorner = Instance.new("UICner")
+	local cardCorner = Instance.new("UICorner")
 	cardCorner.CornerRadius = UDim.new(0, 22)
 	cardCorner.Parent = card
 
@@ -1069,7 +1120,6 @@ end
 
 local function rebuildCharacterCache(char)
 	table.clear(Cached.Parts)
-	table.clear(Cached.Seats)
 
 	Cached.Char = char
 	Cached.Hum = char and char:FindFirstChildOfClass("Humanoid") or nil
@@ -1088,8 +1138,6 @@ local function rebuildCharacterCache(char)
 		if desc:IsA("BasePart") then
 			table.insert(Cached.Parts, desc)
 			cacheOriginalPartProps(desc)
-		elseif desc:IsA("Seat") or desc:IsA("VehicleSeat") then
-			table.insert(Cached.Seats, desc)
 		end
 	end
 end
@@ -1101,12 +1149,6 @@ local function registerDescendant(desc)
 		if State.Noclip and not State.Unloaded then
 			desc.CanCollide = false
 			desc.CanTouch = false
-			desc.CanQuery = false
-		end
-	elseif desc:IsA("Seat") or desc:IsA("VehicleSeat") then
-		table.insert(Cached.Seats, desc)
-		if State.Noclip and not State.Unloaded then
-			desc.Disabled = true
 		end
 	end
 end
@@ -1130,13 +1172,59 @@ local function getMoveDirectionFlat()
 end
 
 local function isPositionClear(pos)
-	local parts = Workspace:GetPartBoundsInRadius(pos, 1.55, sharedOverlapParams)
+	local parts = Workspace:GetPartBoundsInRadius(pos, 1.5, sharedOverlapParams)
 	for _, part in ipairs(parts) do
 		if part:IsA("BasePart") and part.CanCollide and part.Transparency < 0.98 then
 			return false
 		end
 	end
 	return true
+end
+
+-- ==========================================
+-- FLY SYSTEM
+-- ==========================================
+local function applyFlyFrame(hum, root, dt)
+	if not State.FlyEnabled or State.Unloaded or not hum or not root then return end
+
+	local cam = Workspace.CurrentCamera
+	local moveVec = Vector3.zero
+
+	if hum.MoveDirection.Magnitude > 0.02 then
+		if cam then
+			local right = Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z)
+			local relForward = cam.CFrame:VectorToObjectSpace(hum.MoveDirection)
+			local dirWorld = (cam.CFrame.LookVector * -relForward.Z) + (right * relForward.X)
+			if dirWorld.Magnitude > 0.001 then
+				moveVec = dirWorld.Unit
+			end
+		else
+			moveVec = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z).Unit
+		end
+	end
+
+	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+		moveVec += Vector3.new(0, 1, 0)
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+		moveVec -= Vector3.new(0, 1, 0)
+	end
+
+	markMovementIntent(0.2)
+	if isValidVector3(root.AssemblyLinearVelocity) then
+		root.AssemblyLinearVelocity = Vector3.zero
+	end
+	if isValidVector3(root.AssemblyAngularVelocity) then
+		root.AssemblyAngularVelocity = Vector3.zero
+	end
+
+	if moveVec.Magnitude > 0.001 then
+		local nextCF = root.CFrame + (moveVec.Unit * (State.FlySpeed * dt))
+		root.CFrame = nextCF
+		if not State.UnderMap then
+			State.LastCleanCFrame = nextCF
+		end
+	end
 end
 
 -- ==========================================
@@ -1272,6 +1360,14 @@ local function saveCurrentEscapeSpot()
 	return true
 end
 
+local function saveCurrentQuickSpot()
+	local root = Cached.Root
+	if not root or not isValidVector3(root.Position) then return false end
+	State.SavedQuickCFrame = root.CFrame
+	State.LastCleanCFrame = root.CFrame
+	return true
+end
+
 local function teleportToSavedBase()
 	return teleportToSavedCFrame(State.SavedBaseCFrame, "LastBaseTpTime")
 end
@@ -1280,10 +1376,50 @@ local function teleportToSavedEscape()
 	return teleportToSavedCFrame(State.SavedEscapeCFrame, "LastEscapeTpTime")
 end
 
+local function teleportToSavedQuickSpot()
+	return teleportToSavedCFrame(State.SavedQuickCFrame, "LastEscapeTpTime")
+end
+
+local function teleportToLastCleanSpot()
+	return teleportToSavedCFrame(State.LastCleanCFrame, "LastEscapeTpTime")
+end
+
 -- ==========================================
--- NOCLIP & HARD WALL BYPASS
+-- UPGRADED NOCLIP (STEPPED COLLISION + UNSEAT + PHASE) & WALL BYPASS
 -- ==========================================
 local charDescendantConn = nil
+
+local function breakSeatedConstraint(hum, root)
+	if not hum then return end
+	if hum.Sit or hum.SeatPart then
+		hum.Sit = false
+		if root then
+			for _, obj in ipairs(root:GetChildren()) do
+				if obj:IsA("Weld") and obj.Name == "SeatWeld" then
+					obj:Destroy()
+				end
+			end
+		end
+	end
+end
+
+local function applyPrePhysicsNoclip(hum, root)
+	if not State.Noclip or State.Unloaded then return end
+	if State.AutoUnseatOnNoclip then
+		breakSeatedConstraint(hum, root)
+	end
+
+	for i = #Cached.Parts, 1, -1 do
+		local part = Cached.Parts[i]
+		if part and part.Parent then
+			if part.CanCollide then
+				part.CanCollide = false
+			end
+		else
+			table.remove(Cached.Parts, i)
+		end
+	end
+end
 
 local function hasWallAhead(origin, dir, distance)
 	local offsets = { -1.35, 0.0, 1.35 }
@@ -1332,48 +1468,25 @@ end
 
 local function applyStrongNoclipFrame(now)
 	if not State.Noclip or State.Unloaded then return end
-	local char = Cached.Char
 	local hum = Cached.Hum
 	local root = Cached.Root
-	if not char then return end
+	if not root then return end
 
-	if hum and hum.Sit then
-		hum.Sit = false
-	end
+	applyPrePhysicsNoclip(hum, root)
 
-	for i = #Cached.Parts, 1, -1 do
-		local part = Cached.Parts[i]
-		if part and part.Parent then
-			part.CanCollide = false
-			part.CanTouch = false
-			part.CanQuery = false
-		else
-			table.remove(Cached.Parts, i)
-		end
-	end
-
-	for i = #Cached.Seats, 1, -1 do
-		local seat = Cached.Seats[i]
-		if seat and seat.Parent then
-			seat.Disabled = true
-		else
-			table.remove(Cached.Seats, i)
-		end
-	end
-
-	if State.WallMicroStep and hum and root and hum.MoveDirection.Magnitude > 0.06 then
-		local probeInterval = State.UltraMobileLag and 0.045 or (State.NoclipBetaUltra and 0.022 or 0.028)
+	if State.WallMicroStep and hum and hum.MoveDirection.Magnitude > 0.05 then
+		local probeInterval = State.UltraMobileLag and 0.04 or (State.NoclipBetaUltra and 0.02 or 0.025)
 		if (now - State.LastWallProbeTime) >= probeInterval then
 			State.LastWallProbeTime = now
 			local flatDir = getMoveDirectionFlat()
-			local checkDist = State.NoclipBetaUltra and 3.1 or 2.5
+			local checkDist = State.NoclipBetaUltra and 3.3 or 2.6
 			local wallDetected = hasWallAhead(root.Position, flatDir, checkDist)
 			local insideWall = State.NoclipPhaseBoost and isCharacterInsideSolid(root.Position)
 
 			if wallDetected or insideWall then
-				local stepScale = insideWall and (State.NoclipStepPower * 1.25) or State.NoclipStepPower
+				local stepScale = insideWall and (State.NoclipStepPower * 1.3) or State.NoclipStepPower
 				local pushDir = insideWall and flatDir or getBetaSlideVector(root.Position, flatDir, stepScale)
-				markMovementIntent(0.35)
+				markMovementIntent(0.55)
 
 				local destCF = root.CFrame + (pushDir * stepScale)
 				root.CFrame = destCF
@@ -1383,7 +1496,7 @@ local function applyStrongNoclipFrame(now)
 
 				local v = root.AssemblyLinearVelocity
 				if isValidVector3(v) then
-					local boostXY = State.NoclipBetaUltra and 22 or 18
+					local boostXY = State.NoclipBetaUltra and 24 or 18
 					root.AssemblyLinearVelocity = Vector3.new(pushDir.X * boostXY, math.max(v.Y, 0), pushDir.Z * boostXY)
 				end
 			end
@@ -1411,6 +1524,7 @@ local function setNoclip(enabled)
 	end
 
 	if enabled and not State.Unloaded then
+		markMovementIntent(0.6)
 		if Cached.Char then
 			charDescendantConn = Cached.Char.DescendantAdded:Connect(registerDescendant)
 		end
@@ -1454,7 +1568,7 @@ local function executeHardWallBypass(forceScan)
 		chosenPos = root.Position + (flatDir * math.min(maxDist, 14))
 	end
 
-	markMovementIntent(0.55)
+	markMovementIntent(0.75)
 	local curY = isValidVector3(root.AssemblyLinearVelocity) and math.max(root.AssemblyLinearVelocity.Y, 0) or 0
 	root.AssemblyLinearVelocity = Vector3.new(0, curY, 0)
 	root.AssemblyAngularVelocity = Vector3.zero
@@ -1481,7 +1595,7 @@ end
 
 local function updateUnderMapLoop(root)
 	if not State.UnderMap or not root then return end
-	markMovementIntent(0.25)
+	markMovementIntent(0.35)
 
 	local targetY = State.UnderMapLockY and State.UnderAnchorY or root.Position.Y
 	if not targetY then
@@ -1522,7 +1636,7 @@ local function returnFromUnderMap()
 	if underPlatform then
 		underPlatform.Parent = nil
 	end
-	markMovementIntent(0.95)
+	markMovementIntent(1.1)
 
 	if root then
 		root.AssemblyLinearVelocity = Vector3.zero
@@ -1573,7 +1687,7 @@ local function setUnderMap(enabled)
 		end
 
 		State.UnderMap = true
-		markMovementIntent(0.95)
+		markMovementIntent(1.1)
 
 		local look = root.CFrame.LookVector
 		local flatLook = Vector3.new(look.X, 0, look.Z)
@@ -2039,7 +2153,7 @@ local function applyAntiUnusualMovement(hum, root, dt, now)
 		return
 	end
 
-	local allowedSpeed = State.MaxUnusualSpeed + (State.SpeedEnabled and State.ExtraSpeed or 0)
+	local allowedSpeed = State.MaxUnusualSpeed + (State.SpeedEnabled and State.ExtraSpeed or 0) + (State.FlyEnabled and State.FlySpeed or 0)
 	if v.Magnitude > allowedSpeed then
 		local dir = v.Magnitude > 0.001 and v.Unit or Vector3.zero
 		root.AssemblyLinearVelocity = dir * allowedSpeed
@@ -2058,7 +2172,7 @@ local function applyAntiUnusualMovement(hum, root, dt, now)
 		end)
 	end
 
-	local skipSnapCheck = State.UnderMap or (now < State.IgnoreUnusualUntil)
+	local skipSnapCheck = State.UnderMap or State.Noclip or State.FlyEnabled or (now < State.IgnoreUnusualUntil)
 	if not skipSnapCheck and State.LastCleanCFrame then
 		local expectedMaxStep = math.max(State.MaxUnusualSnapDist, ((hum.WalkSpeed + (State.SpeedEnabled and State.ExtraSpeed or 0)) * dt) + 18)
 		local distMoved = (root.Position - State.LastCleanCFrame.Position).Magnitude
@@ -2115,7 +2229,7 @@ local function setAntiRagdoll(enabled)
 end
 
 -- ==========================================
--- JUMP BOOST
+-- JUMP & WALKSPEED HELPERS
 -- ==========================================
 local function applyJumpBoost(enabled)
 	State.JumpEnabled = enabled
@@ -2137,11 +2251,23 @@ local function applyJumpBoost(enabled)
 	end
 end
 
+local function applyWalkSpeedOverride(enabled)
+	State.WalkSpeedOverride = enabled
+	local hum = Cached.Hum
+	if not hum then return end
+	if enabled and not State.Unloaded then
+		hum.WalkSpeed = State.CustomWalkSpeed
+	elseif not State.AntiCarrySlowdown then
+		hum.WalkSpeed = State.DefaultWalkSpeed
+	end
+end
+
 -- ==========================================
--- BOX ESP & PLAYER TAGS (DRAWING API)
+-- BOX ESP, PLAYER TAGS & TRACERS (DRAWING API)
 -- ==========================================
 local espBoxes = {}
 local espPlayerLabels = {}
+local espTracers = {}
 local drawingAvailable = (typeof(Drawing) == "table" and typeof(Drawing.new) == "function")
 
 local function safeNewDrawing(kind)
@@ -2176,16 +2302,25 @@ local function createLabel(color, size)
 	return lbl
 end
 
+local function createTracer(color, thickness)
+	local line = safeNewDrawing("Line")
+	if not line then return nil end
+	line.Visible = false
+	line.Color = color or Color3.fromRGB(165, 185, 255)
+	line.Thickness = thickness or 1.3
+	line.Transparency = 1
+	return line
+end
+
 local function hideAllBoxes()
 	for _, box in pairs(espBoxes) do
-		if box then
-			box.Visible = false
-		end
+		if box then box.Visible = false end
 	end
 	for _, lbl in pairs(espPlayerLabels) do
-		if lbl then
-			lbl.Visible = false
-		end
+		if lbl then lbl.Visible = false end
+	end
+	for _, line in pairs(espTracers) do
+		if line then line.Visible = false end
 	end
 end
 
@@ -2200,10 +2335,39 @@ local function removePlayerESP(player)
 		pcall(lbl.Remove, lbl)
 		espPlayerLabels[player] = nil
 	end
+	local line = espTracers[player]
+	if line then
+		pcall(line.Remove, line)
+		espTracers[player] = nil
+	end
+end
+
+local function isSameTeam(player)
+	if not State.EspTeamCheck then return false end
+	if LocalPlayer.Team and player.Team then
+		return LocalPlayer.Team == player.Team
+	end
+	return false
+end
+
+local function formatEspTagText(player, root, humanoid)
+	local parts = {}
+	if State.PlayerInfoESP then
+		table.insert(parts, player.Name)
+	end
+	if State.ShowHealthESP and humanoid and humanoid.MaxHealth > 0 then
+		local hpPct = math.clamp(math.floor((humanoid.Health / humanoid.MaxHealth) * 100), 0, 100)
+		table.insert(parts, tostring(hpPct) .. "%")
+	end
+	if State.ShowDistanceESP then
+		local dist = Cached.Root and math.floor((Cached.Root.Position - root.Position).Magnitude) or 0
+		table.insert(parts, string.format("[%dm]", dist))
+	end
+	return table.concat(parts, " ")
 end
 
 local function updateESPFrame()
-	if State.Unloaded or not drawingAvailable or not State.BoxESP then
+	if State.Unloaded or not drawingAvailable or (not State.BoxESP and not State.TracerESP) then
 		hideAllBoxes()
 		return
 	end
@@ -2219,6 +2383,14 @@ local function updateESPFrame()
 			removePlayerESP(player)
 		end
 	end
+	for player in pairs(espTracers) do
+		if not player or not player.Parent then
+			removePlayerESP(player)
+		end
+	end
+
+	local originY = State.TracerFromTop and 0 or activeCam.ViewportSize.Y
+	local tracerOrigin = Vector2.new(activeCam.ViewportSize.X * 0.5, originY)
 
 	for _, player in ipairs(Players:GetPlayers()) do
 		if player ~= LocalPlayer then
@@ -2230,57 +2402,77 @@ local function updateESPFrame()
 			)
 			local humanoid = char and char:FindFirstChildOfClass("Humanoid")
 
-			if root and humanoid and humanoid.Health > 0 then
-				local box = espBoxes[player]
-				if not box then
-					box = createBox(Color3.fromRGB(255, 85, 85), 1.5, false)
-					espBoxes[player] = box
+			if root and humanoid and humanoid.Health > 0 and not isSameTeam(player) then
+				local rootPos, onScreen = activeCam:WorldToViewportPoint(root.Position)
+
+				if State.BoxESP then
+					local box = espBoxes[player]
+					if not box then
+						box = createBox(Color3.fromRGB(255, 85, 85), 1.5, false)
+						espBoxes[player] = box
+					end
+
+					local wantLabel = State.PlayerInfoESP or State.ShowDistanceESP or State.ShowHealthESP
+					local lbl = nil
+					if wantLabel then
+						lbl = espPlayerLabels[player]
+						if not lbl then
+							lbl = createLabel(Color3.fromRGB(255, 210, 210), 13)
+							espPlayerLabels[player] = lbl
+						end
+					elseif espPlayerLabels[player] then
+						espPlayerLabels[player].Visible = false
+					end
+
+					if box then
+						if onScreen and rootPos.Z > 0 then
+							local topPos = activeCam:WorldToViewportPoint((root.CFrame * CFrame.new(0, 2.6, 0)).Position)
+							local bottomPos = activeCam:WorldToViewportPoint((root.CFrame * CFrame.new(0, -3.1, 0)).Position)
+
+							local height = math.abs(topPos.Y - bottomPos.Y)
+							local width = math.clamp(height * 0.6, 12, 250)
+
+							box.Size = Vector2.new(width, math.clamp(height, 18, 400))
+							box.Position = Vector2.new(rootPos.X - box.Size.X / 2, topPos.Y)
+							box.Visible = true
+
+							if lbl then
+								lbl.Text = formatEspTagText(player, root, humanoid)
+								lbl.Position = Vector2.new(rootPos.X, topPos.Y - 16)
+								lbl.Visible = true
+							end
+						else
+							box.Visible = false
+							if lbl then lbl.Visible = false end
+						end
+					end
+				elseif espBoxes[player] then
+					espBoxes[player].Visible = false
+					if espPlayerLabels[player] then espPlayerLabels[player].Visible = false end
 				end
 
-				local lbl = nil
-				if State.PlayerInfoESP then
-					lbl = espPlayerLabels[player]
-					if not lbl then
-						lbl = createLabel(Color3.fromRGB(255, 210, 210), 13)
-						espPlayerLabels[player] = lbl
+				if State.TracerESP then
+					local line = espTracers[player]
+					if not line then
+						line = createTracer(Color3.fromRGB(165, 185, 255), 1.3)
+						espTracers[player] = line
 					end
-				elseif espPlayerLabels[player] then
-					espPlayerLabels[player].Visible = false
-				end
-
-				if box then
-					local rootPos, onScreen = activeCam:WorldToViewportPoint(root.Position)
-					if onScreen and rootPos.Z > 0 then
-						local topPos = activeCam:WorldToViewportPoint((root.CFrame * CFrame.new(0, 2.6, 0)).Position)
-						local bottomPos = activeCam:WorldToViewportPoint((root.CFrame * CFrame.new(0, -3.1, 0)).Position)
-
-						local height = math.abs(topPos.Y - bottomPos.Y)
-						local width = math.clamp(height * 0.6, 12, 250)
-
-						box.Size = Vector2.new(width, math.clamp(height, 18, 400))
-						box.Position = Vector2.new(rootPos.X - box.Size.X / 2, topPos.Y)
-						box.Visible = true
-
-						if lbl then
-							local dist = Cached.Root and math.floor((Cached.Root.Position - root.Position).Magnitude) or 0
-							lbl.Text = string.format("%s [%dm]", player.Name, dist)
-							lbl.Position = Vector2.new(rootPos.X, topPos.Y - 16)
-							lbl.Visible = true
-						end
-					else
-						box.Visible = false
-						if lbl then
-							lbl.Visible = false
+					if line then
+						if onScreen and rootPos.Z > 0 then
+							line.From = tracerOrigin
+							line.To = Vector2.new(rootPos.X, rootPos.Y)
+							line.Visible = true
+						else
+							line.Visible = false
 						end
 					end
+				elseif espTracers[player] then
+					espTracers[player].Visible = false
 				end
 			else
-				if espBoxes[player] then
-					espBoxes[player].Visible = false
-				end
-				if espPlayerLabels[player] then
-					espPlayerLabels[player].Visible = false
-				end
+				if espBoxes[player] then espBoxes[player].Visible = false end
+				if espPlayerLabels[player] then espPlayerLabels[player].Visible = false end
+				if espTracers[player] then espTracers[player].Visible = false end
 			end
 		end
 	end
@@ -2291,6 +2483,13 @@ end
 -- ==========================================
 if game.JobId and game.JobId ~= "" then
 	VisitedServers[game.JobId] = true
+end
+
+local function clearVisitedServers()
+	table.clear(VisitedServers)
+	if game.JobId and game.JobId ~= "" then
+		VisitedServers[game.JobId] = true
+	end
 end
 
 local function setInstantKickToggleUI(value)
@@ -2351,13 +2550,21 @@ bindDraggableButton(kickFloatBtn, function()
 	State.SyncingToggle = false
 end)
 
+local function copyTextToClipboard(str)
+	if typeof(setclipboard) == "function" then
+		pcall(setclipboard, str)
+	elseif typeof(toclipboard) == "function" then
+		pcall(toclipboard, str)
+	end
+end
+
 local function copyCurrentJobId()
 	local jobStr = (game.JobId and game.JobId ~= "") and tostring(game.JobId) or tostring(game.PlaceId)
-	if typeof(setclipboard) == "function" then
-		pcall(setclipboard, jobStr)
-	elseif typeof(toclipboard) == "function" then
-		pcall(toclipboard, jobStr)
-	end
+	copyTextToClipboard(jobStr)
+end
+
+local function copyCurrentPlaceId()
+	copyTextToClipboard(tostring(game.PlaceId))
 end
 
 local function rejoinCurrentServer()
@@ -2415,8 +2622,9 @@ end
 local function fetchBestServers(placeId)
 	local ranked = {}
 	local cursor = ""
+	local maxPages = State.FastServerHop and 1 or 4
 
-	for _ = 1, 4 do
+	for _ = 1, maxPages do
 		local url = string.format(
 			"https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100%s",
 			placeId,
@@ -2480,7 +2688,7 @@ local function joinBestServer()
 
 	task.spawn(function()
 		local candidates = fetchBestServers(placeId)
-		local attempts = math.min(#candidates, 5)
+		local attempts = math.min(#candidates, State.FastServerHop and 3 or 5)
 
 		for i = 1, attempts do
 			if State.Unloaded then break end
@@ -2490,7 +2698,7 @@ local function joinBestServer()
 				TeleportService:TeleportToPlaceInstance(placeId, jobId, LocalPlayer)
 			end)
 			if ok then
-				task.wait(2.5)
+				task.wait(2.0)
 			end
 		end
 
@@ -2541,18 +2749,25 @@ local function unloadAll()
 	closeChangelogScreen()
 
 	State.AutoWallBypass = false
+	State.FlyEnabled = false
+	State.InfiniteJump = false
+	State.WalkSpeedOverride = false
+	State.AutoUnsit = false
 	State.AntiFallDamage = false
 	State.VoidSafetyNet = false
 	State.AntiUnusualMovement = false
 	State.AntiKnockback = false
 	State.SpeedEnabled = false
 	State.BoxESP = false
+	State.TracerESP = false
 	State.FullbrightEnabled = false
 	State.AutoClaimIndex = false
 	State.InstantInteract = false
+	State.AutoInteractNearby = false
 	State.AutoLootAura = false
 	State.AutoUnlockSafes = false
 	State.AntiCarrySlowdown = false
+	State.AutoRespawnBaseTp = false
 	State.OptimizeMobileLag = false
 	State.UltraMobileLag = false
 	State.PotatoMapMode = false
@@ -2578,6 +2793,7 @@ local function unloadAll()
 	setNoclip(false)
 	setAntiRagdoll(false)
 	applyJumpBoost(false)
+	applyWalkSpeedOverride(false)
 
 	if State.UnderMap then
 		returnFromUnderMap()
@@ -2589,6 +2805,9 @@ local function unloadAll()
 		removePlayerESP(player)
 	end
 	for player in pairs(espPlayerLabels) do
+		removePlayerESP(player)
+	end
+	for player in pairs(espTracers) do
 		removePlayerESP(player)
 	end
 
@@ -2629,6 +2848,16 @@ table.insert(lifecycleConnections, Workspace.DescendantAdded:Connect(function()
 	Cached.WorldCacheDirty = true
 end))
 
+table.insert(lifecycleConnections, UserInputService.JumpRequest:Connect(function()
+	if State.Unloaded or not State.InfiniteJump then return end
+	local hum = Cached.Hum
+	if hum and hum.Parent and hum.Health > 0 then
+		pcall(function()
+			hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		end)
+	end
+end))
+
 table.insert(lifecycleConnections, LocalPlayer.Idled:Connect(function()
 	if State.Unloaded or not State.AntiAfkEnabled then return end
 	pcall(function()
@@ -2655,6 +2884,11 @@ table.insert(lifecycleConnections, LocalPlayer.OnTeleport:Connect(function()
 	end
 end))
 
+table.insert(lifecycleConnections, RunService.Stepped:Connect(function()
+	if State.Unloaded or not State.Noclip then return end
+	applyPrePhysicsNoclip(Cached.Hum, Cached.Root)
+end))
+
 table.insert(lifecycleConnections, RunService.Heartbeat:Connect(function(dt)
 	if State.Unloaded then return end
 	local now = os.clock()
@@ -2676,11 +2910,21 @@ table.insert(lifecycleConnections, RunService.Heartbeat:Connect(function(dt)
 
 	local clampedDt = dt < 0.05 and dt or 0.05
 
+	if State.AutoUnsit and hum.Sit and hum.MoveDirection.Magnitude > 0.08 then
+		breakSeatedConstraint(hum, root)
+	end
+
 	if State.Noclip then
 		applyStrongNoclipFrame(now)
 	end
 
-	if State.AntiCarrySlowdown and hum.WalkSpeed < State.MinCarrySpeed then
+	if State.FlyEnabled then
+		applyFlyFrame(hum, root, clampedDt)
+	end
+
+	if State.WalkSpeedOverride and hum.WalkSpeed ~= State.CustomWalkSpeed then
+		hum.WalkSpeed = State.CustomWalkSpeed
+	elseif State.AntiCarrySlowdown and hum.WalkSpeed < State.MinCarrySpeed then
 		hum.WalkSpeed = State.MinCarrySpeed
 	end
 
@@ -2713,13 +2957,13 @@ table.insert(lifecycleConnections, RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
-	if State.SpeedEnabled then
+	if State.SpeedEnabled and not State.FlyEnabled then
 		local moveDir = hum.MoveDirection
 		if moveDir.Magnitude > 0.01 then
 			local flatDir = Vector3.new(moveDir.X, 0, moveDir.Z)
 			if flatDir.Magnitude > 0 then
 				flatDir = flatDir.Unit
-				markMovementIntent(0.1)
+				markMovementIntent(0.15)
 				root.CFrame = root.CFrame + (flatDir * State.ExtraSpeed * clampedDt)
 			end
 		end
@@ -2760,7 +3004,7 @@ table.insert(lifecycleConnections, RunService.RenderStepped:Connect(function()
 		end
 	end
 
-	if State.BoxESP then
+	if State.BoxESP or State.TracerESP then
 		updateESPFrame()
 	end
 	paceMobileFrame()
@@ -2799,6 +3043,9 @@ table.insert(lifecycleConnections, LocalPlayer.CharacterAdded:Connect(function(c
 	if State.Noclip then
 		setNoclip(true)
 	end
+	if State.WalkSpeedOverride then
+		applyWalkSpeedOverride(true)
+	end
 	if State.AntiFallDamage then
 		bindFallWatcher(char)
 		applyAntiFallDamageFrame(Cached.Hum, Cached.Root)
@@ -2806,15 +3053,18 @@ table.insert(lifecycleConnections, LocalPlayer.CharacterAdded:Connect(function(c
 	if State.AntiRagdoll then
 		lockHumanoidStates(Cached.Hum)
 		bindRagdollWatcher(char)
-		sanitizeRagdollAndJoints(char, Cached.Hum, Cached.Root, true)
+		sanitizeRagdollAndJoints(Cached.Char, Cached.Hum, Cached.Root, true)
 	end
 	if Cached.Hum and State.JumpEnabled then
 		applyJumpBoost(true)
 	end
+	if State.AutoRespawnBaseTp and State.SavedBaseCFrame then
+		teleportToSavedBase()
+	end
 end))
 
 -- ==========================================
--- WINDUI INTERFACE + FULL FEATURES
+-- WINDUI INTERFACE + UPGRADED NOCLIP & FEATURES
 -- ==========================================
 local function buildKerrHubUI()
 	notifyCore("Loading KERR HUB WindUI...", 4)
@@ -2848,8 +3098,6 @@ local function buildKerrHubUI()
 		Theme = "Dark",
 		Resizable = true,
 		SideBarWidth = 185,
-		Background = DEFAULT_BG_IMAGE,
-		BackgroundImageTransparency = 0.45,
 		User = {
 			Enabled = true,
 			Anonymous = false,
@@ -2871,7 +3119,7 @@ local function buildKerrHubUI()
 		end
 	end)
 
-	local function setStatus(txt, col)
+	local function setStatus(txt)
 		notifyCore(txt, 3)
 	end
 
@@ -2879,7 +3127,6 @@ local function buildKerrHubUI()
 		local guard = false
 		local elem = container:Toggle({
 			Title = opts.Title,
-			Desc = opts.Desc,
 			Value = opts.Default and true or false,
 			Callback = function(value)
 				if guard then return end
@@ -2948,12 +3195,11 @@ local function buildKerrHubUI()
 	-- MOVEMENT TAB
 	-- ==========================================
 	local movementTab = Window:Tab({ Title = "Movement", Icon = "zap" })
-	local moveLeft = movementTab:Section({ Title = "Noclip & Wall Bypass", Opened = true })
+	local moveLeft = movementTab:Section({ Title = "Noclip, Fly & Wall Bypass", Opened = true })
 	local moveRight = movementTab:Section({ Title = "Under Map, Speed & Jump", Opened = true })
 
 	UIRefs.Noclip = bindToggle(moveLeft, {
-		Title = "Noclip (Ultra)",
-		Desc = "Multi-loop CanCollide/CanTouch/CanQuery lock + seat disable",
+		Title = "Noclip (Stepped Ultra)",
 		Default = false,
 		Callback = function(value)
 			setNoclip(value)
@@ -2962,9 +3208,17 @@ local function buildKerrHubUI()
 		end
 	})
 
+	UIRefs.AutoUnseatOnNoclip = bindToggle(moveLeft, {
+		Title = "Auto Unseat on Noclip",
+		Default = true,
+		Callback = function(value)
+			State.AutoUnseatOnNoclip = value
+			markFeatureUsed()
+		end
+	})
+
 	UIRefs.NoclipBetaUltra = bindToggle(moveLeft, {
 		Title = "Noclip Ultra Edge-Slide",
-		Desc = "6-angle slide vectors + 3-height wall check so corners never snag",
 		Default = true,
 		Callback = function(value)
 			State.NoclipBetaUltra = value
@@ -2974,7 +3228,6 @@ local function buildKerrHubUI()
 
 	UIRefs.WallMicroStep = bindToggle(moveLeft, {
 		Title = "Wall Micro-Step Push",
-		Desc = "Smoothly advances through wall faces while noclipping",
 		Default = true,
 		Callback = function(value)
 			State.WallMicroStep = value
@@ -2984,7 +3237,6 @@ local function buildKerrHubUI()
 
 	UIRefs.NoclipPhaseBoost = bindToggle(moveLeft, {
 		Title = "Thick-Wall Phase Boost",
-		Desc = "Extra penetration drive when moving inside thick solid parts",
 		Default = true,
 		Callback = function(value)
 			State.NoclipPhaseBoost = value
@@ -2995,18 +3247,39 @@ local function buildKerrHubUI()
 	UIRefs.NoclipStepPower = bindSlider(moveLeft, {
 		Title = "Noclip Step Power",
 		Min = 0.2,
-		Max = 2.8,
+		Max = 3.0,
 		Step = 0.05,
-		Default = 1.25,
+		Default = 1.35,
 		Callback = function(value)
 			State.NoclipStepPower = value
 			markFeatureUsed()
 		end
 	})
 
+	UIRefs.FlyEnabled = bindToggle(moveLeft, {
+		Title = "Camera Fly",
+		Default = false,
+		Callback = function(value)
+			State.FlyEnabled = value
+			markFeatureUsed()
+			setStatus(value and "FLY ENABLED" or "FLY DISABLED")
+		end
+	})
+
+	UIRefs.FlySpeed = bindSlider(moveLeft, {
+		Title = "Fly Speed",
+		Min = 12,
+		Max = 160,
+		Step = 2,
+		Default = 48,
+		Callback = function(value)
+			State.FlySpeed = value
+			markFeatureUsed()
+		end
+	})
+
 	UIRefs.AutoWallBypass = bindToggle(moveLeft, {
 		Title = "Auto Hard Wall Bypass",
-		Desc = "Automatically scans & jumps past solid barriers on contact",
 		Default = false,
 		Callback = function(value)
 			State.AutoWallBypass = value
@@ -3033,7 +3306,6 @@ local function buildKerrHubUI()
 
 	underMapToggleRef = bindToggle(moveRight, {
 		Title = "Under Map",
-		Desc = "Drop below the map onto a wide 36x36 safety platform",
 		Default = false,
 		Callback = function(value)
 			setUnderMap(value)
@@ -3060,7 +3332,6 @@ local function buildKerrHubUI()
 
 	UIRefs.UnderMapLockY = bindToggle(moveRight, {
 		Title = "Lock Under Map Height",
-		Desc = "Keeps a steady Y level underground to prevent sinking/bouncing",
 		Default = true,
 		Callback = function(value)
 			State.UnderMapLockY = value
@@ -3073,7 +3344,6 @@ local function buildKerrHubUI()
 
 	UIRefs.UnderMapClearPlatform = bindToggle(moveRight, {
 		Title = "Stealth Platform Opacity",
-		Desc = "Makes the underground safety platform more transparent (0.92)",
 		Default = false,
 		Callback = function(value)
 			State.UnderMapClearPlatform = value
@@ -3086,7 +3356,6 @@ local function buildKerrHubUI()
 
 	UIRefs.SpeedEnabled = bindToggle(moveRight, {
 		Title = "Speed Boost",
-		Desc = "Smooth step movement boost while walking",
 		Default = false,
 		Callback = function(value)
 			State.SpeedEnabled = value
@@ -3106,9 +3375,32 @@ local function buildKerrHubUI()
 		end
 	})
 
+	UIRefs.WalkSpeedOverride = bindToggle(moveRight, {
+		Title = "Custom WalkSpeed",
+		Default = false,
+		Callback = function(value)
+			applyWalkSpeedOverride(value)
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.CustomWalkSpeed = bindSlider(moveRight, {
+		Title = "WalkSpeed Value",
+		Min = 16,
+		Max = 120,
+		Step = 1,
+		Default = 28,
+		Callback = function(value)
+			State.CustomWalkSpeed = value
+			if State.WalkSpeedOverride then
+				applyWalkSpeedOverride(true)
+			end
+			markFeatureUsed()
+		end
+	})
+
 	UIRefs.JumpEnabled = bindToggle(moveRight, {
 		Title = "Jump Boost",
-		Desc = "Adjust character jump height/power",
 		Default = false,
 		Callback = function(value)
 			applyJumpBoost(value)
@@ -3132,9 +3424,26 @@ local function buildKerrHubUI()
 		end
 	})
 
+	UIRefs.InfiniteJump = bindToggle(moveRight, {
+		Title = "Infinite Jump",
+		Default = false,
+		Callback = function(value)
+			State.InfiniteJump = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.AutoUnsit = bindToggle(moveRight, {
+		Title = "Auto Unsit When Moving",
+		Default = true,
+		Callback = function(value)
+			State.AutoUnsit = value
+			markFeatureUsed()
+		end
+	})
+
 	UIRefs.ShowFloatingUnderBtn = bindToggle(moveRight, {
 		Title = "Floating Under Map Button",
-		Desc = "Show draggable big Under Map / Return button on screen",
 		Default = true,
 		Callback = function(value)
 			State.ShowFloatingUnderBtn = value
@@ -3147,7 +3456,6 @@ local function buildKerrHubUI()
 
 	UIRefs.ShowFloatingBaseBtn = bindToggle(moveRight, {
 		Title = "Floating TP Base Button",
-		Desc = "Show draggable big TP Base button on screen",
 		Default = true,
 		Callback = function(value)
 			State.ShowFloatingBaseBtn = value
@@ -3160,7 +3468,6 @@ local function buildKerrHubUI()
 
 	UIRefs.ShowFloatingKickBtn = bindToggle(moveRight, {
 		Title = "Floating Instant Kick Toggle",
-		Desc = "Show draggable Instant Kick toggle button on screen",
 		Default = true,
 		Callback = function(value)
 			State.ShowFloatingKickBtn = value
@@ -3215,6 +3522,21 @@ local function buildKerrHubUI()
 		setStatus(okTp and "TELEPORTED TO ESCAPE" or "SAVE ESCAPE FIRST")
 	end)
 
+	bindButton(heistLeft, "SAVE QUICK SPOT", function()
+		local okSave = saveCurrentQuickSpot()
+		setStatus(okSave and "QUICK SPOT SAVED" or "NO CHARACTER ROOT")
+	end)
+
+	bindButton(heistLeft, "TELEPORT TO QUICK SPOT", function()
+		local okTp = teleportToSavedQuickSpot()
+		setStatus(okTp and "TELEPORTED TO QUICK SPOT" or "SAVE QUICK SPOT FIRST")
+	end)
+
+	bindButton(heistLeft, "TELEPORT TO LAST CLEAN SPOT", function()
+		local okTp = teleportToLastCleanSpot()
+		setStatus(okTp and "TELEPORTED TO CLEAN SPOT" or "NO CLEAN SPOT SAVED")
+	end)
+
 	bindButton(heistLeft, "PANIC ESCAPE (UNDER / BASE)", function()
 		local okEsc = triggerPanicEscape()
 		setStatus(okEsc and "PANIC ESCAPE EXECUTED" or "NO WAYPOINT SET")
@@ -3228,9 +3550,17 @@ local function buildKerrHubUI()
 		setStatus(okTp and "WARPED TO BASE / UPGRADE" or "NO CHARACTER ROOT")
 	end)
 
+	UIRefs.AutoRespawnBaseTp = bindToggle(heistLeft, {
+		Title = "Auto TP Base on Respawn",
+		Default = false,
+		Callback = function(value)
+			State.AutoRespawnBaseTp = value
+			markFeatureUsed()
+		end
+	})
+
 	UIRefs.AutoLootAura = bindToggle(heistRight, {
 		Title = "Auto Collect / Loot Aura",
-		Desc = "Automatically grabs nearby loot, cash, & drops within range",
 		Default = false,
 		Callback = function(value)
 			State.AutoLootAura = value
@@ -3256,7 +3586,6 @@ local function buildKerrHubUI()
 
 	UIRefs.AutoUnlockSafes = bindToggle(heistRight, {
 		Title = "Auto Unlock Doors & Safes",
-		Desc = "Triggers nearby unlock, open, breach, & safe prompts/detectors",
 		Default = false,
 		Callback = function(value)
 			State.AutoUnlockSafes = value
@@ -3270,7 +3599,6 @@ local function buildKerrHubUI()
 
 	UIRefs.AntiCarrySlowdown = bindToggle(heistRight, {
 		Title = "Carry Speed Guard",
-		Desc = "Prevents WalkSpeed drops while carrying loot or heavy items",
 		Default = false,
 		Callback = function(value)
 			State.AntiCarrySlowdown = value
@@ -3292,7 +3620,6 @@ local function buildKerrHubUI()
 
 	UIRefs.InstantInteract = bindToggle(heistRight, {
 		Title = "Instant ProximityPrompt (0s Hold)",
-		Desc = "Sets HoldDuration = 0 on prompts for instant tap interactions",
 		Default = false,
 		Callback = function(value)
 			setInstantInteract(value)
@@ -3300,9 +3627,21 @@ local function buildKerrHubUI()
 		end
 	})
 
+	UIRefs.AutoInteractNearby = bindToggle(heistRight, {
+		Title = "Auto Interact Nearby Prompts",
+		Default = false,
+		Callback = function(value)
+			State.AutoInteractNearby = value
+			if value then
+				Cached.WorldCacheDirty = true
+				State.LastWorldScanTime = 0
+			end
+			markFeatureUsed()
+		end
+	})
+
 	UIRefs.AutoClaimIndex = bindToggle(heistRight, {
 		Title = "Auto Claim Index",
-		Desc = "Automatically triggers nearby claim, index, collect, & unlock prompts",
 		Default = false,
 		Callback = function(value)
 			State.AutoClaimIndex = value
@@ -3323,7 +3662,6 @@ local function buildKerrHubUI()
 
 	UIRefs.AntiFallDamage = bindToggle(protLeft, {
 		Title = "Anti Fall Damage",
-		Desc = "Clamps high fall velocity, blocks FallingDown state, & smooths landings",
 		Default = false,
 		Callback = function(value)
 			setAntiFallDamage(value)
@@ -3345,7 +3683,6 @@ local function buildKerrHubUI()
 
 	UIRefs.VoidSafetyNet = bindToggle(protLeft, {
 		Title = "Void Safety Rescue",
-		Desc = "Pulls you back to last clean spot if you fall deep into void",
 		Default = true,
 		Callback = function(value)
 			State.VoidSafetyNet = value
@@ -3355,7 +3692,6 @@ local function buildKerrHubUI()
 
 	UIRefs.AntiRagdoll = bindToggle(protRight, {
 		Title = "Anti-Ragdoll",
-		Desc = "Blocks Ragdoll/FallingDown states & restores joints",
 		Default = false,
 		Callback = function(value)
 			setAntiRagdoll(value)
@@ -3365,7 +3701,6 @@ local function buildKerrHubUI()
 
 	UIRefs.AntiKnockback = bindToggle(protRight, {
 		Title = "Anti-Knockback / Fling Guard",
-		Desc = "Clamps extreme velocity & angular spin spikes",
 		Default = false,
 		Callback = function(value)
 			State.AntiKnockback = value
@@ -3375,7 +3710,6 @@ local function buildKerrHubUI()
 
 	UIRefs.AntiUnusualMovement = bindToggle(protRight, {
 		Title = "Anti-Unusual Movement",
-		Desc = "Stops abnormal velocity/spin bursts & odd movement states",
 		Default = false,
 		Callback = function(value)
 			State.AntiUnusualMovement = value
@@ -3388,7 +3722,6 @@ local function buildKerrHubUI()
 
 	UIRefs.SnapBackOnUnusual = bindToggle(protRight, {
 		Title = "Snap Back on Position Jump",
-		Desc = "Restores last clean position if unexpectedly displaced",
 		Default = true,
 		Callback = function(value)
 			State.SnapBackOnUnusual = value
@@ -3405,7 +3738,6 @@ local function buildKerrHubUI()
 
 	UIRefs.FullbrightEnabled = bindToggle(visLeft, {
 		Title = "Fullbright & No Fog",
-		Desc = "Removes dark shadows and thick fog for clear visibility",
 		Default = false,
 		Callback = function(value)
 			setFullbrightEnabled(value)
@@ -3415,11 +3747,10 @@ local function buildKerrHubUI()
 
 	UIRefs.BoxESP = bindToggle(visRight, {
 		Title = "Box ESP",
-		Desc = "2D boxes around other players",
 		Default = false,
 		Callback = function(value)
 			State.BoxESP = value
-			if not value then
+			if not value and not State.TracerESP then
 				hideAllBoxes()
 			end
 			markFeatureUsed()
@@ -3427,18 +3758,58 @@ local function buildKerrHubUI()
 	})
 
 	UIRefs.PlayerInfoESP = bindToggle(visRight, {
-		Title = "Player Name & Distance",
-		Desc = "Show player name and stud distance above Box ESP",
+		Title = "Player Names",
 		Default = true,
 		Callback = function(value)
 			State.PlayerInfoESP = value
-			if not value then
-				for _, lbl in pairs(espPlayerLabels) do
-					if lbl then
-						lbl.Visible = false
-					end
-				end
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.ShowDistanceESP = bindToggle(visRight, {
+		Title = "Player Distance",
+		Default = true,
+		Callback = function(value)
+			State.ShowDistanceESP = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.ShowHealthESP = bindToggle(visRight, {
+		Title = "Player Health %",
+		Default = false,
+		Callback = function(value)
+			State.ShowHealthESP = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.TracerESP = bindToggle(visRight, {
+		Title = "Tracer ESP",
+		Default = false,
+		Callback = function(value)
+			State.TracerESP = value
+			if not value and not State.BoxESP then
+				hideAllBoxes()
 			end
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.TracerFromTop = bindToggle(visRight, {
+		Title = "Tracers From Top",
+		Default = false,
+		Callback = function(value)
+			State.TracerFromTop = value
+			markFeatureUsed()
+		end
+	})
+
+	UIRefs.EspTeamCheck = bindToggle(visRight, {
+		Title = "ESP Team Check",
+		Default = false,
+		Callback = function(value)
+			State.EspTeamCheck = value
 			markFeatureUsed()
 		end
 	})
@@ -3452,7 +3823,6 @@ local function buildKerrHubUI()
 
 	UIRefs.ShowStatsPill = bindToggle(utilLeft, {
 		Title = "Live FPS & Ping Pill",
-		Desc = "Shows draggable live FPS & Ping (ms) badge at top of screen",
 		Default = true,
 		Callback = function(value)
 			State.ShowStatsPill = value
@@ -3465,7 +3835,6 @@ local function buildKerrHubUI()
 
 	UIRefs.FpsCapEnabled = bindToggle(utilLeft, {
 		Title = "FPS Cap Controller (Up to 500)",
-		Desc = "Applies your target FPS cap (25–500 FPS) cleanly",
 		Default = true,
 		Callback = function(value)
 			State.FpsCapEnabled = value
@@ -3489,7 +3858,6 @@ local function buildKerrHubUI()
 
 	UIRefs.OptimizeMobileLag = bindToggle(utilLeft, {
 		Title = "Optimize Mobile Lag",
-		Desc = "Lowers graphics quality & trims heavy FX with low CPU load",
 		Default = true,
 		Callback = function(value)
 			setOptimizeMobileLag(value)
@@ -3499,7 +3867,6 @@ local function buildKerrHubUI()
 
 	UIRefs.UltraMobileLag = bindToggle(utilLeft, {
 		Title = "Ultra CPU & Lag Boost",
-		Desc = "Throttles background scans & keeps loops light on CPU/mobile",
 		Default = true,
 		Callback = function(value)
 			State.UltraMobileLag = value
@@ -3509,7 +3876,6 @@ local function buildKerrHubUI()
 
 	UIRefs.PotatoMapMode = bindToggle(utilLeft, {
 		Title = "Potato / Low-Detail Map",
-		Desc = "Disables shadows & simplifies part materials to ease lag",
 		Default = false,
 		Callback = function(value)
 			setPotatoMapMode(value)
@@ -3519,7 +3885,6 @@ local function buildKerrHubUI()
 
 	UIRefs.AutoSaveEnabled = bindToggle(utilLeft, {
 		Title = "Auto-Save Used Features",
-		Desc = "Automatically saves & restores toggles and sliders you use",
 		Default = true,
 		Callback = function(value)
 			State.AutoSaveEnabled = value
@@ -3531,7 +3896,6 @@ local function buildKerrHubUI()
 
 	UIRefs.AutoExecuteEnabled = bindToggle(utilLeft, {
 		Title = "Auto Execute on Teleport",
-		Desc = "Automatically queues script after server hops & rejoins",
 		Default = true,
 		Callback = function(value)
 			State.AutoExecuteEnabled = value
@@ -3546,7 +3910,6 @@ local function buildKerrHubUI()
 
 	UIRefs.AntiAfkEnabled = bindToggle(utilRight, {
 		Title = "Anti-AFK (Zero CPU)",
-		Desc = "Prevents getting kicked for idling",
 		Default = true,
 		Callback = function(value)
 			State.AntiAfkEnabled = value
@@ -3556,7 +3919,6 @@ local function buildKerrHubUI()
 
 	UIRefs.AutoReconnectEnabled = bindToggle(utilRight, {
 		Title = "Auto Reconnect on Disconnect",
-		Desc = "Automatically rejoins if your connection drops",
 		Default = true,
 		Callback = function(value)
 			State.AutoReconnectEnabled = value
@@ -3566,7 +3928,6 @@ local function buildKerrHubUI()
 
 	UIRefs.ServerHopLowPopMode = bindToggle(utilRight, {
 		Title = "Low-Player Server Hop Mode",
-		Desc = "Prefer quieter/low-player servers instead of best ping/FPS",
 		Default = false,
 		Callback = function(value)
 			State.ServerHopLowPopMode = value
@@ -3574,9 +3935,17 @@ local function buildKerrHubUI()
 		end
 	})
 
+	UIRefs.FastServerHop = bindToggle(utilRight, {
+		Title = "Fast Server Hop",
+		Default = false,
+		Callback = function(value)
+			State.FastServerHop = value
+			markFeatureUsed()
+		end
+	})
+
 	UIRefs.InstantKickEnabled = bindToggle(utilRight, {
 		Title = "Instant Kick Server",
-		Desc = "Immediately disconnect/kick yourself from the current server",
 		Default = false,
 		Callback = function(value)
 			setInstantKickEnabled(value)
@@ -3588,9 +3957,19 @@ local function buildKerrHubUI()
 		joinBestServer()
 	end)
 
+	bindButton(utilRight, "CLEAR VISITED SERVERS", function()
+		clearVisitedServers()
+		setStatus("VISITED SERVERS CLEARED")
+	end)
+
 	bindButton(utilRight, "COPY CURRENT SERVER JOBID", function()
 		copyCurrentJobId()
 		setStatus("JOBID COPIED")
+	end)
+
+	bindButton(utilRight, "COPY PLACE ID", function()
+		copyCurrentPlaceId()
+		setStatus("PLACE ID COPIED")
 	end)
 
 	bindButton(utilRight, "REJOIN SERVER", function()
@@ -3633,21 +4012,6 @@ local function buildKerrHubUI()
 				end)
 			end
 			setStatus("THEME SET TO " .. tostring(themeName):upper())
-		end
-	})
-
-	bindSlider(settingsTheme, {
-		Title = "Background Image Opacity",
-		Min = 0,
-		Max = 100,
-		Step = 1,
-		Default = 55,
-		Callback = function(v)
-			if Window and typeof(Window.SetBackgroundImageTransparency) == "function" then
-				pcall(function()
-					Window:SetBackgroundImageTransparency(1 - (v / 100))
-				end)
-			end
 		end
 	})
 
