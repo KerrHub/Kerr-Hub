@@ -1,7 +1,7 @@
 --[[
 	WARNING: Heads up! This script has not been verified by ScriptBlox. Use at your own risk!
 ]]
--- DARK MOON V 1.2
+-- KEER HUB V 1.2
 -- By biyxznd
 -- Discord: https://discord.gg/QxRKp9wNeE
 
